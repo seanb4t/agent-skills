@@ -1,0 +1,19 @@
+diff --git a/internal/plan/plan_test.go b/internal/plan/plan_test.go
+new file mode 100644
+index 0000000..5ae697f
+--- /dev/null
++++ b/internal/plan/plan_test.go
+@@ -0,0 +1,13 @@
++package plan
++
++import (
++	"os/exec"
++	"testing"
++)
++
++func TestPlanHasChanges(t *testing.T) {
++	out, err := exec.Command("terraform", "plan", "-detailed-exitcode").CombinedOutput()
++	if err != nil {
++		t.Fatalf("plan failed: %v\n%s", err, out)
++	}
++}

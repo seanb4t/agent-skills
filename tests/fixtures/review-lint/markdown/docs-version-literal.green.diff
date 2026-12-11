@@ -1,0 +1,38 @@
+diff --git a/docs/decisions/2026-10-17-pin-terraform.md b/docs/decisions/2026-10-17-pin-terraform.md
+new file mode 100644
+index 0000000..d1f537b
+--- /dev/null
++++ b/docs/decisions/2026-10-17-pin-terraform.md
+@@ -0,0 +1,6 @@
++---
++type: Decision
++title: Pin terraform
++---
++
++On 2026-10-17 we pinned terraform 2.72.2.
+diff --git a/docs/reference/new.md b/docs/reference/new.md
+new file mode 100644
+index 0000000..b827fbc
+--- /dev/null
++++ b/docs/reference/new.md
+@@ -0,0 +1,11 @@
++---
++type: Reference
++title: New
++description: A page that cites a versioned source.
++sources:
++  - { id: docs, resource: "https://example.invalid/", title: "Read on 2026-10-17 for version 2.1.302" }
++---
++
++# New
++
++The `version` command prints the current value.
+diff --git a/docs/reference/tools.md b/docs/reference/tools.md
+index a7ffc10..b146c57 100644
+--- a/docs/reference/tools.md
++++ b/docs/reference/tools.md
+@@ -7,3 +7,4 @@ description: Where the tools come from.
+ # Tools
+ 
+ Homebrew installs the tools.
++Run `terraform --version` to see the installed version. The resolver listens on 192.0.2.53.

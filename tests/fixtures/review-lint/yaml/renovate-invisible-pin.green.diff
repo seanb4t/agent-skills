@@ -1,0 +1,18 @@
+diff --git a/.github/workflows/ci.yaml b/.github/workflows/ci.yaml
+index 60c0ed5..960a770 100644
+--- a/.github/workflows/ci.yaml
++++ b/.github/workflows/ci.yaml
+@@ -1,7 +1,13 @@
+ name: ci
+ on: [pull_request]
++env:
++  # renovate: datasource=github-releases depName=foo/bar
++  BAR_VERSION: 2.3.1
+ jobs:
+   test:
+     runs-on: ubuntu-latest
++    container: ghcr.io/foo/runner:1.4.0
+     steps:
+       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
++      - uses: astral-sh/setup-uv@e92bafb6253dcd438e0484186d7669ea7a8ca1cc # v6.4.3
++      - run: uv tool install ruff

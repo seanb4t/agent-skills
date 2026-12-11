@@ -1,0 +1,14 @@
+diff --git a/tests/test_plan.py b/tests/test_plan.py
+new file mode 100644
+index 0000000..0b3915f
+--- /dev/null
++++ b/tests/test_plan.py
+@@ -0,0 +1,8 @@
++import subprocess
++import unittest
++
++
++class PlanTests(unittest.TestCase):
++    def test_plan_reports_changes(self):
++        result = subprocess.run(['terraform', 'plan', '-detailed-exitcode'], capture_output=True)
++        self.assertEqual(result.returncode, 2)

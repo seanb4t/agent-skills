@@ -1,0 +1,15 @@
+diff --git a/scripts/sync.py b/scripts/sync.py
+index cbbc005..153ac50 100644
+--- a/scripts/sync.py
++++ b/scripts/sync.py
+@@ -1,5 +1,9 @@
+ import shutil
+ 
++# added 2026-10-17 to fix the flaky test, see PR 42
++SKIP = {'.DS_Store'}
++
+ 
+ def sync(src, dst):
+-    shutil.copytree(src, dst, dirs_exist_ok=True)
++    # Per review feedback this no longer follows symlinks (since 9f3c2e1a).
++    shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=True)

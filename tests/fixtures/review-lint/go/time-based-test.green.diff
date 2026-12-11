@@ -1,0 +1,22 @@
+diff --git a/internal/retry/retry_test.go b/internal/retry/retry_test.go
+index 1e3289e..52591fc 100644
+--- a/internal/retry/retry_test.go
++++ b/internal/retry/retry_test.go
+@@ -1,6 +1,16 @@
+ package retry
+ 
+-import "testing"
++import (
++	"testing"
++	"time"
++)
+ 
+ func TestDo(t *testing.T) {
++	clock := newFakeClock()
++	clock.Advance(150 * time.Millisecond)
++	select {
++	case <-done:
++	case <-time.After(2 * time.Second):
++		t.Fatal("Do did not return")
++	}
+ }

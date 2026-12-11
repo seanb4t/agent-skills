@@ -1,0 +1,12 @@
+diff --git a/docs/reference/tools.md b/docs/reference/tools.md
+index a7ffc10..4d5ac2c 100644
+--- a/docs/reference/tools.md
++++ b/docs/reference/tools.md
+@@ -7,3 +7,7 @@ description: Where the tools come from.
+ # Tools
+ 
+ Homebrew installs the tools.
++You should restart the agent; it may hang otherwise — the socket stays open.
++The agent is restarted by launchd when it exits, and the restart takes the socket with it,
++which means that every client that was attached at the time loses its connection and has to
++reconnect.

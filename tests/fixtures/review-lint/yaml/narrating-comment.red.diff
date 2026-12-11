@@ -1,0 +1,12 @@
+diff --git a/.github/workflows/ci.yaml b/.github/workflows/ci.yaml
+index 60c0ed5..7443c7a 100644
+--- a/.github/workflows/ci.yaml
++++ b/.github/workflows/ci.yaml
+@@ -5,3 +5,7 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
++# Disabled for now until issue #318 is closed.
++- run: make lint
++# We switched to uv here (rule kq83nd02xa).
++- run: uv sync

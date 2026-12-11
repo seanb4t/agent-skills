@@ -1,0 +1,14 @@
+diff --git a/tests/test_plan.py b/tests/test_plan.py
+new file mode 100644
+index 0000000..2953320
+--- /dev/null
++++ b/tests/test_plan.py
+@@ -0,0 +1,8 @@
++import subprocess
++import unittest
++
++
++class PlanTests(unittest.TestCase):
++    def test_plan_lists_nothing_for_a_clean_repo(self):
++        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True)
++        self.assertEqual(sync.plan(self.repo), [])

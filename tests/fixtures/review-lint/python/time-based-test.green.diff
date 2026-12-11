@@ -1,0 +1,18 @@
+diff --git a/tests/test_sync.py b/tests/test_sync.py
+index 78e0d26..c355fc9 100644
+--- a/tests/test_sync.py
++++ b/tests/test_sync.py
+@@ -1,5 +1,12 @@
++import asyncio
++import time
+ import unittest
+ 
+ 
+ class SyncTests(unittest.TestCase):
+-    pass
++    async def test_watcher_picks_up_a_change(self):
++        touch(self.src)
++        await asyncio.sleep(0)
++        started = time.time()
++        self.clock.advance(2)
++        self.assertGreater(self.clock.now(), started)

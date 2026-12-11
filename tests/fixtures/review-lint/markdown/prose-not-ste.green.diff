@@ -1,0 +1,17 @@
+diff --git a/docs/reference/tools.md b/docs/reference/tools.md
+index a7ffc10..e6720de 100644
+--- a/docs/reference/tools.md
++++ b/docs/reference/tools.md
+@@ -7,3 +7,12 @@ description: Where the tools come from.
+ # Tools
+ 
+ Homebrew installs the tools.
++Restart the agent. Otherwise it can hang, because it holds the socket open.
++
++```bash
++launchctl kickstart -k gui/$(id -u)/dev.example.agent; echo done
++```
++
++| Command | Effect |
++|---|---|
++| `restart` | Stops and starts the agent; clients reconnect |

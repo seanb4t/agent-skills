@@ -1,0 +1,16 @@
+diff --git a/internal/plan/plan_test.go b/internal/plan/plan_test.go
+new file mode 100644
+index 0000000..86f46d1
+--- /dev/null
++++ b/internal/plan/plan_test.go
+@@ -0,0 +1,10 @@
++package plan
++
++import "testing"
++
++func TestParsePlanCountsChanges(t *testing.T) {
++	got := parsePlan(fixturePlan)
++	if got.Changes != 2 {
++		t.Errorf("Changes = %d, want 2", got.Changes)
++	}
++}

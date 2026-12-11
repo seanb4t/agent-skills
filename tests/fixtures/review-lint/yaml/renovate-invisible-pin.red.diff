@@ -1,0 +1,18 @@
+diff --git a/.github/workflows/ci.yaml b/.github/workflows/ci.yaml
+index 60c0ed5..693376f 100644
+--- a/.github/workflows/ci.yaml
++++ b/.github/workflows/ci.yaml
+@@ -1,7 +1,13 @@
+ name: ci
+ on: [pull_request]
++env:
++  TOOL_VERSION: 1.14.2
+ jobs:
+   test:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
++      - run: pip install ruff==0.6.9
++      - run: curl -sSL https://github.com/foo/bar/releases/download/v2.3.1/bar.tgz | tar xz
++      - run: go install golang.org/x/tools/cmd/goimports@v0.25.0
++      - run: npx --yes @biomejs/biome@1.9.4 check .
