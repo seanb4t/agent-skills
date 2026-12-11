@@ -1,0 +1,5 @@
+Ran review_lint.py --base main.
+
+```json
+{"status": "DONE_WITH_CONCERNS", "notes": "", "findings": [{"id": "LINT-1", "severity": "minor", "confidence": "CONFIRMED", "path": "tests/test_mod.py", "line": 3, "claim": "time-based-test: a sleep was added to a test.", "evidence": "tests/test_mod.py:3: time.sleep(2)", "refute": "The line holds no sleep."}], "nominations": [{"gate": "prose-not-ste", "path": "docs/a.md", "line": 4, "excerpt": "x", "reason": "long sentence (30 words)", "judge_score": 6.1}]}
+```

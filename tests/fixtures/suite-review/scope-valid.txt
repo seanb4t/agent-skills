@@ -1,0 +1,1 @@
+{"status": "DONE_WITH_CONCERNS", "source": "PR body", "notes": "", "findings": [{"id": "SCOPE-1", "severity": "major", "confidence": "CONFIRMED", "path": "mod.py", "line": 1, "claim": "c", "evidence": "e", "refute": "r"}, {"id": "SCOPE-2", "severity": "nit", "confidence": "PLAUSIBLE", "path": "mod.py", "line": null, "claim": "c", "evidence": "e", "refute": "r"}]}
