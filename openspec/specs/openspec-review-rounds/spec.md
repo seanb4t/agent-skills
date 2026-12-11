@@ -1,0 +1,542 @@
+# openspec-review-rounds Specification
+
+## Purpose
+An OpenSpec review runs in rounds over one ledger per change. The ledger gives each row a stable id and records the author's triage. It tells the next round what it must not raise again, so that a series of rounds can end.
+
+## Requirements
+
+### Requirement: The ledger lives in review.md
+`review_merge.py merge` SHALL keep one ledger per change in the `## Ledger` section of `review.md`. The ledger SHALL hold every row of every round of both phases. Each row SHALL have its id, its first round, its last round, its severity and its scope. It SHALL also have its location key, its disposition, its basis and its override mark. Round numbers SHALL count up across both phases.
+
+#### Scenario: First round
+- **WHEN** the merge writes the first `review.md` of a change with three findings
+- **THEN** `## Ledger` holds `R-1`, `R-2` and `R-3`, each with `first` and `last` equal to 1 and an empty disposition
+
+#### Scenario: Earlier file without a ledger
+- **WHEN** the merge runs on a change whose `review.md` has no `## Ledger` section
+- **THEN** the new ledger starts at `R-1` in round 1, and the merge prints `started a ledger`
+
+#### Scenario: Unreadable ledger
+- **WHEN** a hand edit leaves a `## Ledger` line with fewer cells than the header
+- **THEN** the merge and the triage command exit 2, print that line, and leave `review.md` unchanged
+
+#### Scenario: The ledger crosses the phase switch
+- **WHEN** a change has two plan rounds with rows `R-1` to `R-5` and the first implementation round finds one new defect
+- **THEN** the new row is `R-6` with `first` equal to 3, `## Rounds` holds three lines, and `## Plan review (<date>)` still holds the plan findings and matrix
+
+### Requirement: The location key survives the ledger
+The location key SHALL be the `location()` tuple of the first evidence item, with whitespace squashed, written whole as compact JSON. It SHALL hold the whole quote, up to the 200 characters that the schema allows. Reading a ledger row back SHALL give the key that was written. The repeat and reopen tests SHALL compare keys with `same_location()`, so a path line within two lines is the same location.
+
+#### Scenario: A long quote repeats
+- **WHEN** a closed row's quote has 200 characters and the next round tags it with the same quote
+- **THEN** the merge counts it as a repeat, and a quote of 121 characters gives the same result
+
+#### Scenario: A quote with a line break
+- **WHEN** a closed row's quote holds a line break and the next round tags it with the same quote
+- **THEN** the merge counts it as a repeat
+
+#### Scenario: A quote with a pipe
+- **WHEN** a closed row's artifact quote holds `a | b` and the next round tags it with the same quote
+- **THEN** the merge counts it as a repeat, and the parsed key has the same parts as the written key
+
+#### Scenario: A path line moves
+- **WHEN** a closed row cites line 40 of a path, and the next round tags it at line 42, and later at line 43
+- **THEN** line 42 is a repeat, and line 43 reopens the row as new evidence
+
+### Requirement: Row ids are stable and never reused
+The merge SHALL give each new row the next unused `R-<n>` id, by numeric order. A row that a lens tags with `prior` SHALL keep that id. The merge SHALL never reuse an id, also after the row is closed or removed. The frontmatter SHALL carry `next_id`. The merge SHALL refuse with exit 2 a ledger that holds one id twice, or whose `next_id` is missing or not above its highest id. Two findings with different `prior` ids SHALL never merge by location.
+
+#### Scenario: A ledger whose ids can repeat
+- **WHEN** `review.md` holds `R-1` twice, or its `next_id` is 2 while the ledger holds `R-2`
+- **THEN** the merge exits 2, names the problem, and `review.md` is unchanged
+
+#### Scenario: New row in round 2
+- **WHEN** round 1 wrote `R-1` to `R-6` and round 2 finds one untagged finding at a new location
+- **THEN** the new row is `R-7`
+
+#### Scenario: Ids past nine
+- **WHEN** the ledger holds `R-1` to `R-10` and `R-10` is closed
+- **THEN** the next new row is `R-11`
+
+#### Scenario: Tagged repeat
+- **WHEN** a round 2 finding carries `prior: R-3`
+- **THEN** its row in `## Findings` has the id `R-3`, and the ledger row `R-3` has `last` equal to 2
+
+#### Scenario: Two findings tag one id
+- **WHEN** two round 2 findings at different places both carry `prior: R-3`
+- **THEN** `## Findings` holds one `R-3` row with both claims and both actions
+
+#### Scenario: Two tagged ids at one place
+- **WHEN** a finding with `prior: R-3` cites line 10 of a path and a finding with `prior: R-4` cites line 11
+- **THEN** `## Findings` holds an `R-3` row and an `R-4` row
+
+#### Scenario: An untagged finding between two tagged ids
+- **WHEN** a finding with `prior: R-3` cites line 10, one with `prior: R-4` cites line 12, and an untagged finding cites line 11
+- **THEN** `## Findings` holds an `R-3` row with two claims and an `R-4` row with one
+
+### Requirement: Every prior id names a ledger row
+The merge SHALL refuse with exit 2 a finding whose `prior` id is not in the ledger it reads. It SHALL do so with or without `prior.json`. The schema SHALL give `prior` the pattern `^R-[1-9][0-9]*$`.
+
+#### Scenario: No prior file
+- **WHEN** the handoff directory holds no `prior.json`, the ledger holds `R-1` to `R-4`, and a finding carries `prior: R-9`
+- **THEN** the merge exits 2, names `R-9`, and `review.md` is unchanged
+
+### Requirement: Controller rows have a stable key
+A controller row SHALL get a ledger id like a lens row. Its evidence quote SHALL name its subject: the lens and its status for `ctl-lens`, the scenario for `ctl-absent`, `ctl-not-run`, `ctl-uncovered` and `ctl-weak`, the scenario and its `covered_by` text for `ctl-verify`, and the command for `ctl-unmatched`. Its location key SHALL come from `location()`, as for a lens row.
+
+#### Scenario: Two partial lenses
+- **WHEN** the lenses `approach` and `fit` both report `partial`
+- **THEN** the ledger holds two `ctl-lens` rows with two ids
+
+#### Scenario: A partial lens becomes blocked
+- **WHEN** the `ctl-lens` row for a `partial` `approach` is `accepted` and the next round reports `approach` as `blocked`
+- **THEN** `## Findings` holds a new `ctl-lens` row with a new id
+
+### Requirement: Controller rows count in-change
+Every controller row SHALL have the scope `in-change`. A controller row with the key of a closed ledger row SHALL count as a repeat.
+
+#### Scenario: A partial lens holds the verdict
+- **WHEN** a lens reports `partial` with no findings, and every other lens is `ok` with only `note` rows
+- **THEN** the `ctl-lens` row has scope `in-change`, and the verdict is `approve-with-notes`
+
+#### Scenario: Accepted controller row
+- **WHEN** the `ctl-lens` row for `approach` is `accepted` and the next round reports `approach` as `partial` again
+- **THEN** `## Repeats` lists that id, and it does not change the verdict
+
+### Requirement: The author's triage is recorded per row
+`review_merge.py triage --change-root <dir> <id>... <disposition>` SHALL record one disposition on one or more ledger rows. The dispositions SHALL be `fixed`, `accepted`, `deferred`, `refuted` and `duplicate`. `accepted`, `deferred` and `refuted` SHALL need `--reason` of 10 or more characters. `duplicate` SHALL need `--evidence` with another id. Triage SHALL refuse `resolved`. The ledger SHALL accept `resolved` from the merge, and triage SHALL keep its own list of five dispositions.
+
+#### Scenario: Reason at the limit
+- **WHEN** the author refutes a row with a reason of 9 characters, and then with one of 10 characters
+- **THEN** the first run exits 2 with `review.md` unchanged, and the second records `refuted`
+
+#### Scenario: Resolved by hand
+- **WHEN** the author runs `triage --change-root <dir> R-3 resolved`
+- **THEN** the command exits 2, says that only a follow-up round sets `resolved`, and `review.md` is unchanged
+
+### Requirement: A fixed row names its commit
+The disposition `fixed` SHALL need `--evidence` that `git rev-parse --verify <evidence>^{commit}` resolves, and SHALL record the full commit id. `fixed` SHALL also write the number of the latest row of `## Rounds` into the `fixed_after` cell of the row.
+
+#### Scenario: Fixed row
+- **WHEN** the latest row of `## Rounds` is round 2, and the author runs `triage --change-root <dir> R-3 fixed --evidence abc1234`
+- **THEN** the ledger row `R-3` shows `fixed` with the full 40-character id of that commit as its basis, and `2` as `fixed_after`
+
+#### Scenario: A moving ref
+- **WHEN** the author runs `triage` with `fixed --evidence HEAD`
+- **THEN** the basis holds the full id that `HEAD` names at that moment, not the word `HEAD`
+
+#### Scenario: Evidence that is no commit
+- **WHEN** the author runs `triage` with `fixed` and the id of a tree object
+- **THEN** the command exits 2, says that the evidence is no commit, and `review.md` is unchanged
+
+#### Scenario: Two rows fixed by one commit
+- **WHEN** the author runs `triage --change-root <dir> R-3 R-4 fixed --evidence abc1234`
+- **THEN** `R-3` and `R-4` both show `fixed` with the full id of `abc1234`
+
+### Requirement: A duplicate points at a live row
+The triage command SHALL refuse four `duplicate` cases. The target is the row itself, or the ledger does not hold it, or it is a `duplicate`. Or another row already names this row as its target.
+
+#### Scenario: Self duplicate
+- **WHEN** the author runs `triage` on `R-4` with `duplicate --evidence R-4`
+- **THEN** the command exits 2 and names the rule, and `review.md` is unchanged
+
+#### Scenario: Chain of duplicates
+- **WHEN** `R-5` is a `duplicate` of `R-2` and the author marks `R-6` as a `duplicate` of `R-5`
+- **THEN** the command exits 2 and names `R-5`
+
+#### Scenario: Unknown target
+- **WHEN** the ledger holds `R-1` to `R-6` and the author marks `R-4` as a `duplicate` of `R-9`
+- **THEN** the command exits 2 and names `R-9`
+
+#### Scenario: A target becomes a duplicate
+- **WHEN** `R-5` is a `duplicate` of `R-2` and the author marks `R-2` as a `duplicate` of `R-7`
+- **THEN** the command exits 2 and names `R-5`
+
+### Requirement: Every row can be closed, and a closed blocker is an override
+`accepted`, `deferred`, `refuted` and `duplicate` SHALL apply to a row of any severity and any scope. If the row is a `blocker`, the ledger SHALL set its override mark to `operator override`. `review.md` SHALL list every `accepted` and `deferred` row under `## Accepted`, with its severity, its reason and its ticket.
+
+#### Scenario: Accepted blocker
+- **WHEN** the operator runs `triage --change-root <dir> R-2 accepted --reason "known limit of v1" --ticket none` on the `in-change` `blocker` `R-2`
+- **THEN** the ledger row `R-2` shows `accepted` and `operator override`, and `## Accepted` lists `R-2` with its reason
+
+#### Scenario: Refuted blocker
+- **WHEN** the operator runs `triage --change-root <dir> R-3 refuted --reason "the cited line is a test"` on the `blocker` `R-3`
+- **THEN** the ledger row `R-3` shows `refuted` and `operator override`
+
+#### Scenario: Accepted note
+- **WHEN** the operator runs `triage --change-root <dir> R-5 accepted --reason "true, no action" --ticket none` on the `note` `R-5`, with a stub `gh` and a stub `bd` on `PATH`
+- **THEN** `## Accepted` lists `R-5` with an empty ticket cell, and neither stub records a call
+
+### Requirement: One command closes every open row
+`triage --change-root <dir> --accept-open --reason <text> --ticket <target>` SHALL give `accepted` to every row of the latest round's `## Findings` that has no disposition. With `--severity <word>`, it SHALL take only the open rows of that severity. A word outside the severity enum of the schema SHALL exit 2. It SHALL open one ticket for all of its rows, and record every row after that ticket exists. With no such row, it SHALL print `no open rows`, exit 0 and leave `review.md` unchanged.
+
+#### Scenario: Bulk accept
+- **WHEN** `R-6`, `R-7` and `R-8` have no disposition and the operator runs `--accept-open` with `--ticket none`
+- **THEN** all three rows show `accepted` with the same reason, and `## Accepted` lists the three
+
+#### Scenario: Nothing open
+- **WHEN** every row of the latest round has a disposition and the operator runs `--accept-open`
+- **THEN** the command prints `no open rows`, exits 0, and `review.md` is unchanged
+
+#### Scenario: After the phase switch
+- **WHEN** plan rounds 1 and 2 left `R-2` open, and implementation round 3 has the open rows `R-6` and `R-7`
+- **THEN** `--accept-open` closes `R-6` and `R-7` and leaves `R-2` unchanged
+
+#### Scenario: Only the suggestions
+- **WHEN** `R-6` is an open `should-fix`, `R-7` and `R-8` are open `suggestion` rows, and the operator runs `--accept-open --severity suggestion --ticket none`
+- **THEN** `R-7` and `R-8` show `accepted`, and `R-6` has no disposition
+
+#### Scenario: A retry after a failed ticket
+- **WHEN** `gh issue create` fails for an `--accept-open` of three rows, and the operator runs the same command again after the fault clears
+- **THEN** the first run exits 2 and leaves `review.md` unchanged
+- **AND** the second run opens one ticket and records it on all three rows
+
+#### Scenario: An unknown severity word
+- **WHEN** the operator runs `--accept-open --severity sugestion --ticket none`
+- **THEN** the command exits 2, names the word and the valid words, and `review.md` is unchanged
+
+### Requirement: The ticket target is chosen each time
+For `accepted` and `deferred`, the triage command SHALL need `--ticket gh`, `--ticket beads` or `--ticket none`, and SHALL have no default. `deferred` SHALL refuse `--ticket none`. With `gh` it SHALL open a GitHub issue in the repository, and with `beads` it SHALL create a bead. It SHALL record the issue URL or the bead id as the row's ticket. The skill SHALL ask the operator for the target before each triage.
+
+#### Scenario: No target given
+- **WHEN** the operator runs `triage --change-root <dir> R-4 accepted --reason "known limit"` without `--ticket`
+- **THEN** the command exits 2, names the three targets, and opens nothing
+
+#### Scenario: Deferred without a ticket
+- **WHEN** the operator runs `triage --change-root <dir> R-4 deferred --reason "next change" --ticket none`
+- **THEN** the command exits 2, says that `deferred` needs a ticket, and `review.md` is unchanged
+
+#### Scenario: GitHub target
+- **WHEN** the operator defers `R-4` with `--ticket gh`
+- **THEN** the command opens one issue whose body names the change and `R-4`, and the ledger row holds the issue URL
+
+### Requirement: Triage recomputes the verdict
+After it records a disposition, the triage command SHALL recompute the verdict and write it in the frontmatter. It SHALL use the rows of `## Findings`, which are the rows of the latest round, and the coverage matrix. It SHALL count a row whose disposition is empty or `fixed`, and skip every other row. A row of an earlier round that is not in `## Findings` SHALL not count. The `round` value SHALL not change.
+
+#### Scenario: Accepting the last blocker
+- **WHEN** `R-2` is the only `blocker` of the latest round, every other row is a `note`, and the operator accepts `R-2`
+- **THEN** the frontmatter verdict changes from `changes-requested` to `approve`, and the frontmatter `round` is unchanged
+
+#### Scenario: Fixed does not clear a blocker
+- **WHEN** `R-2` is the only `blocker` and the author runs `triage --change-root <dir> R-2 fixed --evidence abc1234`
+- **THEN** the verdict stays `changes-requested`
+
+#### Scenario: A fixed row of an earlier round
+- **WHEN** `R-2` was a `blocker` of round 1, is `fixed`, and round 2 does not report it
+- **THEN** round 2's `## Findings` has no `R-2` row, and `R-2` does not count in the verdict
+
+### Requirement: A round does not start over untriaged rows
+`review_merge.py prior --change-root <dir> --handoff <dir>` SHALL first delete any `<handoff>/prior.json` and any `prior:` line of its prompt files. Take the rows of the latest round with severity `blocker`, `should-fix` or `suggestion`. While one has no disposition, the command SHALL exit 2 and name the untriaged ids. A `note` row SHALL need no disposition, and neither SHALL a lens row that the round reruns, or a `ctl-absent` or `ctl-ungraded` row in a round that starts `verify`.
+
+#### Scenario: Open row left over
+- **WHEN** `R-2` is an untriaged `should-fix` of the latest round, and the handoff holds an old `prior.json`
+- **AND** the controller runs `prior`
+- **THEN** the command exits 2, names `R-2`, and the handoff holds no `prior.json`
+
+#### Scenario: A retry over a partial verify
+- **WHEN** the only untriaged row of the latest round is the `ctl-lens` row of `verify`, and the prior step plans a verify retry
+- **THEN** the command exits 0 and writes `prior.json`
+
+#### Scenario: A full pass over a partial lens
+- **WHEN** the only untriaged row of the latest round is the `ctl-lens` row of `plan-approach`, and the controller runs `prior --full --reason "the plan-approach lens was partial"`
+- **THEN** the command exits 0 and writes `prior.json`
+
+#### Scenario: A lens row that the round does not rerun
+- **WHEN** the only untriaged row of the latest plan round is the `ctl-lens` row of `plan-approach`, and the prior step plans a `check` round
+- **THEN** the command exits 2 and names that row
+
+### Requirement: The prior file reaches every lens
+If no action row is untriaged, `prior` SHALL write `prior.json` with each ledger row's id, severity, scope, disposition, claim and location key. It SHALL add a `prior:` line with that path to each `prompts/<agent>.txt` of the handoff. With no `review.md` or no ledger, it SHALL write an empty list and exit 0.
+
+#### Scenario: Prior file
+- **WHEN** every action row of the latest round has a disposition, the handoff holds two prompt files, and the controller runs `prior`
+- **THEN** `prior.json` holds one entry per ledger row, and both prompt files end with a `prior:` line that holds its path
+
+#### Scenario: First round
+- **WHEN** the controller runs `prior` on a change with no `review.md`
+- **THEN** `prior.json` holds an empty list and the command exits 0
+
+#### Scenario: Prior runs twice
+- **WHEN** the controller runs `prior` twice on the same handoff
+- **THEN** each prompt file holds exactly one `prior:` line
+
+### Requirement: Closed rows are not re-reported
+A closed row is an `accepted`, `deferred`, `refuted` or `duplicate` row. A repeat is a finding with three properties. It carries the row's id. Its key is the same location as the row's key. Its severity ranks no higher than the row's. A repeat SHALL appear under `## Repeats`, not under `## Findings`, and SHALL not change the verdict.
+
+#### Scenario: Refuted row raised again
+- **WHEN** a lens tags a finding `prior: R-4`, `R-4` is `refuted`, and the location key matches the ledger row
+- **THEN** `## Repeats` lists `R-4`, `## Findings` has no `R-4` row, and the verdict ignores it
+
+#### Scenario: A closed note comes back as a blocker
+- **WHEN** `R-4` is an `accepted` `note` and a finding tags it as a `blocker` at the same location
+- **THEN** the `R-4` row of `## Findings` has `mark` `new-evidence` and severity `blocker`, and the verdict is `changes-requested`
+
+### Requirement: New evidence reopens a closed row
+If a finding carries the id of a closed row and is not a repeat, the merge SHALL reopen the row. Of several findings with that id, one that is not a repeat SHALL reopen the row. It SHALL clear the disposition and the override mark, and write `reopened from <disposition>` in the basis. The row's severity SHALL become the higher of its own and the finding's. It SHALL set the `mark` cell of the `## Findings` row to `new-evidence`. The row SHALL count in the verdict of the merge and of the gate.
+
+#### Scenario: New evidence
+- **WHEN** a lens tags a finding `prior: R-4`, `R-4` is a `deferred` `blocker`, and its first evidence item cites another place
+- **THEN** the `R-4` row of `## Findings` has `mark` `new-evidence`, and the ledger row has an empty disposition and an empty override mark
+- **AND** the merge verdict and the gate verdict are both `changes-requested`
+
+#### Scenario: One of two findings is new
+- **WHEN** `R-3` is `refuted`, one finding tags it at its location key, and a second finding tags it at another place
+- **THEN** `R-3` is reopened with `mark` `new-evidence`, and `## Repeats` does not list it
+
+### Requirement: A fixed row that comes back is a regression
+A finding tagged with the id of a `fixed` row SHALL appear under `## Findings` with `mark` `regression`. It SHALL count in the verdict with the higher of the row's severity and the finding's, as a reopened row does. The ledger SHALL clear its disposition and its override mark, and write `regressed from fixed <commit>` in the basis.
+
+#### Scenario: Regression
+- **WHEN** `R-3` is a `fixed` row and a round 3 finding carries `prior: R-3`
+- **THEN** the `R-3` row of `## Findings` has `mark` `regression`, and the ledger row has an empty override mark
+- **AND** `## Rounds` counts one regression for round 3
+
+#### Scenario: A regression keeps the higher severity
+- **WHEN** `R-3` is a `fixed` blocker and a later finding with severity `note` carries `prior: R-3`
+- **THEN** the `R-3` row of `## Findings` has severity `blocker`, and the verdict is `changes-requested`
+
+### Requirement: Each round reports new rows and repeats
+`review.md` SHALL hold a `## Rounds` table with one line per round. Each line SHALL have the round, the phase, the head, the digest, the verdict and the counts of new rows, repeats and regressions. The digest SHALL be the SHA-256 of the change's artifact files without `review.md`. The frontmatter SHALL carry `round`.
+
+#### Scenario: Two rounds
+- **WHEN** round 1 wrote six rows and round 2 has one new row, two repeats and one regression
+- **THEN** `## Rounds` has two lines, and the line for round 2 shows 1 new, 2 repeats and 1 regression
+
+### Requirement: A round is the phase, the head and the digest
+A round SHALL be named by its phase, its head and its digest. If a merge has all three of the latest round, it SHALL replace that round. A changed artifact on the same head SHALL give a new round.
+
+#### Scenario: A changed artifact on the same head
+- **WHEN** round 1 ran at head `00c1f76`, the author edits `design.md` without a commit, and the controller runs the merge at the same head
+- **THEN** `## Rounds` holds two lines with different digests
+
+### Requirement: A rerun replaces the round cleanly
+A replacing merge SHALL first give each row that the replaced round reopened or regressed its earlier disposition back, from the basis. It SHALL then match each finding to a row of the replaced round by `prior` id, then by location. A matched row SHALL keep its id. A row that the replaced round listed in `## Findings` SHALL keep any disposition, unless the finding has a higher severity. Every other matched row SHALL pass the repeat, reopen and regression rules again.
+
+#### Scenario: A rerun undoes a reopen
+- **WHEN** round 2 reopened the `deferred` row `R-4`, and a rerun of round 2 does not report `R-4`
+- **THEN** `R-4` is `deferred` again
+
+#### Scenario: A rerun of a round that reopened, regressed and repeated
+- **WHEN** round 2 reopened a `deferred` blocker, regressed a `fixed` row and repeated a `refuted` row, and a rerun of round 2 reports the same three findings
+- **THEN** the marks, `## Repeats`, the `## Rounds` line and the verdict equal those of the first run
+
+#### Scenario: A rerun keeps a reopen of an earlier round
+- **WHEN** round 2 reopened the accepted note `R-4`, round 3 reports a blocker at the place of `R-4`, and round 3 runs again
+- **THEN** `R-4` stays open as a blocker with no override, and the verdict is `changes-requested`
+
+#### Scenario: A rerun keeps the duplicate rules
+- **WHEN** round 2 reopened the duplicate `R-5` of `R-2`, the author then marks `R-2` a duplicate of `R-5`, and a rerun of round 2 does not report `R-5`
+- **THEN** `R-5` stays open, so no two rows name each other
+
+#### Scenario: A row closed between two runs comes back higher
+- **WHEN** the author accepts the note `R-1` after a round, and a rerun of that round reports a blocker at `R-1`
+- **THEN** `R-1` is open with the mark `new-evidence`, and the verdict is `changes-requested`
+
+### Requirement: A rerun drops a row that it no longer reports
+In a replacing merge, a row that the replaced round first raised, with no match, no disposition and no `duplicate` row that names it, SHALL leave the ledger, and its id SHALL not be given again. A row of an earlier round with no match, and a replaced row with no match and a disposition, SHALL stay in the ledger.
+
+#### Scenario: Same head twice
+- **WHEN** the merge writes round 2 with `R-7` and `R-8`, and the author accepts `R-7`
+- **AND** a rerun on the same head reports `R-7` at its location and does not report `R-8`
+- **THEN** `## Rounds` holds one line for round 2, and `R-7` is still `accepted`
+- **AND** the ledger has no `R-8`, and the next new row is `R-9`
+
+### Requirement: The judge is advisory
+With judging on, the merge SHALL ask the judge, for each lens or verify finding, whether its scope and its severity fit the claim. For each untagged finding at the location of a closed ledger row, it SHALL ask whether the finding repeats that row. An answer SHALL only add a flag to the `judge` column of the row. It SHALL never change a severity, a scope, a disposition, a repeat count or the verdict. The thresholds SHALL be 0.6 for a choice and 0.5 for a repeat.
+
+#### Scenario: Disagreement flagged
+- **WHEN** a lens writes `scope: in-change` and the judge's top scope label is `beyond-scope` with probability 0.6
+- **THEN** the row's `judge` cell is `scope? beyond-scope 0.60`, and the row's scope and the verdict are unchanged
+
+#### Scenario: Below the threshold
+- **WHEN** the judge's top scope label differs from the lens with probability 0.59
+- **THEN** the row's `judge` cell is empty
+
+#### Scenario: Possible repeat flagged
+- **WHEN** an untagged finding has the location key of the `refuted` row `R-4` and the judge answers yes with probability 0.5
+- **THEN** the row's `judge` cell is `repeat? R-4 0.50`, and the row counts as new
+
+#### Scenario: Repeat below the threshold
+- **WHEN** an untagged finding has the location key of the `refuted` row `R-4` and the judge answers yes with probability 0.49
+- **THEN** the row's `judge` cell is empty
+
+### Requirement: The judge degrades and reports its cost
+The judge is the command of `--judge`, or else the command that `SB_AGENT_SKILLS_JUDGE` names. With `--no-judge`, or with no judge command, the merge SHALL ask nothing. If the judge answers that it is unavailable, the merge SHALL print `JUDGE_UNAVAILABLE` with the reason once, ask nothing more, and write the review. It SHALL write a `## Judge` line with the number of questions, the sum of `cost_usd` and any reason to stop asking. It SHALL print the same line.
+
+#### Scenario: Judge unavailable
+- **WHEN** the judge prints `JUDGE_UNAVAILABLE (timeout)` and exits 3
+- **THEN** the merge exits 0, prints `JUDGE_UNAVAILABLE (timeout)` once, and every `judge` cell is empty
+
+#### Scenario: Cost recorded
+- **WHEN** the merge asks ten questions that each report `cost_usd` 0.001
+- **THEN** stdout and the `## Judge` line say 10 questions and 0.010 USD
+
+### Requirement: The judge has limits
+The merge SHALL ask at most 60 questions per run. It SHALL skip a question whose state is longer than `JUDGE_STATE_CHARS` of `suite_review.py`, and a skipped question SHALL not count toward the cap. The state SHALL pass through `secret_quote()` of `openspec_review_lib.py`, which replaces a secret-looking line with a marker.
+
+#### Scenario: Question cap
+- **WHEN** a handoff holds 31 findings, which need 62 questions
+- **THEN** the merge asks 60, and the `## Judge` line says `stopped: cap of 60 questions`
+
+#### Scenario: Exactly at the cap
+- **WHEN** a handoff holds 30 findings, which need 60 questions
+- **THEN** the merge asks 60, and the `## Judge` line has no `stopped:` part
+
+#### Scenario: State limit
+- **WHEN** the state of one question is one character longer than `JUDGE_STATE_CHARS`
+- **THEN** the merge skips that question and asks the next one, and a state of exactly `JUDGE_STATE_CHARS` characters is sent
+
+#### Scenario: Secret line
+- **WHEN** the `design.md` heading that a `scope_basis` cites holds the line `api_key = sk_live_0123456789abcdef`
+- **THEN** the state that the stub judge receives holds the marker in place of that line
+
+#### Scenario: A claim that names a key
+- **WHEN** a finding's claim is `The ledger location key is cut at 120 characters.`
+- **THEN** the state that the stub judge receives holds that claim unchanged
+
+### Requirement: The ledger keeps the judge flag
+`## Ledger` SHALL have a `judge` column. The merge SHALL copy the `judge` cell of each `## Findings` row to its ledger row. The ledger cell SHALL stay after a later round that does not report the row. A later flag on the same row SHALL replace the earlier one.
+
+#### Scenario: Flag kept after its round
+- **WHEN** round 1 flags `R-4` with `severity? suggestion 0.72`, and round 2 does not report `R-4`
+- **THEN** after round 2 the ledger row `R-4` still shows `severity? suggestion 0.72`
+
+#### Scenario: A ledger with no judge column
+- **WHEN** the `## Ledger` table of `review.md` has no `judge` column
+- **THEN** the merge reads every judge cell as empty and exits 0
+
+### Requirement: A verify retry reads only what failed
+After the author fixes the `blocker` rows of a verify pass, the controller SHALL run the failed verification commands again and then start one `osr-verify` retry. The retry prompt SHALL name the requirements graded `PARTIAL` or `NOT MET`, and the `false-test` rows, of the last pass. The retry SHALL grade only those items. The merge SHALL keep the `MET` entries of the last pass. A retry SHALL need a commit after the last pass.
+
+#### Scenario: A retry of two requirements
+- **WHEN** the last pass graded two requirements `NOT MET` and three `MET`, and the author committed the fixes
+- **THEN** the retry prompt names the two requirements, and `review.md` shows the three `MET` entries from the last pass
+
+#### Scenario: No commit since the last pass
+- **WHEN** the operator starts a retry with no commit after the last pass
+- **THEN** the prior step exits 2 and says that nothing changed
+
+### Requirement: A third failed verify escalates
+The implementation phase SHALL allow one verify pass and at most two retries. If the second retry still fails an entry, the merge SHALL write `verdict: changes-requested` and an `## Escalation` section under `# Review`. It SHALL name each failed entry and say that the operator picks whether the spec, the code or the test is wrong. No further pass SHALL start until the delta specs change or `--full --reason` is given. A change to the delta specs SHALL start the count again.
+
+#### Scenario: Escalation
+- **WHEN** the second retry grades `The gate names the file` as `NOT MET`
+- **THEN** `review.md` says `verdict: changes-requested` and holds `## Escalation` that names that requirement
+
+#### Scenario: A fourth pass is refused
+- **WHEN** the operator starts a third retry with no change to the delta specs and no `--full`
+- **THEN** the prior step exits 2 and names the escalation
+
+#### Scenario: The spec changed
+- **WHEN** the author changes the requirement in its delta spec after the escalation
+- **THEN** the next verify pass runs, and it counts as the first pass
+
+### Requirement: Old review records stay readable
+The merge SHALL read a `## Rounds` row of an earlier record, with a `full` or `follow-up` kind and lens names that no longer exist, as a past round. It SHALL keep the earlier rows of the ledger and their dispositions. It SHALL ignore a `fixes` list or a graded scenario of an earlier record.
+
+#### Scenario: A record from the follow-up design
+- **WHEN** `review.md` holds three rounds of kinds `full`, `follow-up` and `follow-up`, and the merge writes a verify pass
+- **THEN** `## Rounds` holds four rows, and every ledger row keeps its disposition
+
+### Requirement: A verify retry splits its requirements into batches
+WHEN the prior step plans a verify retry, it SHALL split the requirements that the retry grades into batches. It SHALL use the limits of a verify pass. The retry grades each requirement of `## Requirements` whose grade is not `MET`, a `not graded` row included. Each batch prompt SHALL hold the `retry rows:` line of the retry. The `retry requirements:` line SHALL name the requirements of its batch only.
+
+#### Scenario: A retry after a partial pass
+- **WHEN** the last pass graded 15 requirements `MET` and left 20 of one capability `not graded`, and the author committed a fix
+- **THEN** the prior step writes two batch prompt files, and their `retry requirements:` lines together name the 20 requirements
+
+#### Scenario: A small retry
+- **WHEN** the last pass graded two requirements `NOT MET`
+- **THEN** the prior step writes `prompts/osr-verify.txt` with one `retry requirements:` line that names both, and no batch file
+
+### Requirement: A lens row does not block the rerun of its lens
+WHEN the planned round starts a lens again, the prior step SHALL let the open `ctl-lens` row of that lens through with no disposition. A `--full` pass starts every lens of its phase. A verify retry starts `verify`. The prior step SHALL list the row in `prior.json` with an empty disposition.
+
+#### Scenario: The row reaches the lens
+- **WHEN** the prior step plans a verify retry over the open `ctl-lens` row `R-158` of `verify`
+- **THEN** `prior.json` holds `R-158` with an empty disposition
+
+### Requirement: A rerun lens row closes after the lens returns ok
+This requirement covers a lens whose open `ctl-lens` row the prior step let through. WHEN the merge reads an `ok` envelope from that lens, it SHALL set the row's disposition to `resolved`. Its basis SHALL name the round. WHEN that lens is still `partial` or `blocked`, the row SHALL stay open, and its `last` round SHALL be the new round. The merge SHALL match the row by its lens, whatever the status.
+
+#### Scenario: The lens returns ok
+- **WHEN** the `ctl-lens` row `R-158` of `verify` is open, and every verify batch of the retry reports `ok`
+- **THEN** the ledger row `R-158` has the disposition `resolved`, and its basis names the retry round
+
+#### Scenario: The lens is partial again
+- **WHEN** the `ctl-lens` row `R-158` of `verify` is open, and one verify batch of the retry reports `partial`
+- **THEN** `R-158` stays open with the retry as its `last` round, and the ledger gets no second `ctl-lens` row for `verify`
+
+#### Scenario: Partial, then blocked
+- **WHEN** the open `ctl-lens` row `R-158` says `verify partial`, and one verify batch of the retry reports `blocked`
+- **THEN** `R-158` stays open, its claim names `blocked`, and the ledger gets no second `ctl-lens` row for `verify`
+
+### Requirement: The gap rows of a partial verify do not block a verify rerun
+WHEN the planned round starts `verify`, the prior step SHALL let the open `ctl-absent` and `ctl-ungraded` rows of the latest round through with no disposition, as it does the `ctl-lens` row of `verify`. A verify pass and a verify retry start `verify`. The prior step SHALL list each such row in `prior.json` with an empty disposition.
+
+#### Scenario: A retry over the gap rows
+- **WHEN** the untriaged rows of the latest round are the `ctl-lens` row of `verify`, the `ctl-absent` row `R-31` and the `ctl-ungraded` row `R-40`, and the prior step plans a verify retry
+- **THEN** the command exits 0, and `prior.json` holds `R-31` and `R-40` with an empty disposition
+
+#### Scenario: A gap row beside a real row
+- **WHEN** the untriaged rows of the latest round are the `ctl-absent` row `R-31` and the `should-fix` row `R-7` of `verify`, and the prior step plans a verify retry
+- **THEN** the command exits 2 and names `R-7`, not `R-31`
+
+### Requirement: The merge resolves a gap row that it no longer raises
+The merge derives the `ctl-absent` and `ctl-ungraded` rows from the matrix and the grades of each round. WHEN a merge with `verify` does not raise an open gap row again, it SHALL set the row to `resolved` with the basis `resolved in round <n>: the merge no longer raises it`. A gap row that it raises again SHALL stay open, with the new round as its `last` round. WHEN a merge replaces a round, `undo_round` SHALL reopen each row that the replaced round resolved in this way.
+
+#### Scenario: The retry fills the gaps
+- **WHEN** `R-31` is the open `ctl-absent` row of the scenario `Unknown flag`, and `R-40` is the open `ctl-ungraded` row of the requirement `The tool prints help`
+- **AND** the retry grades `The tool prints help` and adds a matrix row for `Unknown flag`
+- **THEN** `R-31` and `R-40` have the basis `resolved in round 2: the merge no longer raises it`
+
+#### Scenario: A scenario still without a row
+- **WHEN** `R-31` is the open `ctl-absent` row of `Unknown flag`, and the retry grades its requirement but adds no matrix row for it
+- **THEN** `R-31` stays open with the retry as its `last` round, and the ledger gets no second row for `Unknown flag`
+
+#### Scenario: A record of the merge before batches
+- **WHEN** an earlier round left `The tool prints help` as `not graded` with an open `ctl-absent` row `R-31` for its scenario, and the retry ends `partial` without a grade for it
+- **THEN** the merge adds one `ctl-ungraded` row for `The tool prints help`, and `R-31` has the basis `resolved in round 2: the merge no longer raises it`
+
+#### Scenario: A replaced retry
+- **WHEN** a merge at the same head, phase and digest replaces the retry that resolved `R-31`, and the new envelopes raise `R-31` again
+- **THEN** `R-31` is open, with the new round as its `last` round
+
+### Requirement: A verify retry carries only live failed runs
+WHEN the merge writes a verify retry, it SHALL keep each old run of `## Verification runs` that passed. It SHALL keep an old failed run only while the run is live. A live run has a `Verify with` command of `tasks.md` at the head. A run that names a test of a matrix row of the retry is also live. The merge SHALL drop every other old failed run. A run of the retry SHALL replace an old run of the same command.
+
+#### Scenario: The fix replaced the failed command
+- **WHEN** round 1 recorded a failed run of command A, the `Verify with` command of a task, and its `ctl-unmatched` row was recorded `fixed`
+- **AND** the fix replaced A with B in `tasks.md`, and the retry recorded only a passed run of B
+- **THEN** `## Verification runs` of the retry holds no run of A
+- **AND** the retry does not raise the row of A again, and the ledger shows that row `resolved`, with no `regression` mark
+
+#### Scenario: The failed command did not change
+- **WHEN** round 1 recorded a failed run of a `Verify with` command A, and its row was recorded `fixed`
+- **AND** `tasks.md` still holds A, and the retry recorded no run of A
+- **THEN** `## Verification runs` of the retry still holds the failed run of A, and the retry raises its row again
+
+#### Scenario: A failed test of a carried matrix row
+- **WHEN** round 1 recorded a failed run of the test of a matrix row, and the retry keeps that row
+- **AND** the retry recorded no run of that test
+- **THEN** the retry keeps the failed run, and that row is `verified` `fail`
+
+#### Scenario: An old passed run
+- **WHEN** round 1 recorded a passed run whose command is in neither `tasks.md` nor the matrix of the retry
+- **THEN** `## Verification runs` of the retry still holds that run
+
+#### Scenario: The retry ran the command again
+- **WHEN** round 1 recorded a failed run of command A, and the retry recorded a passed run of A
+- **THEN** `## Verification runs` of the retry holds one run of A, with exit 0
+
+### Requirement: A verify batch of a retry reads only its own fixed rows
+The `osr-verify` body of Claude Code SHALL name the fixed rows that a batch of a retry reads. These are the rows of `retry rows:` that belong to the requirements of its `verify requirements:` line. Batch 1 SHALL also read each row that belongs to no requirement of the change. The prior step SHALL keep one shared `retry rows:` line in each batch prompt.
+
+#### Scenario: The rows a batch reads
+- **WHEN** the rendered `osr-verify` body of Claude Code is read
+- **THEN** its batch section says that a batch reads only the rows of `retry rows:` that belong to its `verify requirements`
+- **AND** it says that batch 1 also reads each row that belongs to no requirement of the change
+
+#### Scenario: Batch prompts keep the shared line
+- **WHEN** the prior step plans a retry with two verify batches and two fixed rows
+- **THEN** each batch prompt holds the same `retry rows:` line, which names both rows

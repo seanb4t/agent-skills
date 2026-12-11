@@ -12,6 +12,7 @@ Codex. It is also the plugin marketplace `seanb4t`.
 | `agents/` | The agent data and the agent instructions, each agent once |
 | `scripts/render_agents.py` | Writes the agent files of the plugin from `agents/` |
 | `tests/` | The tests of the plugin's scripts |
+| `openspec/` | The specs of the plugin and its open changes |
 
 ## Rules
 
