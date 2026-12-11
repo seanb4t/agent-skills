@@ -1,0 +1,38 @@
+{
+ "memories": [
+  {
+   "short_id": "bbbb111111",
+   "created_at": "2026-10-17T15:00:00Z",
+   "tags": [
+    "handoff",
+    "ws:feat-a"
+   ],
+   "summary": "Handoff 2026-10-17 (feat-a): a; next: /a",
+   "content": "HANDOFF (github.com/o/r, main, 2026-10-17)\nState: done.\nOpen PRs: none.\nOpen items: none.\nNext command: /opsx:apply x.\n",
+   "category": "handoff"
+  },
+  {
+   "short_id": "bbbb222222",
+   "created_at": "2026-10-17T14:00:00Z",
+   "tags": [
+    "handoff",
+    "ws:feat-b"
+   ],
+   "summary": "Handoff 2026-10-17 (feat-b): b; next: /b",
+   "content": "HANDOFF (github.com/o/r, main, 2026-10-17)\nState: done.\nOpen PRs: none.\nOpen items: none.\nNext command: /opsx:apply x.\n",
+   "category": "handoff"
+  },
+  {
+   "short_id": "bbbb000000",
+   "created_at": "2026-10-16T14:00:00Z",
+   "tags": [
+    "handoff",
+    "ws:feat-b"
+   ],
+   "summary": "Handoff 2026-10-16 (feat-b): old b; next: /b",
+   "content": "HANDOFF (github.com/o/r, main, 2026-10-17)\nState: done.\nOpen PRs: none.\nOpen items: none.\nNext command: /opsx:apply x.\n",
+   "category": "handoff"
+  }
+ ],
+ "total": "3"
+}
