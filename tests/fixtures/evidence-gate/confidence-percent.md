@@ -1,0 +1,1 @@
+{"status": "DONE_WITH_CONCERNS", "findings": [{"id": "IMPACT-4", "severity": "major", "confidence": "PLAUSIBLE", "path": "a.py", "line": 40, "claim": "92% confident this is a race between the two writers.", "evidence": "a.py:40 and a.py:52 write the same file without a lock", "refute": "A lock guards both writes."}]}

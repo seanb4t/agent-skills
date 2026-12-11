@@ -1,0 +1,18 @@
+{
+ "memories": [
+  {
+   "short_id": "zycn90w2kq",
+   "summary": "Verify a review comment before acting on it.",
+   "tags": [
+    "pr-review"
+   ]
+  },
+  {
+   "short_id": "7qqkgek7pe",
+   "summary": "Install skills only through agent-skills.py.",
+   "tags": [
+    "skills"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Fake engram CLI: answers `engram list` from the fixture files named in the environment."""
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ['FAKE_LOG'], 'a') as log:
+    log.write(json.dumps({'tool': 'engram', 'argv': args, 'token': 'ENGRAM_TOKEN' in os.environ}) + '\n')
+mode = os.environ.get('FAKE_ENGRAM_MODE', '')
+if mode == 'unauthenticated':
+    sys.stderr.write('Error: unauthenticated: no session cookie\n')
+    sys.exit(3)
+if mode == 'renamed':
+    sys.stdout.write('{"records": []}')
+    sys.exit(0)
+if mode == 'no-short-id':
+    sys.stdout.write('{"memories": [{"created_at": "2026-10-17T15:00:00Z", "tags": ["handoff"], "summary": "s"}]}')
+    sys.exit(0)
+if mode == 'block':
+    open(os.environ['FAKE_FIFO']).read()
+scope = args[args.index('--scope') + 1]
+name = os.environ['FAKE_RULES'] if scope.startswith('rule:') else os.environ['FAKE_HANDOFFS']
+sys.stdout.write(open(name).read())

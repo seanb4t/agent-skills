@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"data\": [{\"id\": \"ws-EXAMPLE000000001\", \"type\": \"workspaces\", \"attributes\": {\"name\": \"example-workspace\", \"auto-apply\": false, \"created-at\": \"2026-01-01T00:00:00.000Z\", \"environment\": \"default\", \"execution-mode\": \"remote\", \"locked\": false, \"resource-count\": 1, \"terraform-version\": \"1.9.0\", \"working-directory\": \"tf/example-workspace\", \"vcs-repo\": {\"branch\": \"main\", \"identifier\": \"example-org/infrastructure\", \"display-identifier\": \"example-org/infrastructure\", \"repository-http-url\": \"https://github.com/example-org/infrastructure\"}}, \"relationships\": {\"organization\": {\"data\": {\"type\": \"organizations\", \"id\": \"example-org\"}}, \"outputs\": {\"data\": []}}, \"links\": {\"self\": \"/api/v2/organizations/example-org/workspaces/example-workspace\"}}, {\"id\": \"ws-EXAMPLE000000002\", \"type\": \"workspaces\", \"attributes\": {\"name\": \"example-network\", \"auto-apply\": false, \"created-at\": \"2026-01-01T00:00:00.000Z\", \"environment\": \"default\", \"execution-mode\": \"remote\", \"locked\": false, \"resource-count\": 2, \"terraform-version\": \"1.9.0\", \"working-directory\": \"tf/example-network\", \"vcs-repo\": {\"branch\": \"main\", \"identifier\": \"example-org/infrastructure\", \"display-identifier\": \"example-org/infrastructure\", \"repository-http-url\": \"https://github.com/example-org/infrastructure\"}}, \"relationships\": {\"organization\": {\"data\": {\"type\": \"organizations\", \"id\": \"example-org\"}}, \"outputs\": {\"data\": []}}, \"links\": {\"self\": \"/api/v2/organizations/example-org/workspaces/example-network\"}}], \"meta\": {\"pagination\": {\"current-page\": 1, \"page-size\": 20, \"prev-page\": null, \"next-page\": null, \"total-pages\": 1, \"total-count\": 2}}}"
+      }
+    ]
+  }
+}

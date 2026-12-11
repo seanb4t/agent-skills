@@ -1,0 +1,128 @@
+{
+  "success": true,
+  "data": {
+    "data": [
+      {
+        "id": "run-EXAMPLE000000001",
+        "type": "runs",
+        "attributes": {
+          "status": "applied",
+          "message": "Add an example resource",
+          "source": "tfe-api",
+          "is-destroy": false,
+          "created-at": "2026-01-01T00:00:00.000Z",
+          "has-changes": true,
+          "status-timestamps": {
+            "plan-queued-at": "2026-01-01T00:00:01+00:00"
+          }
+        },
+        "relationships": {
+          "workspace": {
+            "data": {
+              "id": "ws-EXAMPLE000000001",
+              "type": "workspaces"
+            }
+          },
+          "plan": {
+            "data": {
+              "id": "plan-EXAMPLE00000001",
+              "type": "plans"
+            }
+          }
+        },
+        "links": {
+          "self": "/api/v2/runs/run-EXAMPLE000000001"
+        }
+      },
+      {
+        "id": "run-EXAMPLE000000002",
+        "type": "runs",
+        "attributes": {
+          "status": "planned_and_finished",
+          "message": "Change nothing",
+          "source": "tfe-api",
+          "is-destroy": false,
+          "created-at": "2026-01-02T00:00:00.000Z",
+          "has-changes": false,
+          "status-timestamps": {
+            "plan-queued-at": "2026-01-02T00:00:01+00:00"
+          }
+        },
+        "relationships": {
+          "workspace": {
+            "data": {
+              "id": "ws-EXAMPLE000000001",
+              "type": "workspaces"
+            }
+          },
+          "plan": {
+            "data": {
+              "id": "plan-EXAMPLE00000002",
+              "type": "plans"
+            }
+          }
+        },
+        "links": {
+          "self": "/api/v2/runs/run-EXAMPLE000000002"
+        }
+      },
+      {
+        "id": "run-EXAMPLE000000003",
+        "type": "runs",
+        "attributes": {
+          "status": "errored",
+          "message": "An example run that failed",
+          "source": "tfe-api",
+          "is-destroy": false,
+          "created-at": "2026-01-03T00:00:00.000Z",
+          "has-changes": false,
+          "status-timestamps": {
+            "plan-queued-at": "2026-01-03T00:00:01+00:00"
+          }
+        },
+        "relationships": {
+          "workspace": {
+            "data": {
+              "id": "ws-EXAMPLE000000001",
+              "type": "workspaces"
+            }
+          },
+          "plan": {
+            "data": {
+              "id": "plan-EXAMPLE00000003",
+              "type": "plans"
+            }
+          }
+        },
+        "links": {
+          "self": "/api/v2/runs/run-EXAMPLE000000003"
+        }
+      }
+    ],
+    "links": {
+      "self": "https://app.terraform.io/api/v2/runs?filter%5Borganization%5D%5Bname%5D=example-org&filter%5Bworkspace%5D%5Bname%5D=example-workspace&page%5Bnumber%5D=1&page%5Bsize%5D=3",
+      "first": "https://app.terraform.io/api/v2/runs?filter%5Borganization%5D%5Bname%5D=example-org&filter%5Bworkspace%5D%5Bname%5D=example-workspace&page%5Bnumber%5D=1&page%5Bsize%5D=3",
+      "prev": null,
+      "next": "https://app.terraform.io/api/v2/runs?filter%5Borganization%5D%5Bname%5D=example-org&filter%5Bworkspace%5D%5Bname%5D=example-workspace&page%5Bnumber%5D=2&page%5Bsize%5D=3",
+      "last": "https://app.terraform.io/api/v2/runs?filter%5Borganization%5D%5Bname%5D=example-org&filter%5Bworkspace%5D%5Bname%5D=example-workspace&page%5Bnumber%5D=2&page%5Bsize%5D=3"
+    },
+    "meta": {
+      "pagination": {
+        "current-page": 1,
+        "page-size": 3,
+        "prev-page": null,
+        "next-page": 2,
+        "total-pages": 2,
+        "total-count": 5
+      },
+      "status-counts": {
+        "pending": 0,
+        "planning": 0,
+        "planned": 0,
+        "applied": 2,
+        "errored": 1,
+        "planned-and-finished": 2
+      }
+    }
+  }
+}
