@@ -1,0 +1,83 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|clear)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/pickup/scripts/resume_line.py\" --harness claude",
+            "timeout": 10,
+            "statusMessage": "Reading the handoff"
+          },
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py\" hint --harness claude",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(startup|resume)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/hooks/prepare_environments.py\"",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/evidence-contract/scripts/evidence_gate.py\" handback",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/grepping/hooks/rg-guard\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_gate.py\" --harness claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/grepping/hooks/nudge-rg-failure\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^sb-agent-skills:(review-scope|review-impact|review-lint|pr-triage)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/evidence-contract/scripts/evidence_gate.py\" hook --harness claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

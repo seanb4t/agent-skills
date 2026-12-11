@@ -7,11 +7,17 @@
     "url": "https://github.com/seanb4t"
   },
   "license": "Apache-2.0",
+  "skills": "./skills/",
+  "hooks": "./hooks/codex.json",
   "interface": {
     "displayName": "sb-agent-skills",
     "shortDescription": "An agent suite of skills and hooks.",
     "developerName": "seanb4t",
     "category": "Developer Tools",
-    "capabilities": ["Read", "Run", "Write"]
+    "capabilities": [
+      "Read",
+      "Run",
+      "Write"
+    ]
   }
 }

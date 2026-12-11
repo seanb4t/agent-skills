@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|clear)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/pickup/scripts/resume_line.py\" --harness codex",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(startup|resume)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/hooks/prepare_environments.py\"",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^(review-scope|review-impact|review-lint|pr-triage)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/evidence-contract/scripts/evidence_gate.py\" hook --harness codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

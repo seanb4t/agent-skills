@@ -6,5 +6,6 @@
     "url": "https://github.com/seanb4t"
   },
   "repository": "https://github.com/seanb4t/agent-skills",
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "hooks": "./hooks/claude.json"
 }
