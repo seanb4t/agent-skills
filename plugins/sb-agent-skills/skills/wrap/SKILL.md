@@ -40,7 +40,9 @@ skip steps 2 and 5 and say why.
 4. **Write-time hints.** When the variable `SB_AGENT_SKILLS_JUDGE` names
    a judge command, ask the judge two questions per proposal, with the
    proposal's content as the state. Start the judge with the directory of
-   its file as the working directory:
+   its file as the working directory.
+   `${CLAUDE_PLUGIN_ROOT}/skills/suite-review/references/judge.md` states
+   the command line and the answer of a judge:
 
    ```bash
    J="$SB_AGENT_SKILLS_JUDGE"

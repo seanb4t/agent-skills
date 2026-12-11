@@ -1,0 +1,59 @@
+{
+  "data": {
+    "viewer": {
+      "login": "example-user"
+    },
+    "repository": {
+      "pullRequest": {
+        "headRefOid": "1111111111111111111111111111111111111111",
+        "reviewDecision": "APPROVED",
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": []
+        },
+        "comments": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "id": "IC_octo",
+              "databaseId": 401,
+              "author": {
+                "login": "example-review",
+                "__typename": "Bot"
+              },
+              "body": "Review attempt: 0f0f. Head: 1111111.",
+              "url": "https://github.com/o/r/pull/7#issuecomment-401",
+              "createdAt": "2026-10-22T18:33:09Z"
+            }
+          ]
+        },
+        "reviews": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "id": "PRR_octo",
+              "databaseId": 501,
+              "author": {
+                "login": "example-review",
+                "__typename": "Bot"
+              },
+              "body": "No eligible changes under repository policy. Nothing to review.",
+              "state": "APPROVED",
+              "url": "https://github.com/o/r/pull/7#pullrequestreview-501",
+              "submittedAt": "2026-10-22T18:33:18Z",
+              "commit": {
+                "oid": "1111111111111111111111111111111111111111"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -51,7 +51,9 @@ no verdict. Decide each one:
 1. When the variable `SB_AGENT_SKILLS_JUDGE` names a judge command, score
    each nomination. The state is the nominated line with about ten lines of
    context from the file. Start the judge with the directory of its file as
-   the working directory. Use the rubric for its kind:
+   the working directory.
+   `${CLAUDE_PLUGIN_ROOT}/skills/suite-review/references/judge.md` states
+   the command line and the answer of a judge. Use the rubric for its kind:
 
    ```bash
    J="$SB_AGENT_SKILLS_JUDGE"

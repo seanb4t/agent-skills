@@ -553,6 +553,17 @@ class GateFromThePluginTest(PlanBase):
         self.assertEqual(list(home.iterdir()), [])
 
 
+class JudgeReferenceTest(unittest.TestCase):
+    """The reference file of the judge states the command and the fields that ask_judge uses."""
+
+    def test_the_reference_names_what_the_script_sends_and_reads(self):
+        text = (ROOT / 'plugins/sb-agent-skills/skills/suite-review/references/judge.md').read_text()
+        for word in (sr.JUDGE_VARIABLE, 'noul', 'choice', '--state-file', '--question', '--label', '`probability`',
+                     '`probabilities`', '`cost_usd`', '_UNAVAILABLE (<reason>)', 'working directory'):
+            with self.subTest(word=word):
+                self.assertIn(word, text)
+
+
 class RepoIdTest(unittest.TestCase):
     """The repo_id copies must agree, because they name the same engram scope and state dirs."""
 
@@ -571,7 +582,8 @@ class RepoIdTest(unittest.TestCase):
         return module
 
     def test_every_copy_agrees(self):
-        copies = [sr, self.load('plugins/sb-agent-skills/skills/pickup/scripts/resume_line.py', 'resume_line_copy')]
+        copies = [sr, self.load('plugins/sb-agent-skills/skills/pickup/scripts/resume_line.py', 'resume_line_copy'),
+                  self.load('plugins/sb-agent-skills/skills/second-opinion/scripts/second_reader.py', 'second_reader_copy')]
         for url, expected in self.CASES.items():
             self.assertEqual({copy.repo_id(url) for copy in copies}, {expected}, url)
         self.assertEqual(len({copy.repo_id('/srv/git/r.git') for copy in copies}), 1)
