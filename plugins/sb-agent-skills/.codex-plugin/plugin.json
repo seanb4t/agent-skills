@@ -1,0 +1,17 @@
+{
+  "name": "sb-agent-skills",
+  "version": "0.1.0",
+  "description": "An agent suite: session handoff, pull request follow-up, review lanes and their hooks",
+  "author": {
+    "name": "Sean Brandt",
+    "url": "https://github.com/seanb4t"
+  },
+  "license": "Apache-2.0",
+  "interface": {
+    "displayName": "sb-agent-skills",
+    "shortDescription": "An agent suite of skills and hooks.",
+    "developerName": "seanb4t",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Run", "Write"]
+  }
+}
