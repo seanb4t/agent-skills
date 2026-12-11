@@ -11,8 +11,8 @@ def manifest(agent):
 
 
 def test_the_license_is_the_apache_license_2_0():
-    title = [line.strip() for line in (ROOT / 'LICENSE').read_text().splitlines()[:2]]
-    assert title == ['Apache License', 'Version 2.0, January 2004']
+    title = (ROOT / 'LICENSE').read_text().split()[:6]
+    assert title == ['Apache', 'License', 'Version', '2.0,', 'January', '2004']
     assert [manifest(agent)['license'] for agent in ('claude', 'codex')] == ['Apache-2.0', 'Apache-2.0']
 
 
