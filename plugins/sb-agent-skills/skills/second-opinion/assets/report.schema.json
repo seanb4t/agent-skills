@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "verdict", "notes", "prior", "findings", "ratification"],
+  "properties": {
+    "status": {"type": "string", "enum": ["DONE", "DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED"]},
+    "verdict": {"type": "string", "enum": ["READY", "READY_WITH_NOTES", "NEEDS_REVISION"]},
+    "notes": {"type": "array", "items": {"type": "string"}},
+    "prior": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "state", "evidence"],
+        "properties": {
+          "id": {"type": "string"},
+          "state": {"type": "string", "enum": ["RESOLVED", "PARTIAL", "UNRESOLVED", "REGRESSED"]},
+          "evidence": {"type": "string"}
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "severity", "confidence", "path", "line", "claim", "evidence", "refute", "fix"],
+        "properties": {
+          "id": {"type": "string"},
+          "severity": {"type": "string", "enum": ["blocker", "major", "minor", "nit"]},
+          "confidence": {"type": "string", "enum": ["CONFIRMED", "PLAUSIBLE"]},
+          "path": {"type": "string"},
+          "line": {"type": ["integer", "null"]},
+          "claim": {"type": "string"},
+          "evidence": {"type": "string"},
+          "refute": {"type": "string"},
+          "fix": {"type": "string"}
+        }
+      }
+    },
+    "ratification": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "answer", "reason"],
+        "properties": {
+          "id": {"type": "string"},
+          "answer": {"type": "string", "enum": ["AGREE", "OBJECT"]},
+          "reason": {"type": "string"}
+        }
+      }
+    }
+  }
+}
