@@ -1,0 +1,22 @@
+{
+ "status": "DONE_WITH_CONCERNS",
+ "verdict": "READY_WITH_NOTES",
+ "notes": [
+  "ENGRAM_UNAVAILABLE (mcp; cli fallback)"
+ ],
+ "prior": [],
+ "ratification": [],
+ "findings": [
+  {
+   "id": "SR-1",
+   "severity": "minor",
+   "confidence": "CONFIRMED",
+   "path": "mod.py",
+   "line": 1,
+   "claim": "c",
+   "evidence": "e",
+   "refute": "r",
+   "fix": ""
+  }
+ ]
+}

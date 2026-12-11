@@ -1,0 +1,729 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# ///
+"""Plan, merge and post a suite review of the current branch.
+
+Commands:
+  plan --base REF   detect the repository mode, classify the changed files, pick the lanes with a
+                    reason for each, record the worktree, and print the plan as JSON
+  merge RUN_DIR     validate each lane's report, merge them with their ids kept, and save the
+                    report as JSON and Markdown outside the repository
+  post REPORT --pr N  post the Markdown report as one PR comment from the agent account
+
+Lanes: lint (always), scope (always), impact (a file of a code, test, iac, config, ci, hooks,
+agent-config, secrets or third-party class), quality (by file class), security (by the trigger below)
+and second-reader (only with --second-reader).
+
+File classes: code, test, docs, config, iac, ci, hooks, agent-instructions, agent-config, secrets and
+third-party; plus the line class shell-network for an added line that runs a shell or network command
+outside docs.
+
+Security trigger, in order: --security fires (forced). A file in secrets, hooks, agent-instructions,
+agent-config, ci or third-party, or a shell-network line, fires (class <name>: <first path>). No
+changed file skips (skip (no changes)). Docs prose alone skips (skip (docs only)): a prose file under
+docs/ or openspec/, or the README or changelog at the root. Only docs prose may quote a command. Then
+--no-judge fires (judge off). With no judge command in SB_AGENT_SKILLS_JUDGE the lane fires (judge not
+configured), and a state over the character limit fires without asking. Otherwise the judge answers a
+noul question about the paths and added lines, with secret-looking lines replaced by a marker, and the
+lane fires at the JUDGE_THRESHOLD probability or more. A failed judge call fires
+(judge unavailable (<reason>)).
+
+The judge is a command. It takes `noul --state-file - --question TEXT` with the state on stdin, and it
+prints one JSON object with `probability` and, if it knows it, `cost_usd`. It starts with the directory
+of its file as the working directory.
+
+Site values, each from an environment variable: SB_AGENT_SKILLS_JUDGE, the judge command, and
+SB_AGENT_SKILLS_AGENT_ACCOUNT, the gh account that posts a report. With no agent account, post posts
+nothing and exits 4.
+
+Exit status: 0 done, 2 usage, git, gh or file error (gh auth status goes to stderr for gh), 4 no agent
+account is set, or the agent account has no token or cannot reach the pull request.
+"""
+
+import argparse
+from datetime import datetime, timezone
+import fnmatch
+import hashlib
+import json
+import math
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import subprocess
+import sys
+from urllib.parse import quote
+
+STATE = Path.home() / '.local/state/agent-suite'
+# The skills directory of the plugin, from the place of this file.
+SKILLS = Path(__file__).resolve().parents[2]
+JUDGE_VARIABLE = 'SB_AGENT_SKILLS_JUDGE'
+GATE = SKILLS / 'evidence-contract/scripts/evidence_gate.py'
+ACCOUNT_VARIABLE = 'SB_AGENT_SKILLS_AGENT_ACCOUNT'
+JUDGE_THRESHOLD = 0.3
+JUDGE_STATE_CHARS = 20_000
+JUDGE_QUESTION = ('Could this change alter security-relevant behaviour: authentication, secrets, permissions, '
+                'network access, code execution, or third-party code?')
+USAGE, NO_ACCESS = 2, 4
+
+CODE_EXT = {'.py', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.rs', '.sh', '.bash', '.zsh', '.fish',
+            '.rb', '.java', '.kt', '.swift', '.c', '.h', '.cc', '.cpp', '.lua', '.pl', '.php', '.cs'}
+IAC_EXT = {'.tf', '.hcl', '.tfvars'}
+CONFIG_EXT = {'.json', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.conf', '.cfg', '.plist', '.xml', '.env'}
+DOC_EXT = {'.md', '.mdx', '.rst', '.txt', '.adoc'}
+FIRE = ('secrets', 'hooks', 'agent-instructions', 'agent-config', 'ci', 'third-party', 'shell-network')
+NON_DOCS = {'code', 'test', 'iac', 'config', 'ci', 'hooks', 'agent-config', 'secrets', 'third-party'}
+SECRET_NAMES = ('*.age', 'encrypted_*', '*secret*', '*credential*', '*token*', '.env*', '*.pem', '*.key', 'id_*',
+                'authorized_keys*', 'sudo*')
+THIRD_PARTY = ('agent-skills.json', '*.lock', 'package-lock.json', 'pnpm-lock.yaml', 'go.sum', 'package.json',
+               'go.mod', 'pyproject.toml', 'requirements*.txt', 'Brewfile*', '*.Brewfile', '.tool-versions',
+               'mise.toml', '.mise.toml')
+# Pinned code on a whole path.
+PIN_PATHS = ('.gitmodules',)
+SHELL_NETWORK = re.compile(r'\bcurl\b|\bwget\b|\bssh |\bsudo |\bsubprocess\b|\bos\.system\b|\beval\b|\bexec\('
+                           r'|\|\s*(?:ba)?sh\b')
+DROPPED = '<line dropped: it looks like a secret>'
+# The known credential shapes, held once for the suite: SECRET_LINE here, secret_quote() in the openspec-review
+# lib and CREDENTIAL in pr_triage.py all build on this table.
+CREDENTIALS = {
+    'private key': r'-----BEGIN [A-Z ]*PRIVATE KEY-----',
+    'age secret key': r'AGE-SECRET-KEY-1[0-9A-Z]{20,}',
+    'GitHub token': r'(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})',
+    'API key': r'(?<![A-Za-z])sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}',  # not task-, disk- or desk-
+    'AWS access key': r'(?:AKIA|ASIA)[0-9A-Z]{16}',
+    'Slack token': r'xox[abposr]-[A-Za-z0-9-]{10,}',
+    'JWT': r'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.',
+}
+# No word-boundary anchors: a token glued to a word character (after a literal \n, an identifier or an
+# uppercase run) is still a token, and pr_triage reports it as one.
+CREDENTIAL_PATTERN = '|'.join(CREDENTIALS.values())
+# A whole added line that may hold a secret: the credential table plus broad heuristics (key-like words, bare
+# `gh*_` and `xox*-` prefixes with no length, long runs), because a false positive here only hides a line from the judge.
+SECRET_LINE = re.compile(r'(?i)key|secret|token|passw|\bpw\s*[=:]|bearer|BEGIN [A-Z ]*KEY'
+                         r'|\bgh[pousr]_|\bxox[abposr]-|[A-Za-z0-9+/=_-]{32,}|[0-9a-f]{32,}|' + CREDENTIAL_PATTERN)
+TYPE_LINE = re.compile(r'^\s*(?:(?:export\s+)?(?:class|interface|struct|enum|trait)\s+\w+|(?:export\s+)?type\s+\w+'
+                       r'|@dataclass|\w+\s*=\s*(?:TypedDict|NamedTuple)\()')
+COMMENT_LINE = re.compile(r'^\s*(?:#(?![!]|\s*///|\s*(?:requires-python|dependencies)\b)|//|/\*|\*(?!\*?/)|""")')
+QUALITY = {'code': ('pr-review-toolkit:code-reviewer', 'pr-review-toolkit:silent-failure-hunter'),
+           'test': ('pr-review-toolkit:pr-test-analyzer',)}
+LANES = ('lint', 'scope', 'impact', 'quality', 'security', 'second-reader')
+LANE_AGENT = {'lint': 'review-lint', 'scope': 'review-scope', 'impact': 'review-impact'}
+LANE_PREFIX = {'lint': 'LINT', 'scope': 'SCOPE', 'impact': 'IMPACT', 'quality': 'QUAL', 'security': 'SEC',
+               'second-reader': 'SR'}
+STATUS_ORDER = ('DONE', 'DONE_WITH_CONCERNS', 'NEEDS_CONTEXT', 'BLOCKED')
+SEVERITY_ORDER = ('blocker', 'major', 'minor', 'nit')
+
+
+class Failure(Exception):
+    """A git, gh or file step failed; the message names it. code is the exit status, and gh is set
+    when gh failed, so gh auth status goes to stderr."""
+
+    def __init__(self, message, code=USAGE, gh=False):
+        super().__init__(message)
+        self.code = code
+        self.gh = gh
+
+
+def git(root, *args, binary=False):
+    # Bytes, decoded here: text mode would turn a lone \r inside a diff line into a line break.
+    result = subprocess.run(['git', '-C', str(root), *args], capture_output=True)
+    if result.returncode:
+        raise Failure(f'git {" ".join(args)}: {result.stderr.decode(errors="replace").strip()}')
+    return result.stdout if binary else result.stdout.decode('utf-8', errors='replace')
+
+
+def repo_id(url):
+    """git@github.com:o/r.git and https://git@github.com/o/r.git both become github.com/o/r.
+    A local path, a file:// URL or an id with an empty, '.' or '..' part becomes local/<hash>."""
+    raw = url.strip()
+    scheme = re.match(r'^[a-z+]+://', raw)
+    url = raw[scheme.end():] if scheme else raw
+    url = re.sub(r'^[^@/]+@', '', url)
+    url = re.sub(r'\.git$', '', url)
+    if scheme:
+        url = re.sub(r'^([^/:]+):\d+/', r'\1/', url)
+    elif ':' in url.split('/', 1)[0]:
+        url = url.replace(':', '/', 1)
+    if raw.startswith(('/', 'file:')) or any(part in ('', '.', '..') for part in url.split('/')):
+        return 'local/' + hashlib.sha256(raw.encode()).hexdigest()[:12]
+    return url
+
+
+def detect_mode(root):
+    root = Path(root)
+    if (root / 'openspec').is_dir():
+        return 'openspec'
+    if (root / '.beads').is_dir():
+        return 'beads'
+    return 'github'
+
+
+def matches(name, patterns):
+    return any(fnmatch.fnmatch(name, pattern) for pattern in patterns)
+
+
+def path_classes(path):
+    """The classes of one changed path, from its name and its place in the tree."""
+    posix = PurePosixPath(path)
+    parts = posix.parts
+    name = posix.name
+    inner = name[:-len('.tmpl')] if name.endswith('.tmpl') else name
+    suffix = PurePosixPath(inner).suffix.lower()
+    lower = path.lower()
+    if suffix in DOC_EXT and docs_only(path):
+        return {'docs'}
+    classes = set()
+    if (parts[0] == 'tests' or 'test' in parts[:-1] or fnmatch.fnmatch(inner, 'test_*.py')
+            or matches(inner, ('*_test.py', '*_test.go', '*.test.*', '*.spec.*'))):
+        classes.add('test')
+    elif suffix in CODE_EXT:
+        classes.add('code')
+    if suffix in IAC_EXT or parts[0] in ('ansible', 'tf', 'terraform', 'argocd'):
+        classes.add('iac')
+    if suffix in DOC_EXT:
+        classes.add('docs')
+    if suffix in CONFIG_EXT or (not suffix and name.startswith('.')):
+        classes.add('config')
+    if lower.startswith(('.github/workflows/', '.github/actions/')):
+        classes.add('ci')
+    if 'hooks' in parts[:-1] or 'hook' in name.lower():
+        classes.add('hooks')
+    if (name in ('SKILL.md', 'AGENTS.md', 'CLAUDE.md')
+            or (suffix in DOC_EXT and (parts[0] == '.agents' or 'skills' in parts[:-1]))
+            or any(part in ('agents', 'codex-agents') for part in parts[:-1])):
+        classes.add('agent-instructions')
+    if (parts[0] in ('.claude', '.codex') or any(part in ('.claude-plugin', '.codex-plugin') for part in parts)
+            or 'mcp' in name.lower() or fnmatch.fnmatch(name.lower(), '*settings*.json*') or 'rules' in parts[:-1]
+            or 'permission' in lower):
+        classes.add('agent-config')
+    if (any(part in ('.ssh', '.gnupg', 'pam.d') for part in parts) or matches(name.lower(), SECRET_NAMES)):
+        classes.add('secrets')
+    if matches(name, THIRD_PARTY) or matches(path, PIN_PATHS):
+        classes.add('third-party')
+    return classes or {'config'}
+
+
+def docs_only(path):
+    """Prose that no tool reads: a file under docs/ or openspec/, or the README or changelog at the root.
+    A README elsewhere can sit in a directory that an agent or a tool reads."""
+    parts = PurePosixPath(path).parts
+    name = parts[-1].upper()
+    return parts[0] in ('docs', 'openspec') or (len(parts) == 1 and name.startswith(('README', 'CHANGELOG')))
+
+
+def quoted_prose(path):
+    """Prose under docs/ or openspec/, which no tool reads, so it may quote a command."""
+    return PurePosixPath(path).parts[0] in ('docs', 'openspec') and path_classes(path) == {'docs'}
+
+
+def unquote_path(text):
+    """A diff header path as git wrote it, with C-style quoting undone."""
+    if not (len(text) >= 2 and text[0] == text[-1] == '"'):
+        return text
+    raw, body, index = bytearray(), text[1:-1], 0
+    escapes = {'n': 10, 't': 9, '"': 34, '\\': 92, 'a': 7, 'b': 8, 'f': 12, 'r': 13, 'v': 11}
+    while index < len(body):
+        char = body[index]
+        if char == '\\' and index + 1 < len(body):
+            following = body[index + 1]
+            if following in '01234567':
+                raw.append(int(body[index + 1:index + 4], 8))
+                index += 4
+                continue
+            raw.append(escapes.get(following, ord(following)))
+            index += 2
+            continue
+        raw += char.encode()
+        index += 1
+    return raw.decode(errors='replace')
+
+
+def added_lines(diff):
+    """{path: [added line text]} from a unified diff. File headers count only between a
+    `diff --git` line and the first hunk, so an added line that starts with '++ ' stays content."""
+    lines, path, header = {}, None, False
+    # git ends a diff line only at \n; splitlines() would also split at \f, \v and \r inside a line.
+    for line in diff.split('\n'):
+        if line.startswith('diff --git '):
+            path, header = None, True
+        elif header and line.startswith('@@'):
+            header = False
+        elif header and line.startswith('+++ '):
+            target = unquote_path(line[4:].rstrip('\t'))
+            path = None if target == '/dev/null' else target[2:] if target.startswith('b/') else target
+            if path:
+                lines.setdefault(path, [])
+        elif not header and path and line.startswith('+'):
+            lines[path].append(line[1:].removesuffix('\r'))
+    return lines
+
+
+def pep723(root, path, text):
+    if re.match(r'^#\s*dependencies\s*=', text):
+        return True
+    if not re.match(r'^#\s+["\'][A-Za-z0-9_.\-\[\]]+', text):
+        return False
+    try:
+        return '# /// script' in (Path(root) / path).read_text(errors='replace')
+    except OSError:
+        return False
+
+
+def classify(root, changes, added):
+    files = []
+    for path, status in changes:
+        classes = path_classes(path)
+        lines = added.get(path, [])
+        # Only docs prose may quote a command; a README elsewhere can be read by a tool.
+        if not quoted_prose(path) and any(SHELL_NETWORK.search(text) for text in lines):
+            classes.add('shell-network')
+        # uv runs a PEP 723 script whatever its extension.
+        if (path.endswith('.py') or 'code' in classes) and any(pep723(root, path, text) for text in lines):
+            classes.add('third-party')
+        files.append({'path': path, 'status': status, 'classes': sorted(classes)})
+    return files
+
+
+def first(files, cls):
+    return next((f['path'] for f in files if cls in f['classes']), None)
+
+
+def secret_free(lines, pattern=SECRET_LINE):
+    """LINES with each line that PATTERN finds replaced by DROPPED."""
+    return [DROPPED if pattern.search(line) else line for line in lines]
+
+
+def judge_state(files, added):
+    """The text the judge reads, or None when it would pass the character limit."""
+    parts = ['Changed paths:', *(f'{f["status"]} {f["path"]}' for f in files), '', 'Added lines:']
+    for f in files:
+        kept = secret_free(added.get(f['path'], []))
+        if kept:
+            parts += [f'--- {f["path"]}', *kept]
+    state = '\n'.join(parts)
+    return state if len(state) <= JUDGE_STATE_CHARS else None
+
+
+class JudgeAnswer(dict):
+    """One answer of the judge. `unavailable` holds the reason of an answer that says so or of a failed call,
+    `malformed` the reason of an answer that does not parse. Otherwise the answer has `probability` (noul) or
+    `choice` and `probabilities` (choice), and `cost_usd`, 0.0 when the judge reports no cost."""
+
+    @property
+    def ok(self):
+        return 'unavailable' not in self and 'malformed' not in self
+
+    @property
+    def problem(self):
+        return self.get('unavailable') or self.get('malformed')
+
+
+def _probability(value):
+    probability = float(value)
+    if not math.isfinite(probability) or not 0 <= probability <= 1:
+        raise ValueError(f'probability {probability} out of range')
+    return probability
+
+
+def judge_command(judge=None, env=None):
+    """(the judge command, None) or (None, why there is none). JUDGE is a path that replaces the variable."""
+    judge = judge or (os.environ if env is None else env).get(JUDGE_VARIABLE)
+    if not judge:
+        return None, 'judge not configured'
+    if not Path(judge).is_file():
+        return None, f'judge unavailable (no file at {judge})'
+    return Path(judge), None
+
+
+def ask_judge(state, judge, kind='noul', question=JUDGE_QUESTION, labels=()):
+    """Ask the judge one `noul` or `choice` question about STATE. LABELS are `NAME` or `NAME=DESCRIPTION`, for
+    `choice`. The judge starts with the directory of its file as the working directory."""
+    argv = [str(judge), kind, '--state-file', '-', '--question', question]
+    for label in labels:
+        argv += ['--label', label]
+    try:
+        result = subprocess.run(argv, input=state, capture_output=True, text=True, timeout=60, cwd=Path(judge).parent)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return JudgeAnswer(unavailable=type(error).__name__)
+    found = re.match(r'[A-Z_]+_UNAVAILABLE \((.*)\)', result.stdout.strip())
+    if found or result.returncode:
+        return JudgeAnswer(unavailable=found.group(1) if found else f'exit {result.returncode}')
+    try:
+        payload = json.loads(result.stdout)
+        cost = payload.get('cost_usd')
+        answer = JudgeAnswer(cost_usd=float(cost) if isinstance(cost, (int, float)) and math.isfinite(cost) else 0.0)
+        if kind == 'noul':
+            answer['probability'] = _probability(payload['probability'])
+        else:
+            answer['choice'] = str(payload['choice'])
+            answer['probabilities'] = {str(k): _probability(v) for k, v in payload['probabilities'].items()}
+    except ValueError as error:
+        return JudgeAnswer(malformed=str(error) if 'out of range' in str(error) else 'malformed answer')
+    except (KeyError, TypeError, AttributeError):
+        return JudgeAnswer(malformed='malformed answer')
+    return answer
+
+
+def security_decision(files, added, forced, no_judge, judge=None):
+    """(runs, reason)."""
+    if forced:
+        return True, 'forced'
+    for cls in FIRE:
+        path = first(files, cls)
+        if path:
+            return True, f'class {cls}: {path}'
+    if not files:
+        return False, 'skip (no changes)'
+    if all(f['classes'] == ['docs'] and docs_only(f['path']) for f in files):
+        return False, 'skip (docs only)'
+    if no_judge:
+        return True, 'judge off'
+    command, missing = judge_command(judge)
+    if command is None:
+        return True, missing
+    state = judge_state(files, added)
+    if state is None:
+        return True, f'judge state over {JUDGE_STATE_CHARS} characters'
+    answer = ask_judge(state, command)
+    if not answer.ok:
+        return True, f'judge unavailable ({answer.problem})'
+    if answer['probability'] >= JUDGE_THRESHOLD:
+        return True, f'judge p={answer["probability"]:.2f}'
+    return False, f'skip (judge p={answer["probability"]:.2f})'
+
+
+def quality_picks(files, added):
+    picks = []
+    for cls, agents in QUALITY.items():
+        # Files with a code extension sort first, and fixtures last, so the reason names a source or test file.
+        ranked = sorted(files, key=lambda f: (PurePosixPath(f['path']).suffix not in CODE_EXT,
+                                              'fixtures' in PurePosixPath(f['path']).parts))
+        path = first(ranked, cls)
+        if path:
+            picks += [{'agent': agent, 'reason': f'class {cls}: {path}'} for agent in agents]
+    source = [f for f in files if {'code', 'test'} & set(f['classes'])]
+    typed = next((f['path'] for f in source if any(TYPE_LINE.search(t) for t in added.get(f['path'], []))), None)
+    if typed:
+        picks.append({'agent': 'pr-review-toolkit:type-design-analyzer', 'reason': f'added type definitions: {typed}'})
+    comments = sum(1 for f in source for t in added.get(f['path'], []) if COMMENT_LINE.search(t))
+    if comments >= 10:
+        picks.append({'agent': 'pr-review-toolkit:comment-analyzer', 'reason': f'{comments} added comment lines'})
+    return picks
+
+
+def worktree_state(root):
+    """HEAD, the porcelain status, and content hashes of the diff and of each untracked file."""
+    head = git(root, 'rev-parse', 'HEAD').strip()
+    entries = sorted(e for e in git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all').split('\0') if e)
+    diff = hashlib.sha256(git(root, 'diff', 'HEAD', '--binary', binary=True)).hexdigest()
+    untracked = {}
+    for entry in entries:
+        if entry.startswith('?? '):
+            path = Path(root) / entry[3:]
+            try:
+                untracked[entry[3:]] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ''
+            except OSError as error:
+                untracked[entry[3:]] = f'unreadable: {type(error).__name__}'
+    return {'head': head, 'entries': entries, 'diff': diff, 'untracked': untracked}
+
+
+def worktree_changes(before, after):
+    changes = []
+    if before['head'] != after['head']:
+        changes.append(f'HEAD moved from {before["head"][:12]} to {after["head"][:12]}')
+    changes += [f'status {entry}' for entry in sorted(set(before['entries']) ^ set(after['entries']))]
+    changes += [f'untracked {path} changed' for path in sorted(set(before['untracked']) & set(after['untracked']))
+                if before['untracked'][path] != after['untracked'][path]]
+    if before['diff'] != after['diff'] and not changes:
+        changes.append('tracked file content changed')
+    return changes
+
+
+def branch_dir(state, repo, branch):
+    """The report directory, which must stay under STATE/suite-reviews whatever the origin or branch says."""
+    reviews = Path(state) / 'suite-reviews'
+    name = quote(branch, safe='')
+    directory = reviews / repo / name
+    if name in ('', '.', '..') or not directory.resolve().is_relative_to(reviews.resolve()):
+        raise Failure(f'report directory for {repo} {branch} would leave {reviews}')
+    return directory
+
+
+def plan(root, base, state, forced=False, no_judge=False, second_reader=False, judge=None, now=None):
+    root = Path(git(root, 'rev-parse', '--show-toplevel').strip())
+    mode = detect_mode(root)
+    origin = subprocess.run(['git', '-C', str(root), 'remote', 'get-url', 'origin'], capture_output=True, text=True)
+    repo = repo_id(origin.stdout) if origin.returncode == 0 else 'local/' + hashlib.sha256(str(root).encode()).hexdigest()[:12]
+    branch = git(root, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
+    status = git(root, 'diff', '--merge-base', base, '--name-status', '--no-renames', '-z')
+    fields = [f for f in status.split('\0') if f]
+    changes = list(zip(fields[1::2], fields[0::2]))
+    diff = git(root, '-c', 'core.quotePath=false', 'diff', '--merge-base', base, '--unified=0', '--no-color',
+               '--no-ext-diff', '--no-renames')
+    added = added_lines(diff)
+    files = classify(root, changes, added)
+    code = first(files, 'code') or next((f['path'] for f in files if NON_DOCS & set(f['classes'])), None)
+    picks = quality_picks(files, added)
+    security, security_reason = security_decision(files, added, forced, no_judge, judge)
+    lanes = [
+        {'lane': 'lint', 'runs': True, 'reason': 'always', 'agent': 'review-lint'},
+        {'lane': 'scope', 'runs': True, 'reason': f'source of intent from the {mode} mode', 'agent': 'review-scope'},
+        {'lane': 'impact', 'runs': bool(code), 'reason': f'changed: {code}' if code else 'no code changed',
+         'agent': 'review-impact'},
+        {'lane': 'quality', 'runs': bool(picks),
+         'reason': '; '.join(dict.fromkeys(p['reason'] for p in picks)) or 'no code or test changed',
+         'reviewers': picks, 'codex': f'codex review --base {base}'},
+        {'lane': 'security', 'runs': security, 'reason': security_reason, 'agent': 'fable-security-reviewer'},
+        {'lane': 'second-reader', 'runs': second_reader,
+         'reason': 'asked (--second-reader)' if second_reader else 'not asked'},
+    ]
+    stamp = (now or datetime.now(timezone.utc)).strftime('%Y%m%dT%H%M%SZ')
+    run = branch_dir(state, repo, branch) / 'runs' / stamp
+    result = {'mode': mode, 'repo': repo, 'branch': branch, 'base': base, 'head': git(root, 'rev-parse', 'HEAD').strip(),
+              'root': str(root), 'run': str(run), 'stamp': stamp, 'files': files, 'lanes': lanes}
+    return result, worktree_state(root)
+
+
+def gate_check(gate_script, path, agent=None):
+    argv = [sys.executable, str(gate_script), 'check', str(path), '--json']
+    if agent:
+        argv += ['--agent', agent]
+    result = subprocess.run(argv, capture_output=True, text=True)
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return {'ok': False, 'defects': [f'evidence gate failed: {(result.stderr or result.stdout).strip()}'],
+                'report': None}
+
+
+def quote_matches(root, finding):
+    """The quote appears in the finding's file inside the repository and covers at least one whole
+    line of it, so a fragment such as `x` or `return None` cannot keep a claim CONFIRMED."""
+    text = finding.get('quote')
+    if not isinstance(text, str) or not text.strip():
+        return False
+    root = Path(root).resolve()
+    path = (root / str(finding.get('path', ''))).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        return False
+    try:
+        content = path.read_text(errors='replace')
+    except OSError:
+        return False
+    squash = lambda s: ' '.join(s.split())
+    quote = squash(text)
+    return quote in squash(content) and any(
+        len(line.strip()) >= 8 and squash(line) in quote for line in content.splitlines())
+
+
+def merge_lane(lane, run, root, gate_script):
+    raw = run / f'{lane["lane"]}.txt'
+    entry = {'lane': lane['lane'], 'reason': lane['reason'], 'raw': str(raw), 'notes': []}
+    if not raw.is_file():
+        return dict(entry, status='BLOCKED', defects=['no output from the lane']), []
+    checked = gate_check(gate_script, raw, LANE_AGENT.get(lane['lane']))
+    report = checked.get('report') or {}
+    defects = list(checked.get('defects') or [])
+    prefix = LANE_PREFIX[lane['lane']]
+    findings = report.get('findings') if isinstance(report.get('findings'), list) else []
+    if lane['lane'] not in LANE_AGENT:
+        # The gate already checks the prefix of a suite agent's lane.
+        defects += [f'{f.get("id")}: id must be {prefix}-<n>' for f in findings
+                    if isinstance(f, dict) and not re.fullmatch(rf'{prefix}-\d+', str(f.get('id')))]
+    if defects:
+        return dict(entry, status='BLOCKED', defects=defects), []
+    kept = []
+    for finding in findings:
+        finding = dict(finding, lane=lane['lane'])
+        if lane['lane'] in ('quality', 'security') and finding['confidence'] == 'CONFIRMED' \
+                and not quote_matches(root, finding):
+            finding['confidence'] = 'PLAUSIBLE'
+            entry['notes'].append(f'{finding["id"]}: PLAUSIBLE, no quote that matches {finding["path"]}')
+        kept.append(finding)
+    notes = report.get('notes')
+    entry['notes'][:0] = [notes] if isinstance(notes, str) and notes else list(notes or []) if isinstance(notes, list) else []
+    for key in ('source', 'coverage_limits', 'nominations'):
+        if report.get(key):
+            entry[key] = report[key]
+    status = report['status']
+    if status == 'DONE' and kept:
+        status = 'DONE_WITH_CONCERNS'
+    return dict(entry, status=status, defects=[]), kept
+
+
+def merge(run, gate_script=GATE):
+    run = Path(run)
+    try:
+        planned = json.loads((run / 'plan.json').read_text())
+        before = json.loads((run / 'worktree.json').read_text())
+        root, planned_lanes = Path(planned['root']), list(planned['lanes'])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Failure(f'cannot read the plan in {run}: {error}')
+    lanes, findings = [], []
+    for lane in planned_lanes:
+        if lane['runs']:
+            entry, kept = merge_lane(lane, run, root, gate_script)
+            lanes.append(entry)
+            findings += kept
+    findings.sort(key=lambda f: (SEVERITY_ORDER.index(f['severity']), LANES.index(f['lane']),
+                                 int(re.sub(r'\D', '', f['id']) or 0)))
+    changes = worktree_changes(before, worktree_state(root))
+    statuses = [entry['status'] for entry in lanes] + (['BLOCKED'] if changes else [])
+    overall = max(statuses, key=STATUS_ORDER.index) if statuses else 'DONE'
+    report = {'repo': planned['repo'], 'branch': planned['branch'], 'base': planned['base'], 'head': planned['head'],
+              'mode': planned['mode'], 'stamp': planned['stamp'], 'status': overall, 'lanes': lanes,
+              'skipped': [{'lane': l['lane'], 'reason': l['reason']} for l in planned['lanes'] if not l['runs']],
+              'worktree_changes': changes, 'findings': findings}
+    directory = run.parent.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    json_path, md_path = directory / f'{planned["stamp"]}.json', directory / f'{planned["stamp"]}.md'
+    json_path.write_text(json.dumps(report, indent=2) + '\n')
+    md_path.write_text(render(report))
+    return {'status': overall, 'json': str(json_path), 'md': str(md_path)}
+
+
+def home_relative(path):
+    text = str(path)
+    home = str(Path.home())
+    return '~' + text[len(home):] if text.startswith(home + '/') else text
+
+
+def render(report):
+    lines = [f'# Suite review: {report["repo"]} `{report["branch"]}`', '',
+             f'Base `{report["base"]}`, head `{report["head"][:12]}`, mode {report["mode"]}. '
+             f'Overall: **{report["status"]}**.', '',
+             '| Lane | Status | Why it ran |', '|---|---|---|']
+    lines += [f'| {l["lane"]} | {l["status"]} | {l["reason"]} |' for l in report['lanes']]
+    lines += [f'| {s["lane"]} | not run | {s["reason"]} |' for s in report['skipped']]
+    if report['worktree_changes']:
+        lines += ['', '## The worktree changed during the review', '']
+        lines += [f'- {change}' for change in report['worktree_changes']]
+    blocked = [l for l in report['lanes'] if l['status'] == 'BLOCKED']
+    if blocked:
+        lines += ['', '## Blocked lanes', '']
+        lines += [f'- {l["lane"]}: {"; ".join(l["defects"] or l["notes"][:1]) or "the lane reported BLOCKED"} '
+                  f'(raw output: {home_relative(l["raw"])})' for l in blocked]
+    notes = [(l['lane'], note) for l in report['lanes'] for note in l['notes']]
+    if notes:
+        lines += ['', '## Notes', '']
+        lines += [f'- {lane}: {note}' for lane, note in notes]
+    for lane in report['lanes']:
+        if lane.get('source'):
+            lines += ['', f'Source of intent ({lane["lane"]}): {lane["source"]}']
+    limits = [(l['lane'], item) for l in report['lanes'] for item in l.get('coverage_limits', [])]
+    if limits:
+        lines += ['', '## Coverage limits', '', 'Files the impact graph did not cover, and the search used instead.', '']
+        lines += [f'- `{item.get("path")}`: {item.get("reason")} (search: {item.get("search")})' for _, item in limits]
+    nominations = [item for l in report['lanes'] for item in l.get('nominations', [])]
+    if nominations:
+        lines += ['', '## Lint nominations', '', 'These carry no verdict.', '']
+        lines += [f'- `{n.get("path")}:{n.get("line")}` {n.get("gate")}: {n.get("reason")}'
+                  + (f' (judge {n["judge_score"]})' if n.get('judge_score') is not None else '') for n in nominations]
+    lines += ['', '## Findings', '']
+    if not report['findings']:
+        lines.append('No findings.')
+    for f in report['findings']:
+        where = f'{f["path"]}:{f["line"]}' if f.get('line') is not None else f['path']
+        lines += [f'### {f["id"]} ({f["severity"]}, {f["confidence"]}) `{where}`', '', f['claim'], '',
+                  f'- Evidence: {f["evidence"]}', f'- Refute: {f["refute"]}']
+        if f.get('fix'):
+            lines.append(f'- Fix: {f["fix"]}')
+        lines.append('')
+    return '\n'.join(lines).rstrip() + '\n'
+
+
+def first_line(text):
+    return (text or '').strip().splitlines()[0] if (text or '').strip() else 'no message'
+
+
+def gh_call(argv, run, env=None):
+    try:
+        return run(['gh', *argv], capture_output=True, text=True, env=env)
+    except OSError as error:
+        raise Failure(f'gh cannot run: {error}') from None
+
+
+def post(report_md, pr, repo=None, as_active=False, run=subprocess.run):
+    if not Path(report_md).is_file():
+        raise Failure(f'no report at {report_md}')
+    where = ['--repo', repo] if repo else []
+
+    def gh(argv, env=None):
+        return gh_call(argv, run, env)
+
+    env = dict(os.environ)
+    account = env.get(ACCOUNT_VARIABLE)
+    if not as_active:
+        if not account:
+            raise Failure(f'no agent account is set in {ACCOUNT_VARIABLE}; post with --as-active only after the '
+                          'operator agrees', NO_ACCESS)
+        token = gh(['auth', 'token', '--user', account])
+        if token.returncode or not token.stdout.strip():
+            raise Failure(f'gh has no token for {account} ({first_line(token.stderr)}); post with --as-active '
+                          'only after the operator agrees', NO_ACCESS, gh=True)
+        env['GH_TOKEN'] = token.stdout.strip()
+    result = gh(['pr', 'comment', str(pr), '--body-file', str(report_md), *where], env)
+    if result.returncode:
+        error = (result.stderr or result.stdout).strip()
+        if not as_active and re.search(r'404|Could not resolve to a (Repository|PullRequest)|Not Found', error):
+            # A 404 blames the agent account only when the active account can see the pull request.
+            if gh(['pr', 'view', str(pr), *where, '--json', 'number']).returncode:
+                raise Failure(f'pull request {pr} not found with the active account either: {first_line(error)}',
+                              gh=True)
+            raise Failure(f'{account} cannot reach the pull request (404); post with --as-active only after '
+                          'the operator agrees', NO_ACCESS)
+        raise Failure(f'gh pr comment failed: {first_line(error)}', gh=True)
+    return result.stdout.strip()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--state-dir', default=str(STATE), help='where runs and reports go (default %(default)s)')
+    commands = parser.add_subparsers(dest='command', required=True)
+    plan_parser = commands.add_parser('plan', help='print the lane plan as JSON and record the worktree',
+                                      description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    plan_parser.add_argument('--base', required=True, help='the ref the branch is reviewed against')
+    plan_parser.add_argument('--security', action='store_true', help='run the security lane whatever the classes say')
+    plan_parser.add_argument('--no-judge', action='store_true',
+                             help='never send the diff to the judge; unclassified diffs fire')
+    plan_parser.add_argument('--second-reader', action='store_true', help='add the second-reader lane')
+    plan_parser.add_argument('--json', action='store_true', help='print JSON (the default output)')
+    plan_parser.add_argument('--judge', help=argparse.SUPPRESS)
+    merge_parser = commands.add_parser('merge', help='merge the lane reports of a run')
+    merge_parser.add_argument('run', help='the run directory that plan printed')
+    merge_parser.add_argument('--gate-script', default=str(GATE), help=argparse.SUPPRESS)
+    post_parser = commands.add_parser('post', help='post a Markdown report as one PR comment from the agent account')
+    post_parser.add_argument('report', help='the .md report that merge wrote')
+    post_parser.add_argument('--pr', required=True)
+    post_parser.add_argument('--repo', help='OWNER/REPO (default: the current repository)')
+    post_parser.add_argument('--as-active', action='store_true', help='post as the active gh account instead')
+    args = parser.parse_args(argv)
+    try:
+        if args.command == 'plan':
+            result, worktree = plan('.', args.base, args.state_dir, args.security, args.no_judge, args.second_reader,
+                                    args.judge)
+            run = Path(result['run'])
+            run.mkdir(parents=True, exist_ok=True)
+            (run / 'plan.json').write_text(json.dumps(result, indent=2) + '\n')
+            (run / 'worktree.json').write_text(json.dumps(worktree) + '\n')
+            print(json.dumps(result, indent=2))
+        elif args.command == 'merge':
+            print(json.dumps(merge(args.run, args.gate_script), indent=2))
+        else:
+            print(post(args.report, args.pr, args.repo, args.as_active))
+    except Failure as error:
+        print(f'suite-review: {error}', file=sys.stderr)
+        if error.gh:
+            try:
+                status = subprocess.run(['gh', 'auth', 'status'], capture_output=True, text=True) if shutil.which('gh') else None
+                text = (status.stdout + status.stderr).strip() if status else 'gh is not installed'
+            except OSError as status_error:
+                text = f'gh auth status cannot run: {status_error}'
+            print(text, file=sys.stderr)
+        return error.code
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

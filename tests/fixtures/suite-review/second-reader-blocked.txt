@@ -1,0 +1,10 @@
+{
+ "status": "BLOCKED",
+ "verdict": "NEEDS_REVISION",
+ "notes": [
+  "The reader did not finish, so this cycle stays open and can run again."
+ ],
+ "prior": [],
+ "ratification": [],
+ "findings": []
+}

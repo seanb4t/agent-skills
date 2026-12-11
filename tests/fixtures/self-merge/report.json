@@ -1,0 +1,159 @@
+{
+  "repo": "github.com/o/r",
+  "branch": "feature",
+  "base": "main",
+  "head": "16d9749bfe5882484bef36370fd8ba59f17aeb88",
+  "mode": "github",
+  "stamp": "20261210T180941Z",
+  "status": "DONE_WITH_CONCERNS",
+  "lanes": [
+    {
+      "lane": "lint",
+      "reason": "always",
+      "raw": "../state/suite-reviews/github.com/o/r/feature/runs/20261210T180941Z/lint.txt",
+      "notes": [],
+      "nominations": [
+        {
+          "gate": "prose-not-ste",
+          "path": "docs/a.md",
+          "line": 4,
+          "excerpt": "x",
+          "reason": "long sentence (30 words)",
+          "judge_score": 6.1
+        }
+      ],
+      "status": "DONE_WITH_CONCERNS",
+      "defects": []
+    },
+    {
+      "lane": "scope",
+      "reason": "source of intent from the github mode",
+      "raw": "../state/suite-reviews/github.com/o/r/feature/runs/20261210T180941Z/scope.txt",
+      "notes": [],
+      "source": "PR body",
+      "status": "DONE_WITH_CONCERNS",
+      "defects": []
+    },
+    {
+      "lane": "impact",
+      "reason": "changed: mod.py",
+      "raw": "../state/suite-reviews/github.com/o/r/feature/runs/20261210T180941Z/impact.txt",
+      "notes": [],
+      "coverage_limits": [
+        {
+          "path": "run.fish",
+          "reason": "fish is not indexed",
+          "search": "rg -n -w 'helper'"
+        }
+      ],
+      "status": "DONE_WITH_CONCERNS",
+      "defects": []
+    },
+    {
+      "lane": "quality",
+      "reason": "class code: mod.py; class test: tests/test_mod.py",
+      "raw": "../state/suite-reviews/github.com/o/r/feature/runs/20261210T180941Z/quality.txt",
+      "notes": [
+        "QUAL-2: PLAUSIBLE, no quote that matches mod.py"
+      ],
+      "status": "DONE_WITH_CONCERNS",
+      "defects": []
+    },
+    {
+      "lane": "security",
+      "reason": "judge off",
+      "raw": "../state/suite-reviews/github.com/o/r/feature/runs/20261210T180941Z/security.txt",
+      "notes": [],
+      "status": "DONE_WITH_CONCERNS",
+      "defects": []
+    }
+  ],
+  "skipped": [
+    {
+      "lane": "second-reader",
+      "reason": "not asked"
+    }
+  ],
+  "worktree_changes": [],
+  "findings": [
+    {
+      "id": "SCOPE-1",
+      "severity": "major",
+      "confidence": "CONFIRMED",
+      "path": "mod.py",
+      "line": 1,
+      "claim": "c",
+      "evidence": "e",
+      "refute": "r",
+      "lane": "scope"
+    },
+    {
+      "id": "IMPACT-1",
+      "severity": "major",
+      "confidence": "CONFIRMED",
+      "path": "mod.py",
+      "line": 1,
+      "claim": "c",
+      "evidence": "e",
+      "refute": "r",
+      "lane": "impact"
+    },
+    {
+      "id": "QUAL-1",
+      "severity": "major",
+      "confidence": "CONFIRMED",
+      "path": "mod.py",
+      "line": 2,
+      "claim": "The handle leaks.",
+      "evidence": "codex review: open() without close",
+      "refute": "A with block closes it.",
+      "quote": "def load(path):",
+      "fix": "Open the file in a with block.",
+      "lane": "quality"
+    },
+    {
+      "id": "LINT-1",
+      "severity": "minor",
+      "confidence": "CONFIRMED",
+      "path": "tests/test_mod.py",
+      "line": 3,
+      "claim": "time-based-test: a sleep was added to a test.",
+      "evidence": "tests/test_mod.py:3: time.sleep(2)",
+      "refute": "The line holds no sleep.",
+      "lane": "lint"
+    },
+    {
+      "id": "QUAL-2",
+      "severity": "minor",
+      "confidence": "PLAUSIBLE",
+      "path": "mod.py",
+      "line": 2,
+      "claim": "The function leaks a file handle.",
+      "evidence": "codex review says so, with no code quoted",
+      "refute": "A with block closes it.",
+      "lane": "quality"
+    },
+    {
+      "id": "SEC-1",
+      "severity": "minor",
+      "confidence": "PLAUSIBLE",
+      "path": "mod.py",
+      "line": 1,
+      "claim": "c",
+      "evidence": "e",
+      "refute": "r",
+      "lane": "security"
+    },
+    {
+      "id": "SCOPE-2",
+      "severity": "nit",
+      "confidence": "PLAUSIBLE",
+      "path": "mod.py",
+      "line": null,
+      "claim": "c",
+      "evidence": "e",
+      "refute": "r",
+      "lane": "scope"
+    }
+  ]
+}

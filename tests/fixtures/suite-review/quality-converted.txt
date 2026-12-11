@@ -1,0 +1,4 @@
+{"status": "DONE_WITH_CONCERNS", "findings": [
+ {"id": "QUAL-1", "severity": "blocker", "confidence": "CONFIRMED", "path": "mod.py", "line": 2, "claim": "The handle leaks.", "evidence": "codex review: open() without close", "refute": "A with block closes it.", "quote": "def load(path):"},
+ {"id": "QUAL-2", "severity": "minor", "confidence": "CONFIRMED", "path": "mod.py", "line": 2, "claim": "The function leaks a file handle.", "evidence": "codex review says so, with no code quoted", "refute": "A with block closes it."}
+]}

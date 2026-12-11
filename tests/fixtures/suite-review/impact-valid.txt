@@ -1,0 +1,5 @@
+Impact traced.
+
+```json
+{"status": "DONE_WITH_CONCERNS", "notes": "", "findings": [{"id": "IMPACT-1", "severity": "major", "confidence": "CONFIRMED", "path": "mod.py", "line": 1, "claim": "c", "evidence": "e", "refute": "r"}], "coverage_limits": [{"path": "run.fish", "reason": "fish is not indexed", "search": "rg -n -w 'helper'"}]}
+```
