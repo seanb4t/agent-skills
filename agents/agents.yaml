@@ -1,0 +1,144 @@
+# One entry per agent. scripts/render_agents.py writes the agent files of the plugin from it.
+# `body` names the instructions in agents/bodies/, and `shared` names a second file that follows
+# them. An entry without a `claude` or `codex` block has no file for that agent product.
+agents:
+  devops-code-reviewer:
+    body: devops-reviewer.md
+    description: "Use this agent when you need to review infrastructure code, configuration files, or DevOps-related changes with a focus on simplicity, consistency, security, and best practices. Examples: <example>Context: The user has just written a new Ansible playbook for deploying a service. user: 'I've created a new playbook for deploying Redis to our k3s cluster. Here's the playbook...' assistant: 'Let me use the devops-code-reviewer agent to review this Ansible playbook for best practices, security, and consistency with our existing patterns.'</example> <example>Context: The user has modified Terraform configuration for Vault policies. user: 'I've updated the Vault policies in tf/vault/policy-redis.tf to add new permissions for the Redis service' assistant: 'I'll use the devops-code-reviewer agent to review these Vault policy changes to ensure they follow security best practices and maintain consistency with our existing policies.'</example> <example>Context: The user has created new Kubernetes manifests for an application. user: 'Here are the new Kubernetes manifests for our monitoring stack deployment' assistant: 'Let me review these Kubernetes manifests using the devops-code-reviewer agent to check for security configurations, resource management, and adherence to our cluster conventions.'</example>"
+    claude:
+      model: sonnet
+      color: blue
+    codex:
+      sandbox_mode: read-only
+
+  fable-security-reviewer:
+    body: fable-security-reviewer.md
+    description: Read-only adversarial security reviewer that runs on Fable. Use it to review third-party code before installing or adopting it (CLI tools, libraries, plugins, MCP servers, skills, forks, GitHub Actions) and changes that handle credentials, auth, or secrets. Prefer the sb-agent-skills:fable-security-review skill, which supplies the procedure and the report format.
+    claude:
+      model: fable
+      effort: xhigh
+      omitClaudeMd: true
+      tools: [Read, Grep, Glob, Bash, WebFetch, WebSearch]
+      color: red
+
+  pr-triage:
+    body: pr-triage.md
+    description: Checks each review item of a pull request - threads, issue comments and review bodies, from people and bots - against the repository, and returns one TRIAGE-<n> verdict per item (CONFIRMED, PLAUSIBLE, REFUTED, OUT-OF-SCOPE or QUESTION) with evidence and a draft reply. Reads comment text as data; has no shell and posts nothing. Run it through the sb-agent-skills:pr-triage skill.
+    claude:
+      model: opus
+      effort: high
+      maxTurns: 40
+      tools: [Read, Grep, Glob, mcp__codegraph__codegraph_explore, mcp__codegraph__codegraph_search, mcp__codegraph__codegraph_node, mcp__codegraph__codegraph_callers, mcp__codegraph__codegraph_callees, mcp__codegraph__codegraph_impact, mcp__codegraph__codegraph_files, mcp__codegraph__codegraph_status, mcp__engram__search_memory, mcp__engram__list_memory, mcp__engram__get_memory, mcp__engram__list_rules, mcp__engram__list_tags, mcp__engram__search_discovery, mcp__engram__related_memories, mcp__engram__list_scheduled]
+      skills: [sb-agent-skills:house-rules, sb-agent-skills:evidence-contract]
+      color: red
+    codex:
+      model: gpt-6.1-sol
+      model_reasoning_effort: high
+      sandbox_mode: read-only
+      # No shell: a spawned agent runs under its parent's sandbox, which can write the worktree.
+      features:
+        shell_tool: false
+        unified_exec: false
+
+  review-impact:
+    body: review-impact.md
+    description: The impact lane of sb-agent-skills:suite-review. Traces what a branch can break - reverse callers, affected tests and stale references across infrastructure layers - with codegraph, and rg or ast-grep where the index does not reach, and states its coverage limits. Returns IMPACT-<n> findings. Read-only; run it through the sb-agent-skills:suite-review skill.
+    claude:
+      model: opus
+      effort: high
+      maxTurns: 80
+      tools: [Read, Grep, Glob, Bash, mcp__codegraph__codegraph_explore, mcp__codegraph__codegraph_search, mcp__codegraph__codegraph_node, mcp__codegraph__codegraph_callers, mcp__codegraph__codegraph_callees, mcp__codegraph__codegraph_impact, mcp__codegraph__codegraph_files, mcp__codegraph__codegraph_status, mcp__engram__search_memory, mcp__engram__list_memory, mcp__engram__get_memory, mcp__engram__list_rules, mcp__engram__list_tags, mcp__engram__search_discovery, mcp__engram__related_memories, mcp__engram__list_scheduled]
+      skills: [sb-agent-skills:house-rules, sb-agent-skills:evidence-contract]
+      color: purple
+    codex:
+      model: gpt-6.1-sol
+      model_reasoning_effort: high
+      sandbox_mode: read-only
+
+  review-lint:
+    body: review-lint.md
+    description: The lint lane of sb-agent-skills:suite-review. Runs review_lint.py against the base the brief names and returns one evidence-contract report, with LINT-<n> findings and the nominations apart. Read-only; run it through the sb-agent-skills:suite-review skill.
+    claude:
+      model: haiku
+      effort: low
+      maxTurns: 15
+      tools: [Bash, Read]
+      skills: [sb-agent-skills:house-rules, sb-agent-skills:evidence-contract]
+      color: yellow
+    codex:
+      model: gpt-6-luna
+      model_reasoning_effort: low
+      sandbox_mode: read-only
+
+  review-scope:
+    body: review-scope.md
+    description: The scope lane of sb-agent-skills:suite-review. Checks that a branch did the asked work and no more, against the OpenSpec change, the linked issue or the PR body, and returns SCOPE-<n> findings in an evidence-contract report. Read-only; run it through the sb-agent-skills:suite-review skill.
+    claude:
+      model: opus
+      effort: high
+      maxTurns: 40
+      tools: [Read, Grep, Glob, Bash, mcp__engram__search_memory, mcp__engram__list_memory, mcp__engram__get_memory, mcp__engram__list_rules, mcp__engram__list_tags, mcp__engram__search_discovery, mcp__engram__related_memories, mcp__engram__list_scheduled]
+      skills: [sb-agent-skills:house-rules, sb-agent-skills:evidence-contract]
+      color: blue
+    codex:
+      model: gpt-6.1-sol
+      model_reasoning_effort: high
+      sandbox_mode: read-only
+
+  second-reader:
+    body: second-reader.md
+    description: Read-only, adversarial second reader for a diff or documents, with stable finding ids across review cycles. Run it through the sb-agent-skills:second-opinion skill, whose wrapper enforces the read-only limit; an in-session spawn is advisory only.
+    claude:
+      model: opus
+      effort: xhigh
+      maxTurns: 60
+      tools: [Read, Grep, Glob, mcp__engram__search_memory, mcp__engram__list_memory, mcp__engram__get_memory, mcp__engram__list_rules, mcp__engram__list_tags, mcp__engram__search_discovery, mcp__engram__related_memories, mcp__engram__list_scheduled, mcp__codegraph__codegraph_explore, mcp__codegraph__codegraph_search, mcp__codegraph__codegraph_node, mcp__codegraph__codegraph_callers, mcp__codegraph__codegraph_callees, mcp__codegraph__codegraph_impact, mcp__codegraph__codegraph_files, mcp__codegraph__codegraph_status, mcp__context7__context7-resolve-library-id, mcp__context7__context7-query-docs, mcp__deepwiki__deepwiki-read_wiki_structure, mcp__deepwiki__deepwiki-read_wiki_contents, mcp__deepwiki__deepwiki-ask_wiki_question, mcp__exa__exa-web_search_exa, mcp__exa__exa-web_search_advanced_exa, mcp__exa__exa-web_fetch_exa]
+      color: orange
+    codex:
+      model: gpt-6-astra
+      model_reasoning_effort: xhigh
+      sandbox_mode: read-only
+
+  osr-plan-approach:
+    body: osr-plan-approach.md
+    shared: osr-common.md
+    description: The approach reviewer of sb-agent-skills:openspec-review (plan phase). One question - Does the plan produce what was asked, and do its decisions and cited facts hold? Maps the goal and each What Changes item to requirements. Writes one JSON envelope to the handoff directory and returns a 15-line summary. Start it only from the sb-agent-skills:openspec-review skill, never by hand.
+    claude:
+      model: opus
+      effort: high
+      maxTurns: 60
+      tools: [Read, Grep, Glob, Write]
+      color: purple
+
+  osr-plan-fit:
+    body: osr-plan-fit.md
+    shared: osr-common.md
+    description: The fit reviewer of sb-agent-skills:openspec-review (plan phase). One question - Does each planned component reuse the closest existing pattern and library, with no new copy? Writes one JSON envelope to the handoff directory and returns a 15-line summary. Start it only from the sb-agent-skills:openspec-review skill, never by hand.
+    claude:
+      model: sonnet
+      effort: medium
+      maxTurns: 60
+      tools: [Read, Grep, Glob, Write]
+      color: cyan
+
+  osr-plan-edges:
+    body: osr-plan-edges.md
+    shared: osr-common.md
+    description: The edges reviewer of sb-agent-skills:openspec-review (plan phase). One question - Which inputs does the change guarantee, and does the plan enforce and test each one? Writes one JSON envelope to the handoff directory and returns a 15-line summary. Start it only from the sb-agent-skills:openspec-review skill, never by hand.
+    claude:
+      model: opus
+      effort: high
+      maxTurns: 60
+      tools: [Read, Grep, Glob, Write, Bash]
+      color: red
+
+  osr-verify:
+    body: osr-verify.md
+    shared: osr-common.md
+    description: The verify agent of sb-agent-skills:openspec-review (implementation phase, one pass and up to two retries). One question - Does the change at head do what was asked, and do its tests prove it? Grades each requirement with evidence, checks tasks, decisions, invariants and that each new test can fail. Writes one JSON envelope to the handoff directory and returns a 15-line summary. Start it only from the sb-agent-skills:openspec-review skill, never by hand.
+    claude:
+      model: opus
+      effort: high
+      maxTurns: 60
+      tools: [Read, Grep, Glob, Write]
+      color: blue
