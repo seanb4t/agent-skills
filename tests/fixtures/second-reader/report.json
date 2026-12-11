@@ -1,0 +1,20 @@
+{
+ "status": "DONE_WITH_CONCERNS",
+ "verdict": "NEEDS_REVISION",
+ "notes": [],
+ "prior": [],
+ "findings": [
+  {
+   "id": "NEW-1",
+   "severity": "major",
+   "confidence": "CONFIRMED",
+   "path": "a.py",
+   "line": 1,
+   "claim": "x changed from 1 to 2 without a test.",
+   "evidence": "a.py:1 `x = 2`",
+   "refute": "Show a test that asserts x.",
+   "fix": ""
+  }
+ ],
+ "ratification": []
+}

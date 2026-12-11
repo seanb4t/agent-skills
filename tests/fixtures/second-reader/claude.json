@@ -1,0 +1,41 @@
+{
+ "mcpServers": {
+  "engram": {
+   "type": "http",
+   "url": "https://llm.example/engram/mcp",
+   "headers": {
+    "x-api-key": "Bearer REDACTED"
+   }
+  },
+  "deepwiki": {
+   "type": "http",
+   "url": "https://llm.example/deepwiki/mcp",
+   "headers": {
+    "x-api-key": "Bearer REDACTED"
+   }
+  },
+  "exa": {
+   "type": "http",
+   "url": "https://llm.example/exa/mcp",
+   "headers": {
+    "x-api-key": "Bearer REDACTED"
+   }
+  },
+  "fal": {
+   "type": "http",
+   "url": "https://llm.example/fal/mcp",
+   "headers": {
+    "x-api-key": "Bearer REDACTED"
+   }
+  },
+  "codegraph": {
+   "type": "stdio",
+   "command": "/usr/local/bin/codegraph",
+   "args": [
+    "serve",
+    "--mcp"
+   ]
+  }
+ },
+ "projects": {}
+}

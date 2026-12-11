@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Fake codex for tests/test_second_reader.py. `mcp list` serves mcp-list.json with the
+enabled=false overrides applied; `exec` reads the brief and replays FAKE_CODEX_EVENTS."""
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+FIXTURES = Path(__file__).resolve().parent.parent
+argv = sys.argv[1:]
+if os.environ.get('FAKE_ARGV_LOG'):
+    with open(os.environ['FAKE_ARGV_LOG'], 'a') as log:
+        log.write(json.dumps(argv) + '\n')
+if argv[:2] == ['mcp', 'list']:
+    disabled = {m.group(1) for a in argv for m in [re.fullmatch(r'mcp_servers\.([\w-]+)\.enabled=false', a)] if m}
+    servers = json.loads((FIXTURES / 'mcp-list.json').read_text())
+    for server in servers:
+        if server['name'] in disabled:
+            server['enabled'] = False
+    print(json.dumps(servers))
+    sys.exit(0)
+if argv[:1] == ['exec']:
+    brief = sys.stdin.read()
+    if os.environ.get('FAKE_BRIEF_LOG'):
+        Path(os.environ['FAKE_BRIEF_LOG']).write_text(brief)
+    root = Path(argv[argv.index('-C') + 1])
+    if os.environ.get('FAKE_CODEX_TOUCH'):
+        (root / os.environ['FAKE_CODEX_TOUCH']).write_text('written by the reader\n')
+    if os.environ.get('FAKE_CODEX_BLOCK'):
+        read_end, _ = os.pipe()
+        os.read(read_end, 1)
+    sys.stdout.write(Path(os.environ['FAKE_CODEX_EVENTS']).read_text())
+    if os.environ.get('FAKE_CODEX_LAST'):
+        Path(argv[argv.index('-o') + 1]).write_text(Path(os.environ['FAKE_CODEX_LAST']).read_text())
+    sys.exit(int(os.environ.get('FAKE_CODEX_EXIT', '0')))
+sys.exit(f'fake codex: unexpected arguments {argv}')

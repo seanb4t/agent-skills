@@ -1,0 +1,39 @@
+[mcp_servers.clickstack]
+url = "https://llm.example/clickstack/mcp"
+http_headers = { x-api-key = "Bearer REDACTED" }
+
+[mcp_servers.codegraph]
+command = "/usr/local/bin/codegraph"
+args = []
+
+[mcp_servers.context7]
+url = "https://llm.example/context7/mcp"
+http_headers = { x-api-key = "Bearer REDACTED" }
+
+[mcp_servers.deepwiki]
+url = "https://llm.example/deepwiki/mcp"
+http_headers = { x-api-key = "Bearer REDACTED" }
+
+[mcp_servers.engram]
+url = "https://llm.example/engram/mcp"
+http_headers = { x-api-key = "Bearer REDACTED" }
+
+[mcp_servers.exa]
+url = "https://llm.example/exa/mcp"
+http_headers = { x-api-key = "Bearer REDACTED" }
+
+[mcp_servers.fal]
+url = "https://llm.example/fal/mcp"
+http_headers = { x-api-key = "Bearer REDACTED" }
+
+[mcp_servers.karakeep]
+command = "/usr/local/bin/karakeep"
+args = []
+
+[mcp_servers.node_repl]
+command = "/usr/local/bin/node_repl"
+args = []
+
+[mcp_servers.new_server]
+url = "https://llm.example/new_server/mcp"
+http_headers = { x-api-key = "Bearer REDACTED" }

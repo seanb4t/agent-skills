@@ -1,0 +1,8 @@
+{"type": "thread.started", "thread_id": "00000000-0000-0000-0000-000000000000"}
+{"type": "turn.started"}
+{"type": "item.started", "item": {"id": "item_0", "type": "command_execution", "command": "/bin/zsh -lc 'git show HEAD'", "aggregated_output": "", "exit_code": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_0", "type": "command_execution", "command": "/bin/zsh -lc 'git show HEAD'", "aggregated_output": "x = 2\n", "exit_code": 0, "status": "completed"}}
+{"type": "item.started", "item": {"id": "item_1", "type": "mcp_tool_call", "server": "engram", "tool": "search_memory", "arguments": {"query": "x"}, "result": null, "error": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_1", "type": "mcp_tool_call", "server": "engram", "tool": "search_memory", "arguments": {"query": "x"}, "result": {"content": []}, "error": null, "status": "completed"}}
+{"type": "item.completed", "item": {"id": "item_2", "type": "agent_message", "text": "{\"status\": \"DONE_WITH_CONCERNS\", \"verdict\": \"NEEDS_REVISION\", \"notes\": [], \"prior\": [], \"findings\": [{\"id\": \"NEW-1\", \"severity\": \"major\", \"confidence\": \"CONFIRMED\", \"path\": \"a.py\", \"line\": 1, \"claim\": \"x changed from 1 to 2 without a test.\", \"evidence\": \"a.py:1 `x = 2`\", \"refute\": \"Show a test that asserts x.\", \"fix\": \"\"}], \"ratification\": []}"}}
+{"type": "turn.completed", "usage": {"input_tokens": 196035, "cached_input_tokens": 167424, "cache_write_input_tokens": 0, "output_tokens": 233, "reasoning_output_tokens": 0}}
