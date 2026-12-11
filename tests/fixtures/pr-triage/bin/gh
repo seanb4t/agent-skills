@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Fake gh for pr_triage.py: answers from the fixtures and records each call with any body file it was given.
+For issue create, FAKE_GH_ISSUES=<base> numbers the n-th create of the log <base>+n instead of 42, FAKE_GH_FAIL_AT=<n>
+makes the n-th create fail, and FAKE_GH_EMPTY=1 makes it print nothing. label list prints the comma-separated names
+of FAKE_GH_LABELS."""
+import base64, json, os, sys
+from pathlib import Path
+here = Path(__file__).resolve().parents[1]
+args = sys.argv[1:]
+call = {'argv': args}
+for i, arg in enumerate(args):
+    if arg == '--body-file':
+        call['body'] = Path(args[i + 1]).read_text()
+    if arg.startswith('body=@'):
+        call['body'] = Path(arg[6:]).read_text()
+with open(os.environ['FAKE_LOG'], 'a') as log:
+    log.write(json.dumps(call) + '\n')
+if os.environ.get('FAKE_GH_MODE') == 'auth' and args[:2] != ['auth', 'status']:
+    sys.stderr.write('HTTP 401: Bad credentials (https://api.github.com/graphql)\nTry authenticating with:  gh auth login\n')
+    sys.exit(1)
+joined = ' '.join(args)
+if args[:2] == ['auth', 'status']:
+    print('github.com\n  X Failed to log in to github.com account example-user (keyring)')
+elif args[:2] == ['repo', 'view']:
+    print('o/r')
+elif args[:2] == ['pr', 'view'] and os.environ.get('FAKE_PR'):
+    view = json.loads(Path(os.environ['FAKE_PR']).read_text())
+    fields = args[args.index('--json') + 1].split(',')
+    print(json.dumps({key: view[key] for key in fields if key in view}))
+elif args[:2] == ['api', 'graphql'] and 'resolveReviewThread' in joined:
+    print((here / 'resolve.graphql.json').read_text())
+elif args[:2] == ['api', 'graphql'] and 'checkSuites' in joined:
+    if os.environ.get('FAKE_GH_MODE') == 'checks-fail':
+        sys.stderr.write('gh: Something went wrong while executing your query (HTTP 502)\n')
+        sys.exit(1)
+    print((here / os.environ.get('FAKE_CHECKS', 'checks.graphql.json')).read_text())
+elif args[:2] == ['api', 'graphql']:
+    print((here / os.environ.get('FAKE_ITEMS', 'items.graphql.json')).read_text())
+elif args[0] == 'api' and '/contents/' in args[1]:
+    from urllib.parse import unquote
+    if os.environ.get('FAKE_GH_MODE') == 'contents-auth':
+        sys.stderr.write('gh: Bad credentials (HTTP 401)\n')
+        sys.exit(1)
+    path, _, ref = args[1].split('/contents/', 1)[1].partition('?ref=')
+    path = unquote(path)
+    if os.environ.get('FAKE_GH_MODE') == 'too-large':
+        print(json.dumps({'type': 'file', 'encoding': 'none', 'content': '', 'size': 2000000}))
+        sys.exit(0)
+    remote = Path(os.environ['FAKE_REMOTE']) / ref / path
+    if not remote.is_file():
+        sys.stderr.write('gh: Not Found (HTTP 404)\n')
+        sys.exit(1)
+    print(json.dumps({'content': base64.b64encode(remote.read_bytes()).decode()}))
+elif args[0] == 'api' and args[1].endswith('/replies'):
+    print(json.dumps({'html_url': 'https://github.com/o/r/pull/7#discussion_r900'}))
+elif args[:2] == ['pr', 'comment']:
+    print('https://github.com/o/r/pull/7#issuecomment-900')
+elif args[:2] == ['label', 'list']:
+    print('\n'.join(filter(None, os.environ.get('FAKE_GH_LABELS', '').split(','))))
+elif args[:2] == ['issue', 'create']:
+    with open(os.environ['FAKE_LOG']) as log:
+        creates = sum(1 for line in log if json.loads(line)['argv'][:2] == ['issue', 'create'])
+    if os.environ.get('FAKE_GH_FAIL_AT') == str(creates):
+        sys.stderr.write('HTTP 502: issue create failed\n')
+        sys.exit(1)
+    if not os.environ.get('FAKE_GH_EMPTY'):
+        base = os.environ.get('FAKE_GH_ISSUES')
+        print(f'https://github.com/o/r/issues/{int(base) + creates if base else 42}')
+else:
+    sys.stderr.write(f'fake gh: unexpected call {joined}\n')
+    sys.exit(1)

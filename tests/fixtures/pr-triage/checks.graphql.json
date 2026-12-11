@@ -1,0 +1,25 @@
+{
+  "data": {
+    "repository": {
+      "c1111111111111111111111111111111111111111": {
+        "checkSuites": {
+          "nodes": [
+            {
+              "app": {
+                "slug": "example-review"
+              },
+              "checkRuns": {
+                "nodes": [
+                  {
+                    "status": "COMPLETED",
+                    "title": "No eligible changes under repository policy"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

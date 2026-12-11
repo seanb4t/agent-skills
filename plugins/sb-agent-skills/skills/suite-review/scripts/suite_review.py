@@ -31,7 +31,7 @@ lane fires at the JUDGE_THRESHOLD probability or more. A failed judge call fires
 
 The judge is a command. It takes `noul --state-file - --question TEXT` with the state on stdin, and it
 prints one JSON object with `probability` and, if it knows it, `cost_usd`. It starts with the directory
-of its file as the working directory.
+of its file as the working directory. references/judge.md of this skill states the whole contract.
 
 Site values, each from an environment variable: SB_AGENT_SKILLS_JUDGE, the judge command, and
 SB_AGENT_SKILLS_AGENT_ACCOUNT, the gh account that posts a report. With no agent account, post posts

@@ -1,0 +1,52 @@
+{
+  "repo": "o/r",
+  "pr": 7,
+  "viewer": "example-user",
+  "review_decision": "CHANGES_REQUESTED",
+  "changes_requested": [
+    {
+      "id": "PRR_cr",
+      "author": "example-review",
+      "bot": true,
+      "url": "https://github.com/o/r/pull/7#pullrequestreview-301"
+    }
+  ],
+  "truncated": [],
+  "skipped": [],
+  "items_file": "/tmp/pr-watch-test/items.json",
+  "items": [
+    {
+      "id": "PRRT_open",
+      "kind": "thread",
+      "author": "example-review",
+      "bot": true,
+      "path": "tf/main.tf",
+      "line": 3,
+      "url": "https://github.com/o/r/pull/7#discussion_r101",
+      "outdated": false
+    },
+    {
+      "id": "PRR_cr",
+      "kind": "review",
+      "author": "example-review",
+      "bot": true,
+      "url": "https://github.com/o/r/pull/7#pullrequestreview-301",
+      "state": "CHANGES_REQUESTED"
+    },
+    {
+      "id": "PRR_body",
+      "kind": "review",
+      "author": "alice",
+      "bot": false,
+      "url": "https://github.com/o/r/pull/7#pullrequestreview-302",
+      "state": "COMMENTED"
+    },
+    {
+      "id": "IC_human",
+      "kind": "issue-comment",
+      "author": "alice",
+      "bot": false,
+      "url": "https://github.com/o/r/pull/7#issuecomment-201"
+    }
+  ]
+}
