@@ -1,0 +1,73 @@
+{
+  "id": "clean",
+  "title": "clean",
+  "deltaCount": 2,
+  "deltas": [
+    {
+      "spec": "review-gates",
+      "operation": "ADDED",
+      "description": "Add requirement: IF the review holds no head, THEN the gate SHALL refuse to archive the change.",
+      "requirement": {
+        "name": "The gate refuses a review with no head",
+        "text": "IF the review holds no head, THEN the gate SHALL refuse to archive the change.",
+        "scenarios": [
+          {
+            "name": "No head",
+            "rawText": "- **WHEN** `review.md` has no `head` key\n- **THEN** the gate exits 1 and says that the review has no head"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "name": "The gate refuses a review with no head",
+          "text": "IF the review holds no head, THEN the gate SHALL refuse to archive the change.",
+          "scenarios": [
+            {
+              "name": "No head",
+              "rawText": "- **WHEN** `review.md` has no `head` key\n- **THEN** the gate exits 1 and says that the review has no head"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "spec": "review-gates",
+      "operation": "MODIFIED",
+      "description": "Modify requirement: WHEN the review head is older than the last commit of the change, the gate SHALL refuse to archive it and SHALL name each file that changed since the review head.",
+      "requirement": {
+        "name": "The gate refuses a stale review",
+        "text": "WHEN the review head is older than the last commit of the change, the gate SHALL refuse to archive it and SHALL name each file that changed since the review head.",
+        "scenarios": [
+          {
+            "name": "A stale review",
+            "rawText": "- **WHEN** the review head is older than the last commit of the change\n- **THEN** the gate exits 1 and names the review"
+          },
+          {
+            "name": "Two changed files",
+            "rawText": "- **WHEN** two files of the change differ from the review head\n- **THEN** the gate prints both paths, one per line"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "name": "The gate refuses a stale review",
+          "text": "WHEN the review head is older than the last commit of the change, the gate SHALL refuse to archive it and SHALL name each file that changed since the review head.",
+          "scenarios": [
+            {
+              "name": "A stale review",
+              "rawText": "- **WHEN** the review head is older than the last commit of the change\n- **THEN** the gate exits 1 and names the review"
+            },
+            {
+              "name": "Two changed files",
+              "rawText": "- **WHEN** two files of the change differ from the review head\n- **THEN** the gate prints both paths, one per line"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "root": {
+    "path": ".",
+    "source": "nearest"
+  }
+}

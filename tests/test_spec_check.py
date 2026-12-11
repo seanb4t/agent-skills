@@ -1,0 +1,341 @@
+"""spec_check.py: the plan contract of one OpenSpec change, checked by a script before any plan agent reads it.
+
+Each case copies tests/fixtures/spec_check/clean, changes one thing and runs the script with the stub `openspec` of
+tests/fixtures/spec_check/bin, which prints the JSON that OpenSpec 2.2.0 printed for the fixture (clean/README.md says how).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).parents[1]
+SCRIPT = ROOT / 'plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py'
+FIXTURES = ROOT / 'tests/fixtures/spec_check'
+STUB_BIN = FIXTURES / 'bin'
+SCHEMA = ROOT / 'plugins/sb-agent-skills/schemas/spec-driven-reviewed'
+STALE = 'The gate refuses a stale review'
+NO_HEAD = 'The gate refuses a review with no head'
+
+
+class SpecCheckBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = self.tmp / 'repo'
+        shutil.copytree(FIXTURES / 'clean', self.repo)
+        self.change = self.repo / 'openspec/changes/clean'
+
+    def run_check(self, path=None, env=None, stub=True):
+        path_var = f'{STUB_BIN}:{os.environ["PATH"]}' if stub else str(self.tmp / 'empty-bin')
+        (self.tmp / 'empty-bin').mkdir(exist_ok=True)
+        result = subprocess.run([sys.executable, str(SCRIPT), str(path or self.change)], capture_output=True, text=True,
+                                timeout=60, env={**os.environ, 'PATH': path_var, **(env or {})})
+        return result.returncode, result.stdout.splitlines(), result.stderr
+
+    def lines(self, rule=None):
+        code, lines, err = self.run_check()
+        self.assertEqual(code, 1 if lines else 0, err)
+        return [line for line in lines if rule is None or line.split(' ', 1)[0] == rule]
+
+    def passes(self, rule):
+        code, lines, err = self.run_check()
+        self.assertEqual([line for line in lines if line.split(' ', 1)[0] == rule], [], err)
+
+    def edit(self, name, old, new):
+        path = self.change / name
+        text = path.read_text()
+        self.assertIn(old, text, f'{name} of the fixture lacks {old!r}')
+        path.write_text(text.replace(old, new, 1))
+
+    def append(self, name, text):
+        with (self.change / name).open('a') as handle:
+            handle.write(text)
+
+    def deltas(self, change):
+        """Change the recorded deltas of `openspec show` with CHANGE(list of deltas)."""
+        path = self.repo / 'openspec-json/show.json'
+        data = json.loads(path.read_text())
+        change(data['deltas'])
+        path.write_text(json.dumps(data))
+
+    def delta(self, spec, operation, name):
+        return {'spec': spec, 'operation': operation, 'description': f'{operation} {name}',
+                'requirement': {'name': name, 'text': f'The thing SHALL hold for {name}.', 'scenarios': []}}
+
+
+class CleanTests(SpecCheckBase):
+    def test_the_clean_fixture_passes(self):
+        code, lines, err = self.run_check()
+        self.assertEqual((code, lines, err), (0, [], ''))
+
+    def test_a_missing_change(self):
+        code, lines, err = self.run_check(self.tmp / 'nowhere')
+        self.assertEqual((code, lines), (2, []))
+        self.assertIn(str(self.tmp / 'nowhere'), err)
+        self.assertIn('no proposal.md', err)
+
+    def test_the_line_form(self):
+        self.edit('tasks.md', '. Covers: none', '.')
+        line, = self.lines('covers')
+        rule, file, location, message = line.split(' ', 3)
+        self.assertEqual((rule, file, location), ('covers', 'tasks.md', '1.3'))
+        self.assertTrue(message)
+
+
+class OpenspecTests(SpecCheckBase):
+    def test_a_validate_issue_is_a_line(self):
+        shutil.copy(FIXTURES / 'validate-no-shall.json', self.repo / 'openspec-json/validate.json')
+        line, = self.lines('validate')
+        self.assertTrue(line.startswith('validate specs/review-gates/spec.md - WARNING: '), line)
+        self.assertIn('should contain SHALL or MUST', line)
+
+    def test_missing_openspec(self):
+        """No openspec on PATH: one validate line, no rule that needs the deltas, exit 1."""
+        (self.change / 'tasks.md').write_text('## 1. Nothing\n')
+        code, lines, err = self.run_check(stub=False)
+        self.assertEqual(code, 1, err)
+        self.assertEqual([line.split(' ', 1)[0] for line in lines], ['validate'])
+        self.assertIn('OpenSpec did not run', lines[0])
+
+    def test_openspec_prints_no_json(self):
+        code, lines, err = self.run_check(env={'STUB_OPENSPEC_BROKEN': '1'})
+        self.assertEqual(code, 1, err)
+        line, = lines
+        self.assertTrue(line.startswith('validate clean - OpenSpec did not run'), line)
+        self.assertIn('exited 1 with no JSON', line)
+
+    @unittest.skipUnless(shutil.which('openspec'), 'openspec is required')
+    def test_the_recordings_are_what_openspec_prints(self):
+        home = self.tmp / 'home'
+        (home / 'openspec/schemas').mkdir(parents=True)
+        (home / 'openspec/schemas/spec-driven-reviewed').symlink_to(SCHEMA)
+        env = {**os.environ, 'XDG_DATA_HOME': str(home)}
+        def run(*args):
+            out = subprocess.run(['openspec', *args, '--json'], capture_output=True, text=True, cwd=self.repo, env=env, timeout=60)
+            return json.loads(out.stdout[out.stdout.find('{'):])
+        validate = run('validate', 'clean', '--strict')
+        for item in validate['items']:
+            item['durationMs'] = 0
+        validate['root']['path'] = '.'
+        self.assertEqual(validate, json.loads((self.repo / 'openspec-json/validate.json').read_text()))
+        show = run('show', 'clean', '--type', 'change', '--deltas-only')
+        show['root']['path'] = '.'
+        self.assertEqual(show, json.loads((self.repo / 'openspec-json/show.json').read_text()))
+
+
+class ClarifyTests(SpecCheckBase):
+    def test_an_unanswered_question(self):
+        self.edit('clarify.md', '**Answer:** Every changed file, one per line.', '**Answer:**')
+        line, = self.lines('clarify')
+        self.assertTrue(line.startswith('clarify clarify.md Q1 '), line)
+
+    def test_a_template_placeholder_answers_nothing(self):
+        self.edit('clarify.md', 'Every changed file, one per line.', '<!-- the answer -->')
+        line, = self.lines('clarify')
+        self.assertTrue(line.startswith('clarify clarify.md Q1 '), line)
+
+    def test_an_answer_on_the_next_line(self):
+        self.edit('clarify.md', '**Answer:** Every changed file', '**Answer:**\nEvery changed file')
+        self.passes('clarify')
+
+    def test_no_goal(self):
+        self.edit('.openspec.yaml', 'goal: Refuse a stale review, and say which file changed.\n', '')
+        line, = self.lines('clarify')
+        self.assertTrue(line.startswith('clarify .openspec.yaml goal '), line)
+
+    def test_no_questions(self):
+        (self.change / 'clarify.md').write_text('# Clarify\n\n## Questions\n\nNone.\n')
+        self.passes('clarify')
+
+    def test_an_older_change_with_no_clarify_md(self):
+        (self.change / 'clarify.md').unlink()
+        self.edit('.openspec.yaml', 'goal: Refuse a stale review, and say which file changed.\n', '')
+        self.passes('clarify')
+
+
+class DesignSectionTests(SpecCheckBase):
+    def test_a_missing_section(self):
+        self.edit('design.md', '## Invariants', '## Rules')
+        lines = self.lines('design-sections')
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith('design-sections design.md ## Invariants '), lines)
+
+    def test_a_section_with_none(self):
+        self.edit('design.md', '- A review head that is no commit: the gate already refuses it.', 'None.')
+        self.passes('design-sections')
+
+    def test_no_design(self):
+        (self.change / 'design.md').unlink()
+        line, = self.lines('design-sections')
+        self.assertIn('design.md is missing', line)
+
+
+class UnmappedTests(SpecCheckBase):
+    def test_a_requirement_with_no_row(self):
+        self.edit('design.md', '| The gate refuses a review with no head | D2 |\n', '')
+        line, = self.lines('unmapped')
+        self.assertIn(NO_HEAD, line)
+
+    def test_a_row_for_no_requirement(self):
+        self.edit('design.md', '| The gate refuses a review with no head | D2 |\n',
+                  '| The gate refuses a review with no head | D2 |\n| The gate sends mail | D1 |\n')
+        line, = self.lines('unmapped')
+        self.assertIn('The gate sends mail', line)
+
+    def test_a_row_with_no_decision(self):
+        self.edit('design.md', '| The gate refuses a stale review | D1 |', '| The gate refuses a stale review | see above |')
+        line, = self.lines('unmapped')
+        self.assertIn(STALE, line)
+
+    def test_a_decision_with_no_heading(self):
+        self.edit('design.md', '| The gate refuses a stale review | D1 |', '| The gate refuses a stale review | D12 |')
+        line, = self.lines('unmapped')
+        self.assertIn('D12', line)
+
+    def test_a_removed_requirement_needs_no_row(self):
+        self.deltas(lambda deltas: deltas.append(self.delta('review-gates', 'REMOVED', 'The gate warns')))
+        self.edit('proposal.md', '## What Changes\n', '## What Changes\n\n- **BREAKING** The gate stops warning.\n')
+        self.passes('unmapped')
+        self.passes('untasked')
+
+
+class InvariantTests(SpecCheckBase):
+    def test_no_enforced_path(self):
+        self.edit('design.md', ' Enforced: `tools/gate.py`.', '')
+        line, = self.lines('invariant')
+        self.assertTrue(line.startswith('invariant design.md I1 '), line)
+
+    def test_no_test_part(self):
+        self.edit('design.md', ' Test: `tests/test_gate.py`.', '')
+        line, = self.lines('invariant')
+        self.assertTrue(line.startswith('invariant design.md I1 '), line)
+
+    def test_test_none_with_no_reason(self):
+        self.edit('design.md', 'Test: `tests/test_gate.py`.', 'Test: none.')
+        line, = self.lines('invariant')
+        self.assertTrue(line.startswith('invariant design.md I1 '), line)
+
+    def test_test_none_with_a_reason(self):
+        self.edit('design.md', 'Test: `tests/test_gate.py`.', 'Test: none: the gate has no test harness yet.')
+        self.passes('invariant')
+
+
+class CitationTests(SpecCheckBase):
+    def test_a_missing_path(self):
+        self.edit('design.md', '- `tools/gate.py` keeps its exit codes.', '- `tools/gates.py` keeps its exit codes.')
+        line, = self.lines('citation')
+        self.assertIn('tools/gates.py', line)
+
+    def test_a_new_path(self):
+        self.passes('citation')  # the fixture lists `tools/gate_files.py (new)`, which does not exist
+        self.assertFalse((self.repo / 'tools/gate_files.py').exists())
+
+    def test_a_marker_on_the_wrapped_line(self):
+        self.edit('design.md', '- `tools/gate_files.py` (new)', '- `tools/gate_files.py` holds the file list of the gate,\n  and it is (new)')
+        self.passes('citation')
+
+    def test_a_new_path_without_the_marker(self):
+        self.edit('design.md', '`tools/gate_files.py` (new)', '`tools/gate_files.py`')
+        line, = self.lines('citation')
+        self.assertIn('tools/gate_files.py', line)
+
+    def test_a_glob(self):
+        self.edit('design.md', '- `tools/gate.py`\n', '- `tools/*.py`\n')
+        line, = self.lines('citation')
+        self.assertIn('tools/*.py', line)
+
+    def test_a_path_outside_the_repository(self):
+        # an absolute path or a `..` that climbs out of the root is refused, even marked (new) and even when it exists
+        outside = self.repo.parent / 'outside.py'
+        outside.write_text('')
+        for token in (str(outside), '../outside.py', 'tools/../../outside.py', '/etc/hosts'):
+            for marker in ('', ' (new)'):
+                with self.subTest(token=token, marker=marker):
+                    self.edit('design.md', '`tools/gate_files.py` (new)', f'`{token}`{marker}')
+                    line, = self.lines('citation')
+                    self.assertIn(token, line)
+                    self.assertIn('outside the repository', line)
+                    self.edit('design.md', f'`{token}`{marker}', '`tools/gate_files.py` (new)')
+        # a `..` that stays inside the root is a path like any other
+        self.edit('design.md', '- `tools/gate.py` keeps its exit codes.', '- `tools/../tools/gate.py` keeps its exit codes.')
+        self.passes('citation')
+
+    def test_a_command_is_no_path(self):
+        self.edit('design.md', '- `tools/gate.py` keeps its exit codes.', '- `tools/gate.py` keeps its exit codes, as `git diff --name-only a/b` shows.')
+        self.passes('citation')
+
+
+class TaskTests(SpecCheckBase):
+    def test_a_task_with_no_covers(self):
+        self.edit('tasks.md', '. Covers: none', '.')
+        line, = self.lines('covers')
+        self.assertTrue(line.startswith('covers tasks.md 1.3 '), line)
+
+    def test_a_covers_name_that_is_no_requirement(self):
+        self.edit('tasks.md', 'Covers: none', 'Covers: The gate sends mail')
+        line, = self.lines('covers')
+        self.assertIn('"The gate sends mail"', line)
+        self.assertTrue(line.startswith('covers tasks.md 1.3 '), line)
+
+    def test_covers_none(self):
+        self.passes('covers')  # task 1.3 says Covers: none
+
+    def test_two_names(self):
+        self.edit('tasks.md', f'Covers: {STALE}\n', f'Covers: {STALE}; {NO_HEAD}\n')
+        self.passes('covers')
+
+    def test_an_untasked_requirement(self):
+        self.edit('tasks.md', f'Covers: {NO_HEAD}', 'Covers: none')
+        line, = self.lines('untasked')
+        self.assertIn(NO_HEAD, line)
+
+    def test_a_task_with_no_verification(self):
+        self.edit('tasks.md', ' Verify with `pytest tests/test_gate.py -k no_head`.', '')
+        line, = self.lines('verify')
+        self.assertTrue(line.startswith('verify tasks.md 1.2 '), line)
+
+    def test_a_continuation_line(self):
+        self.edit('tasks.md', ' Verify with `pytest tests/test_gate.py -k no_head`.', '\n  Verify with `pytest tests/test_gate.py -k no_head`.')
+        self.passes('verify')
+
+
+class BreakingTests(SpecCheckBase):
+    def removed(self):
+        self.deltas(lambda deltas: deltas.append(self.delta('review-gates', 'REMOVED', 'The gate warns')))
+
+    def test_removed_without_breaking(self):
+        self.removed()
+        line, = self.lines('breaking')
+        self.assertIn('The gate warns', line)
+
+    def test_removed_with_breaking(self):
+        self.removed()
+        self.edit('proposal.md', '## What Changes\n', '## What Changes\n\n- **BREAKING** The gate stops warning.\n')
+        self.passes('breaking')
+
+
+class CapabilityTests(SpecCheckBase):
+    def test_an_unknown_capability(self):
+        self.deltas(lambda deltas: deltas.append(self.delta('review-mail', 'MODIFIED', 'The gate mails the author')))
+        line, = self.lines('capability')
+        self.assertTrue(line.startswith('capability specs/review-mail/spec.md '), line)
+
+    def test_a_new_capability(self):
+        self.deltas(lambda deltas: deltas.append(self.delta('review-mail', 'ADDED', 'The gate mails the author')))
+        self.passes('capability')
+
+    def test_proposal_bullets_are_no_capability(self):
+        """With no specs/, OpenSpec reads the proposal's bullets as deltas with no requirement."""
+        self.deltas(lambda deltas: deltas.append({'spec': 'BREAKING', 'operation': 'MODIFIED', 'description': 'a bullet'}))
+        self.passes('capability')
+
+
+if __name__ == '__main__':
+    unittest.main()

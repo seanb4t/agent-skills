@@ -2,11 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
-import shlex
-import shutil
-import subprocess
 import sys
-import tempfile
 import tomllib
 import unittest
 
@@ -80,6 +76,23 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         _, body = self.claude('review-lint')
         self.assertNotIn('Your turn limit is', body)
 
+    def test_lens_text_holds_the_severity_definitions(self):
+        schema = json.loads((ROOT / 'plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json').read_text())
+        definitions, scopes = schema['severity_definitions'], schema['scope_definitions']
+        consequences = schema['consequence_definitions']
+        self.assertEqual((list(definitions), list(scopes), list(consequences)),
+                         (schema['$defs']['severity']['enum'], schema['$defs']['scope']['enum'], schema['$defs']['consequence']['enum']))
+        lenses = self.lenses()
+        self.assertEqual(lenses, ['osr-plan-approach', 'osr-plan-fit', 'osr-plan-edges', 'osr-verify'])
+        for name in lenses:
+            _, body = self.claude(name)
+            for word, text in definitions.items():
+                with self.subTest(name=name, word=word):
+                    self.assertIn(f'| `{word}` | {text} |', body)
+            for word, text in {**scopes, **consequences}.items():
+                with self.subTest(name=name, word=word):
+                    self.assertIn(f'| `{word}` | {text} |', body)
+
     def test_each_osr_agent_argues_one_case(self):
         for name in self.lenses():
             _, body = self.claude(name)
@@ -107,6 +120,11 @@ class SuiteAgentTemplateTests(unittest.TestCase):
                      'An input that `## Not covered` lists gets no finding and no note.'):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
+
+    def test_deep_focus_has_the_edge_rule(self):
+        skill = ' '.join((ROOT / 'plugins/sb-agent-skills/skills/openspec-review/SKILL.md').read_text().split())
+        self.assertIn('In both phases, an edge case outside the scenarios and `## Not covered` is minor, unless a stated '
+                      'requirement or scenario gives a wrong result on it', skill)
 
     def test_plan_models_tools(self):
         for name, (model, effort, tools) in self.PLAN_AGENTS.items():
@@ -158,6 +176,8 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('references/fit-lens.md` first', text)
         self.assertIn('Each `duplication` finding carries a `collapse` object', text)
         self.assertIn('Your id prefix is `pfi`', text)
+        rulebook = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review/references/fit-lens.md').read_text()
+        self.assertIn('`osr-plan-fit`', rulebook)
 
     def test_osr_plan_edges(self):
         text = self.plan_body('osr-plan-edges')
@@ -222,6 +242,23 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('| `matrix` | array of objects | the rows of `osr-verify`, and `[]` for every plan agent |', body)
         self.assertNotIn('ungraded', text)
 
+    def test_lens_text_names_the_closed_dispositions(self):
+        lenses = self.lenses()
+        lib_path = ROOT / 'plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py'
+        spec = importlib.util.spec_from_file_location('openspec_review_lib', lib_path)
+        lib = importlib.util.module_from_spec(spec)
+        sys.modules['openspec_review_lib'] = lib
+        spec.loader.exec_module(lib)
+        closed = set(lib.CLOSED_DISPOSITIONS)
+        for name in lenses:
+            _, body = self.claude(name)
+            with self.subTest(name=name):
+                sentence = re.search(r'A row is closed when its disposition is (.+?)\. ', body)
+                self.assertIsNotNone(sentence)
+                self.assertEqual(set(re.findall(r'`(\w+)`', sentence.group(1))), closed)
+                self.assertIn('A `fixed` row is not closed. If its defect is still there, raise it again with its id in `prior`', body)
+                self.assertIn('If the prompt has no `prior:` line, the round is a first round', body)
+
     def test_lens_text_has_no_bound(self):
         for name in self.lenses():
             _, body = self.claude(name)
@@ -230,6 +267,21 @@ class SuiteAgentTemplateTests(unittest.TestCase):
                 self.assertIn('If you are a plan agent and the `kind:` line says `check` or `retry`, stop with `Status: blocked`', body)
                 self.assertNotIn('Out of bound', body)
                 self.assertNotIn('inside the bound', body)
+
+    def test_skill_starts_osr_verify_alone_in_a_retry(self):
+        skill = ' '.join((ROOT / 'plugins/sb-agent-skills/skills/openspec-review/SKILL.md').read_text().split())
+        self.assertIn('The agents of a later round come from its `later_rounds` object, by phase: no agent in a plan check, '
+                      'and `osr-verify` alone in an implementation retry.', skill)
+        self.assertIn('Start the agents of the round in one message', skill)
+        self.assertNotIn('--extra-round', skill)
+
+    def test_verify_batch_skill_starts_one_agent_per_batch(self):
+        start = self.review_skill_section('## 3. Start the agents')
+        self.assertIn('start one `sb-agent-skills:osr-verify` for each `prompts/osr-verify-<k>.txt`, in the same message', start)
+        self.assertIn('verify batch: <the batch number', start)
+        self.assertIn('verify requirements: <the requirements of the batch', start)
+        self.assertIn('run it on each of those files', self.review_skill_section('## 4. Check every envelope'))
+        self.assertIn('or of every `osr-verify-<k>.json` of a batched round', self.review_skill_section('## 5. Run the tests (implementation phase only)'))
 
     def test_verify_batch_body_names_its_envelope(self):
         _, body = self.claude('osr-verify')
@@ -244,6 +296,70 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         batch = ' '.join(body.split('\n# A verify batch\n')[1].split('\n# A retry\n')[0].split())
         self.assertIn('Read only the rows that belong to the requirements of your `verify requirements:` line.', batch)
         self.assertIn('In batch 1, also read each row that belongs to no requirement of the change', batch)
+
+    def test_partial_rerun_skill(self):
+        check = self.review_skill_section('## 4. Check every envelope')
+        self.assertIn('A retry or a `--full` pass reruns it, and its `ctl-lens` row needs no disposition first.', check)
+        self.assertIn('the merge resolves it when the lens returns `ok`', check)
+
+    def test_gap_rows_skill(self):
+        check = self.review_skill_section('## 4. Check every envelope')
+        self.assertIn('A partial `osr-verify` also leaves `ctl-absent` and `ctl-ungraded` rows.', check)
+        self.assertIn('They need no disposition before a verify pass or retry either.', check)
+        self.assertIn('The merge resolves each one that it does not raise again', check)
+
+    def review_skill_section(self, heading):
+        text = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review/SKILL.md').read_text()
+        start = text.index(f'\n{heading}\n')
+        end = text.find('\n## ', start + 1)
+        return ' '.join(text[start:end if end != -1 else None].split())
+
+    # The eleven stages of the requirement "The skill states the review lifecycle", in their order.
+    LIFECYCLE = ('The clarify step', 'The spec check', 'The plan pass or its skip', 'Decide', 'The `blocker` fixes',
+                 'Record', 'The implementation', 'The test runs', 'The verify pass', 'The verify retries',
+                 'The archive gate, or the escalation')
+
+    def test_skill_lifecycle_names_the_eleven_stages_in_order(self):
+        section = self.review_skill_section('## Lifecycle')
+        self.assertIn('A change goes through eleven stages, in this order:', section)
+        places = [section.find(f'{n}. {stage}:') for n, stage in enumerate(self.LIFECYCLE, 1)]
+        self.assertNotIn(-1, places, section)
+        self.assertEqual(places, sorted(places))
+        self.assertNotIn('12. ', section)
+        self.assertIn('the merge records `plan: skipped`', section)
+        self.assertIn('After the second failed retry the merge escalates to the operator', section)
+
+    def test_skill_decide_states_the_recommendations(self):
+        section = self.review_skill_section('## 7. Decide')
+        for row in ('| `blocker` | fix |',
+                    '| `should-fix` | fix when its consequence is `wrong-behaviour` or `unmet-requirement`, else log. '
+                    'A `judge` cell that flags `severity? suggestion` gives log. |',
+                    '| `suggestion` | log, into the review\'s one follow-up issue |', '| `note` | none |'):
+            self.assertIn(row, section)
+        self.assertIn('recommended action, fix, log or none. Name the rule that gave the action.', section)
+        self.assertIn('review_merge.py decide --change-root', section)
+        self.assertIn('Only a `blocker` fix leads to a new pass.', section)
+        self.assertIn('Run no triage command before the operator answers.', section)
+        self.assertIn('A flag never changes a severity, a scope or the verdict.', section)
+        self.assertNotIn(' fixed --evidence', section)
+
+    def test_skill_record_after_fix(self):
+        section = self.review_skill_section('## 8. Record')
+        self.assertIn('After the author commits the fix of a row, record it:', section)
+        self.assertIn('triage <R-id>... fixed --evidence <commit>', section)
+        self.assertIn('Run it only after the fix commit exists', section)
+        self.assertIn('Never recommend a second pass.', section)
+
+    def test_skill_record_defer_open_once(self):
+        section = self.review_skill_section('## 8. Record')
+        fixed = section.index('triage <R-id>... fixed --evidence <commit>')
+        deferred = section.index('triage --defer-open --ticket gh|beads')
+        self.assertLess(fixed, deferred)
+        self.assertIn('Run it once.', section)
+        self.assertIn('with no operator step for each row', section)
+        self.assertIn('After a plan round with no open `blocker`, recommend the implementation:', section)
+        self.assertIn('implementation round with no open `blocker`, recommend the archive gate.', section)
+        self.assertNotIn('no open `should-fix`', section)
 
     def test_lens_text_reads_the_hunks_first(self):
         for name in self.lenses():
@@ -287,6 +403,127 @@ class SuiteAgentTemplateTests(unittest.TestCase):
                 self.assertEqual((codex['name'], codex['model'], codex['model_reasoning_effort'], codex['sandbox_mode']),
                                  (name, model, effort, 'read-only'))
                 self.assertEqual(codex['developer_instructions'].strip(), self.claude(name)[1].strip())
+
+SCHEMA = ROOT / 'plugins/sb-agent-skills/schemas/spec-driven-reviewed'
+UPSTREAM = ROOT / 'tests/fixtures/openspec-upstream/spec-driven'
+MARKER = 'sb additions:'
+
+
+def split_fork(text):
+    """The upstream part and the sb additions of one forked instruction."""
+    lines = text.split('\n')
+    if MARKER not in lines:
+        return text, ''
+    at = lines.index(MARKER)
+    return '\n'.join(lines[:at]).rstrip('\n') + '\n', '\n'.join(lines[at + 1:])
+
+
+def fork_problems(upstream, fork):
+    """Each forked artifact, and apply, whose instruction before `sb additions:` differs from upstream."""
+    ours = {artifact['id']: artifact for artifact in fork['artifacts']}
+    problems = []
+    for artifact in upstream['artifacts']:
+        mine = ours.get(artifact['id'])
+        if mine is None:
+            problems.append(f"{artifact['id']}: the fork has no such artifact")
+            continue
+        if split_fork(mine['instruction'])[0] != artifact['instruction']:
+            problems.append(f"{artifact['id']}: the instruction before `{MARKER}` differs from upstream")
+        for key in ('generates', 'description', 'template'):
+            if mine.get(key) != artifact.get(key):
+                problems.append(f"{artifact['id']}: {key} differs from upstream")
+    if split_fork(fork['apply']['instruction'])[0] != upstream['apply']['instruction']:
+        problems.append(f"apply: the instruction before `{MARKER}` differs from upstream")
+    return problems
+
+
+class SchemaForkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.upstream = yaml.safe_load((UPSTREAM / 'schema.yaml').read_text())
+        cls.fork = yaml.safe_load((SCHEMA / 'schema.yaml').read_text())
+        cls.artifacts = {artifact['id']: artifact for artifact in cls.fork['artifacts']}
+
+    def additions(self, artifact):
+        text = self.fork['apply']['instruction'] if artifact == 'apply' else self.artifacts[artifact]['instruction']
+        return ' '.join(split_fork(text)[1].split())
+
+    def test_fork_matches_upstream(self):
+        self.assertEqual(fork_problems(self.upstream, self.fork), [])
+        for artifact in ('specs', 'design', 'tasks', 'apply'):
+            with self.subTest(artifact=artifact):
+                self.assertTrue(self.additions(artifact), f'{artifact} has no {MARKER} lines')
+
+    def test_fork_drift_named(self):
+        newer = yaml.safe_load((UPSTREAM / 'schema.yaml').read_text())
+        design, = [a for a in newer['artifacts'] if a['id'] == 'design']
+        design['instruction'] += 'A line that a newer OpenSpec adds.\n'
+        self.assertEqual(fork_problems(newer, self.fork), [f'design: the instruction before `{MARKER}` differs from upstream'])
+
+    def test_untouched_templates_match_upstream(self):
+        for name in ('proposal.md', 'spec.md'):
+            with self.subTest(template=name):
+                self.assertEqual((SCHEMA / 'templates' / name).read_bytes(), (UPSTREAM / 'templates' / name).read_bytes())
+
+    def test_clarify_artifact(self):
+        self.assertEqual(self.fork['version'], 2)
+        ids = [artifact['id'] for artifact in self.fork['artifacts']]
+        self.assertEqual(ids, ['proposal', 'clarify', 'specs', 'design', 'tasks', 'review'])
+        clarify = self.artifacts['clarify']
+        self.assertEqual((clarify['generates'], clarify['template'], clarify['requires']), ('clarify.md', 'clarify.md', ['proposal']))
+        self.assertTrue((SCHEMA / 'templates/clarify.md').is_file())
+        for artifact in ('specs', 'design'):
+            with self.subTest(artifact=artifact):
+                self.assertEqual(self.artifacts[artifact]['requires'], ['proposal', 'clarify'])
+        text = ' '.join(clarify['instruction'].split())
+        for phrase in ('as `goal` in the change\'s `.openspec.yaml`', 'Ask at most 5 questions',
+                       'changes a behaviour of the change and no file, spec or command answers it',
+                       '`**Answer:** <answer>`', 'write `None.` under `## Questions`'):
+            self.assertIn(phrase, text)
+        self.assertEqual(self.fork['apply']['requires'], ['tasks', 'review'])
+
+    def test_ears_rule(self):
+        text = self.additions('specs')
+        for pattern in ('Ubiquitous, always true: "The gate SHALL', 'Event: "WHEN ', 'State: "WHILE ',
+                        'Unwanted behaviour: "IF ', ', THEN the merge SHALL', 'Option: "WHERE '):
+            self.assertIn(pattern, text)
+        self.assertIn('keep SHALL or MUST in it', text)
+
+    def test_edge_rule(self):
+        text = self.additions('specs')
+        self.assertIn('Write each edge case that the change guarantees as its own `#### Scenario:`', text)
+        self.assertIn('under `## Not covered` of design.md', text)
+
+    def test_design_sections_template(self):
+        template = (SCHEMA / 'templates/design.md').read_text()
+        upstream = (UPSTREAM / 'templates/design.md').read_text()
+        self.assertTrue(template.startswith(upstream), 'the template keeps the upstream text first')
+        self.assertTrue(template.splitlines()[0].startswith('# '))
+        text = self.additions('design')
+        for heading in ('Requirement map', 'Reuse', 'Invariants', 'Not covered'):
+            with self.subTest(heading=heading):
+                self.assertIn(f'\n## {heading}\n', template)
+                self.assertIn(f'**{heading}**', text)
+        self.assertIn('`I<n>: <statement>. Enforced: <path>. Test: <test>.`', text)
+        self.assertIn('A section with nothing in it holds `None.`', text)
+
+    def test_covers_template(self):
+        template = (SCHEMA / 'templates/tasks.md').read_text()
+        upstream = (UPSTREAM / 'templates/tasks.md').read_text()
+        suffix = '. Verify with `<!-- command -->`. Covers: <!-- requirement names, or none -->'
+        tasks = [line for line in template.splitlines() if line.startswith('- [ ]')]
+        self.assertTrue(tasks)
+        self.assertTrue(all(line.endswith(suffix) for line in tasks), tasks)
+        self.assertEqual(template.replace(suffix, ''), upstream)
+        text = self.additions('tasks')
+        self.assertIn('`Covers: <requirement>; <requirement>`', text)
+        self.assertIn('write `Covers: none` for a task that changes no behaviour', text)
+
+    def test_tick_rule(self):
+        text = self.additions('apply')
+        self.assertIn("Run each task's verification command, and tick its box only when the command exits 0.", text)
+        self.assertIn('leave the box open, and fix the work or the task', text)
+        self.assertIn('/sb-agent-skills:openspec-review <change> implementation', text)
 
 
 if __name__ == '__main__':

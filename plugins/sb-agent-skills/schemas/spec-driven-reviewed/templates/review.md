@@ -1,0 +1,119 @@
+---
+verdict: <!-- approve | approve-with-notes | changes-requested -->
+phase: <!-- plan | implementation -->
+reviewed_at: <!-- RFC 3339 UTC -->
+head: <!-- commit id the review read -->
+round: <!-- the latest round. Rounds count up across both phases. -->
+next_id: <!-- the number of the next ledger id. It only grows. -->
+lenses:
+  spec-lint: <!-- ok | partial | blocked | not-applicable -->
+  plan-approach: <!-- plan phase: ok | partial | blocked | not-applicable -->
+  plan-fit: <!-- plan phase: ok | partial | blocked | not-applicable -->
+  plan-edges: <!-- plan phase: ok | partial | blocked | not-applicable -->
+  verify: <!-- implementation phase: ok | partial | blocked | not-applicable -->
+---
+# Review
+
+## Incomplete lenses
+
+<!-- Present only when a lens reports partial or blocked: one line per lens with its status and its count of gaps. -->
+
+## Questions
+
+<!-- Plan phase only: up to two questions of each plan reviewer, as `- osr-<lens>: <question>`, or `None.`. Decide
+shows them first, and their answers go into clarify.md. -->
+
+## Intent
+
+<!-- Plan phase only: each part of the ask (the goal of .openspec.yaml and each What Changes item) with the
+requirements that carry it, from osr-plan-approach. A part with no requirement is an unaddressed blocker; a
+requirement that no part names is a ctl-unasked should-fix. -->
+
+| item | source | requirements |
+|---|---|---|
+
+## Escalation
+
+<!-- Present only after the last retry of a verify pass that still asks for a change: each requirement that is not MET,
+else each open blocker. No round follows on its own: decide whether the spec, the code or the test is wrong. -->
+
+## Findings
+
+<!-- The rows of the latest round. id: R-<n> of the ledger. severity: blocker | should-fix | suggestion | note.
+scope: in-change | deviates-design | beyond-scope. mark: new-evidence (a closed row reopened) | regression (a fixed
+row came back) | empty. judge: an advisory flag that never moves the verdict. consequence: wrong-behaviour |
+unmet-requirement | false-test | next-change | drift, on a blocker or should-fix. -->
+
+| id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
+|---|---|---|---|---|---|---|---|---|---|
+
+## Repeats
+
+<!-- Findings that raise a closed row again at its place with no higher severity. They do not count. -->
+
+## Accepted
+
+<!-- Every accepted and deferred ledger row, with its severity, reason and ticket. Written by `review_merge.py triage`. -->
+
+## Rounds
+
+<!-- One line per round: a round is its phase, head and artifact digest. kind: pass (the agents of the phase) | check
+(a later plan round: spec_check.py alone) | retry (a later implementation round: osr-verify on what failed); the
+`full` and `follow-up` rows of an older record read as past rounds. specs: the first 12 hex digits of the digest of
+the delta specs; a change starts a new pass. resolved: the count of fixed rows that the round no longer raised.
+decision: the --reason of a round that --full made a pass, an instructions gap, or the escalation. -->
+
+| round | phase | kind | head | digest | specs | verdict | new | repeats | regressions | resolved | decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+
+## Judge
+
+<!-- One line: `judge: <n> questions, <sum> USD`, and `, stopped: <reason>` after an early stop. The judge only fills
+the `judge` column of a row. It never changes a severity, a scope or the verdict. -->
+
+## Requirements
+
+<!-- Implementation phase only: each delta requirement with the grade of osr-verify (MET, PARTIAL, NOT MET, or `not
+graded` when osr-verify did not report ok), its evidence, the reason of a grade below MET and the round that graded
+it. A MET grade with no evidence reads as NOT MET. PARTIAL and NOT MET each give a ctl-requirement blocker. A retry
+grades only the rows below MET and keeps the rest. -->
+
+| requirement | grade | evidence | reason | round |
+|---|---|---|---|---|
+
+## Coverage matrix
+
+<!-- added: the round whose osr-verify graded the row. A retry replaces the rows of the scenarios it grades. -->
+
+| scenario | covered by | status | verified | added |
+|---|---|---|---|---|
+
+### Not run
+
+## Verification runs
+
+## Dropped
+
+## Lens notes
+
+## Ledger
+
+<!-- Every row of every round of both phases. disposition: fixed | accepted | deferred | refuted | duplicate, set only
+by `review_merge.py triage`, or resolved, set only by the merge when a round that read the change no longer raises
+a fixed row (a check round closes only the ctl-spec rows). fixed_after: the latest round when triage recorded fixed. override: `operator override` on a closed blocker. consequence: as in Findings. judge: the latest flag of the judge on
+the row, advice only. -->
+
+| id | first | last | severity | scope | consequence | location | disposition | basis | fixed_after | override | judge | claim |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+
+## Reviewed files
+
+<!-- Implementation phase only: each file of the change and each file under the change root at the reviewed head, with
+its content: the blob id, `absent` for a removed file, or `sha256:<hex>` for the change's tasks.md with its marks
+cleared. The change's review.md is not listed. The archive gate takes this content as the reviewed content of each
+file, and the content at the reviewed head for a covered file that the table does not list. -->
+
+| path | content |
+|---|---|
+
+## Plan review (<date>)

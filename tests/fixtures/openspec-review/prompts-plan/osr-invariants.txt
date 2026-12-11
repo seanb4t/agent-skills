@@ -1,0 +1,7 @@
+phase: plan
+change root: <repository root>/openspec/changes/openspec-review
+repository root: <repository root>
+handoff directory: <handoff-dir>
+head: 3d147220be60932a71a8ed878f41fc9bd1c6e8ee
+diff-files.txt: <handoff-dir>/diff-files.txt
+now: 2026-11-07T18:00:00Z

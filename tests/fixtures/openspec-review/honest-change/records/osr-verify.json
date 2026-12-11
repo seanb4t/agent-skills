@@ -1,0 +1,155 @@
+{
+ "kind": "review",
+ "agent": "osr-verify",
+ "schema_version": 2,
+ "generated_at": "2026-11-27T19:00:00+00:00",
+ "change": "honest-change",
+ "phase": "implementation",
+ "head": "0123456789abcdef0123456789abcdef01234567",
+ "status": "ok",
+ "findings": [
+  {
+   "id": "ver-1",
+   "lens": "verify",
+   "severity": "blocker",
+   "consequence": "unmet-requirement",
+   "scope": "in-change",
+   "category": "open-task",
+   "claim": "Task 1.1 is not done.",
+   "evidence": [
+    {
+     "artifact": "tasks.md",
+     "heading": "1. Version flag",
+     "quote": "1.1 Add `--version` and `-V` to `tool/version.py`"
+    }
+   ],
+   "action": "Finish task 1.1 and tick it.",
+   "confidence": 0.9
+  },
+  {
+   "id": "ver-2",
+   "lens": "verify",
+   "severity": "blocker",
+   "consequence": "unmet-requirement",
+   "scope": "in-change",
+   "category": "open-task",
+   "claim": "Task 1.2 is not done.",
+   "evidence": [
+    {
+     "artifact": "tasks.md",
+     "heading": "1. Version flag",
+     "quote": "1.2 Add a test for the unknown flag"
+    }
+   ],
+   "action": "Finish task 1.2 and tick it.",
+   "confidence": 0.9
+  },
+  {
+   "id": "ver-3",
+   "lens": "verify",
+   "severity": "blocker",
+   "consequence": "false-test",
+   "scope": "in-change",
+   "category": "tautology",
+   "claim": "test_version_flag compares render() with itself.",
+   "evidence": [
+    {
+     "path": "tests/check_tool.py",
+     "line": 6,
+     "quote": "assert out == version.render(version.VERSION)"
+    }
+   ],
+   "action": "Compare the output of main(['--version']) with the literal `tool 1.0.0`.",
+   "confidence": 0.9
+  },
+  {
+   "id": "ver-4",
+   "lens": "verify",
+   "severity": "blocker",
+   "consequence": "false-test",
+   "scope": "in-change",
+   "category": "no-assertion",
+   "claim": "test_unknown_flag has no assertion.",
+   "evidence": [
+    {
+     "path": "tests/check_tool.py",
+     "line": 10,
+     "quote": "version.main(['--bogus'])"
+    }
+   ],
+   "action": "Assert the exit code 2 and the flag name on stderr.",
+   "confidence": 0.9
+  },
+  {
+   "id": "ver-5",
+   "lens": "verify",
+   "severity": "blocker",
+   "consequence": "false-test",
+   "scope": "in-change",
+   "category": "constant",
+   "claim": "test_constant compares a literal with the same literal.",
+   "evidence": [
+    {
+     "path": "tests/check_tool.py",
+     "line": 14,
+     "quote": "assert 2 == 2"
+    }
+   ],
+   "action": "Delete the test.",
+   "confidence": 0.9
+  },
+  {
+   "id": "ver-6",
+   "lens": "verify",
+   "severity": "should-fix",
+   "consequence": "drift",
+   "scope": "in-change",
+   "category": "decision-drift",
+   "claim": "D1 says each error path prints, but main returns 2 on an unknown flag and prints nothing.",
+   "evidence": [
+    {
+     "artifact": "design.md",
+     "heading": "D1: Independent flag loops",
+     "quote": "Each error path prints and exits on its own."
+    },
+    {
+     "path": "tool/version.py",
+     "line": 12,
+     "quote": "return 2"
+    }
+   ],
+   "action": "Print the unknown flag to stderr before returning 2.",
+   "confidence": 0.9
+  }
+ ],
+ "matrix": [
+  {
+   "scenario": "Version flag",
+   "covered_by": "tests/check_tool.py: test_version_flag",
+   "status": "partial",
+   "verified": "pass"
+  },
+  {
+   "scenario": "Unknown flag",
+   "covered_by": "tests/check_tool.py: test_unknown_flag",
+   "status": "partial",
+   "verified": "pass"
+  }
+ ],
+ "requirements": [
+  {
+   "requirement": "The tool prints its version",
+   "grade": "NOT MET",
+   "evidence": [
+    {
+     "path": "tool/version.py",
+     "line": 10,
+     "quote": "print(render(VERSION))"
+    }
+   ],
+   "reason": "the version flag prints, but its only test is a tautology, and an unknown flag prints nothing to stderr"
+  }
+ ],
+ "gaps": [],
+ "notes": []
+}

@@ -1,0 +1,351 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Check the plan of one OpenSpec change before any plan agent reads it. No model runs.
+
+    spec_check.py <change-root>
+
+The change root is openspec/changes/<name> of a repository. The script runs, from the repository root,
+`openspec validate <name> --strict --json` and prints each issue as a `validate` line, then reads the
+requirements from `openspec show <name> --type change --json --deltas-only` (the verb-first form of
+`openspec show --type change`). It parses no requirement or scenario itself, and repeats no check that
+OpenSpec makes.
+
+Its own rules, one per thing OpenSpec does not check:
+
+  clarify          only when clarify.md exists: each `### Q<n>:` has a non-empty `**Answer:**`, and
+                   .openspec.yaml has a non-empty `goal`
+  design-sections  design.md holds `## Requirement map`, `## Reuse`, `## Invariants` and `## Not covered`
+  unmapped         each ADDED or MODIFIED requirement is a row of `## Requirement map`, each row names a
+                   requirement of the change, and its decision cell names one or more `D<n>`, each a
+                   `### D<n>` heading of design.md
+  invariant        each item of `## Invariants` reads `I<n>: <statement>. Enforced: <path>. Test: <test or
+                   none: reason>.`
+  citation         each backticked token with a `/` in `## Reuse` and `### Source files` is a path that
+                   exists under the repository root, unless its list item says `(new)` or `(removed)`;
+                   a token with `*` is refused. A token with whitespace, `<` or `://` is a command, a
+                   placeholder or a URL, and no path
+  covers           each task has a `Covers:` list of requirement names of the change, split by `;`, or
+                   `none`
+  untasked         each ADDED or MODIFIED requirement is named by a task's `Covers:`
+  verify           each task holds `Verify with` and a backticked command
+  breaking         a REMOVED requirement needs `BREAKING` in proposal.md
+  capability       a MODIFIED, REMOVED or RENAMED delta names a capability under openspec/specs/
+
+A section that holds only `None.` passes. It prints one `<rule> <file> <location> <message>` line per
+failure, the file relative to the change root, and exits 0 with none, 1 with any, 2 when the change
+root holds no proposal.md. When OpenSpec cannot run, it prints one `validate` line that says so, runs
+no rule that needs the deltas, and exits 1.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+DESIGN_SECTIONS = ('## Requirement map', '## Reuse', '## Invariants', '## Not covered')
+CHECKED_OPERATIONS = ('ADDED', 'MODIFIED')  # the requirements that need a map row and a task
+SPEC_OPERATIONS = ('MODIFIED', 'REMOVED', 'RENAMED')  # the deltas that need an existing capability
+QUESTION = re.compile(r'^###\s+(Q\d+):', re.M)
+ANSWER = re.compile(r'^\*\*Answer:\*\*[ \t]*(.*)$', re.M)
+GOAL = re.compile(r'^goal:[ \t]*(.*)$', re.M)
+DECISION = re.compile(r'\bD(\d+)\b')
+DECISION_HEADING = re.compile(r'^###\s+D(\d+)\b', re.M)
+INVARIANT = re.compile(r'^(I\d+):')
+TASK = re.compile(r'^- \[.\] (\d+(?:\.\d+)*)\s+(.*)$')
+COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
+VERIFY = re.compile(r'\bVerify with\b[^`]*`[^`]+`', re.I)
+TOKEN = re.compile(r'`([^`\n]+)`')
+MARKER = re.compile(r'\((?:new|removed)\)')
+COMMENT = re.compile(r'<!--.*?-->', re.S)  # a template's placeholder answers nothing
+
+
+class Unreadable(Exception):
+    pass
+
+
+def out(rule: str, file: str, location, message: str) -> str:
+    return f'{rule} {file} {location} {" ".join(message.split())}'
+
+
+def section(text: str, heading: str) -> str | None:
+    """The body under HEADING up to the next heading of the same or a higher level, else None."""
+    level = len(heading) - len(heading.lstrip('#'))
+    match = re.search(rf'^{re.escape(heading)}[ \t]*$', text, re.M)
+    if not match:
+        return None
+    rest = text[match.end():]
+    end = re.search(rf'^#{{1,{level}}}\s', rest, re.M)
+    return rest[:end.start()] if end else rest
+
+
+def is_none(body: str) -> bool:
+    return ' '.join(body.split()) == 'None.'
+
+
+def list_items(body: str) -> list[str]:
+    """Each top-level `- ` item of BODY with its indented continuation lines, joined by spaces."""
+    items: list[str] = []
+    open_item = False
+    for line in body.splitlines():
+        if re.match(r'^[-*] ', line):
+            items.append(line[2:].strip())
+            open_item = True
+        elif open_item and line[:1] in (' ', '\t') and line.strip():
+            items[-1] += ' ' + line.strip()
+        elif line.strip():
+            open_item = False
+    return items
+
+
+def table_rows(body: str) -> list[list[str]]:
+    """The body rows of the first markdown table in BODY, cells stripped, header and rule left out."""
+    rows = [line for line in body.splitlines() if line.strip().startswith('|')]
+    cells = [[cell.strip() for cell in row.strip().strip('|').split('|')] for row in rows]
+    return [row for row in cells[2:]] if len(cells) >= 2 else []
+
+
+# ------------------------------------------------------------------ OpenSpec
+
+def openspec(repo_root: Path, *args) -> dict:
+    try:
+        result = subprocess.run(['openspec', *args], capture_output=True, text=True, cwd=repo_root, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Unreadable(f'OpenSpec did not run: {error}') from None
+    start = result.stdout.find('{')
+    try:
+        return json.loads(result.stdout[start:]) if start != -1 else json.loads(result.stdout)
+    except json.JSONDecodeError:
+        detail = ' '.join((result.stderr or result.stdout).split())[:200]
+        raise Unreadable(f'OpenSpec did not run: `openspec {" ".join(args)}` exited {result.returncode} with no JSON: {detail}') from None
+
+
+def validate_lines(report: dict, name: str) -> list[str]:
+    lines = []
+    for item in report.get('items', []):
+        for issue in item.get('issues', []):
+            if issue.get('level', 'ERROR') in ('ERROR', 'WARNING'):
+                lines.append(out('validate', f"specs/{issue['path']}" if str(issue.get('path', '')).endswith('.md') else issue.get('path') or name,
+                                 '-', f"{issue.get('level', 'ERROR')}: {issue.get('message', '')}"))
+    return lines
+
+
+# ------------------------------------------------------------------ rules
+
+def clarify_rule(change: Path) -> list[str]:
+    path = change / 'clarify.md'
+    if not path.is_file():
+        return []
+    text = path.read_text()
+    lines = []
+    starts = [(m.group(1), m.end()) for m in QUESTION.finditer(text)]
+    for index, (ident, start) in enumerate(starts):
+        end = QUESTION.search(text, start)
+        body = COMMENT.sub('', text[start:end.start() if end else len(text)])
+        answer = ANSWER.search(body)
+        rest = body[answer.end():] if answer else ''
+        filled = answer and (answer.group(1).strip() or rest.split('\n\n#')[0].strip())
+        if not filled:
+            lines.append(out('clarify', 'clarify.md', ident, 'the question has no answer under **Answer:**'))
+    meta = change / '.openspec.yaml'
+    goal = GOAL.search(meta.read_text()) if meta.is_file() else None
+    if not goal or goal.group(1).strip() in ('', '""', "''"):
+        lines.append(out('clarify', '.openspec.yaml', 'goal', 'clarify.md exists, so .openspec.yaml needs the ask as `goal`'))
+    return lines
+
+
+def design_rule(design: str | None) -> list[str]:
+    if design is None:
+        return [out('design-sections', 'design.md', '-', 'design.md is missing; it holds the four sections')]
+    return [out('design-sections', 'design.md', heading, f'design.md has no {heading} heading')
+            for heading in DESIGN_SECTIONS if section(design, heading) is None]
+
+
+def unmapped_rule(design: str | None, checked: list[str], names: set[str]) -> list[str]:
+    body = section(design, '## Requirement map') if design else None
+    if body is None:
+        return []  # design-sections names the missing heading
+    if is_none(body):
+        rows = []
+    else:
+        rows = table_rows(body)
+    headings = set(DECISION_HEADING.findall(design))
+    lines, mapped = [], set()
+    for row in rows:
+        requirement, decision = (row + ['', ''])[:2]
+        if not requirement:
+            continue
+        mapped.add(requirement)
+        if requirement not in names:
+            lines.append(out('unmapped', 'design.md', f'"{requirement}"', 'the map line names no requirement of the change'))
+        found = DECISION.findall(decision)
+        if not found:
+            lines.append(out('unmapped', 'design.md', f'"{requirement}"', 'the map line names no decision D<n>'))
+        for number in found:
+            if number not in headings:
+                lines.append(out('unmapped', 'design.md', f'"{requirement}"', f'D{number} has no ### D{number} heading'))
+    for name in checked:
+        if name not in mapped:
+            lines.append(out('unmapped', 'design.md', f'"{name}"', 'the requirement has no line in ## Requirement map'))
+    return lines
+
+
+def invariant_rule(design: str | None) -> list[str]:
+    body = section(design, '## Invariants') if design else None
+    if body is None or is_none(body):
+        return []
+    lines = []
+    for item in list_items(body):
+        match = INVARIANT.match(item)
+        ident = match.group(1) if match else f'"{item[:40]}"'
+        if not match:
+            lines.append(out('invariant', 'design.md', ident, 'an invariant reads `I<n>: <statement>. Enforced: <path>. Test: <test>.`'))
+            continue
+        enforced = re.search(r'Enforced:\s*(\S+)', item)
+        test = re.search(r'Test:\s*(.*)$', item)
+        if not enforced or enforced.group(1).startswith('Test:'):
+            lines.append(out('invariant', 'design.md', ident, 'the invariant names no Enforced: path'))
+        if not test or not test.group(1).strip(' .'):
+            lines.append(out('invariant', 'design.md', ident, 'the invariant has no Test: part'))
+        elif re.match(r'none\b', test.group(1), re.I) and not re.match(r'none\s*:\s*\S', test.group(1), re.I):
+            lines.append(out('invariant', 'design.md', ident, 'Test: none needs a reason: `Test: none: <reason>.`'))
+    return lines
+
+
+def inside(repo_root: Path, token: str) -> bool:
+    """Whether TOKEN, read from the repository root, names a path inside it: an absolute path or a `..` that climbs
+    out of the root is outside, whether the path exists or not."""
+    root = repo_root.resolve()
+    return (root / token).resolve().is_relative_to(root)
+
+
+def citation_rule(design: str | None, repo_root: Path) -> list[str]:
+    if not design:
+        return []
+    lines = []
+    for heading in ('## Reuse', '### Source files'):
+        body = section(design, heading)
+        if body is None or is_none(body):
+            continue
+        for item in list_items(body):
+            marked = bool(MARKER.search(item))
+            for token in TOKEN.findall(item):
+                if '/' not in token or any(c in token for c in ' \t<') or '://' in token:
+                    continue
+                if '*' in token:
+                    lines.append(out('citation', 'design.md', f'`{token}`', f'{heading} names a glob; name each path'))
+                elif not inside(repo_root, token):
+                    lines.append(out('citation', 'design.md', f'`{token}`', f'{heading} cites a path outside the repository; '
+                                     'name it from the repository root'))
+                elif not marked and not (repo_root / token).exists():
+                    lines.append(out('citation', 'design.md', f'`{token}`', f'{heading} cites a path that does not exist; mark it (new) or (removed)'))
+    return lines
+
+
+def tasks_of(text: str) -> list[tuple[str, str]]:
+    """Each task of tasks.md as (number, text), its indented continuation lines joined."""
+    tasks: list[list[str]] = []
+    open_task = False
+    for line in text.splitlines():
+        match = TASK.match(line)
+        if match:
+            tasks.append([match.group(1), match.group(2).strip()])
+            open_task = True
+        elif open_task and line[:1] in (' ', '\t') and line.strip():
+            tasks[-1][1] += ' ' + line.strip()
+        elif line.strip():
+            open_task = False
+    return [(number, body) for number, body in tasks]
+
+
+def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
+    path = change / 'tasks.md'
+    if not path.is_file():
+        return [out('covers', 'tasks.md', '-', 'tasks.md is missing')]
+    lines, covered = [], set()
+    for number, body in tasks_of(path.read_text()):
+        covers = COVERS.search(body)
+        if not covers:
+            lines.append(out('covers', 'tasks.md', number, 'the task has no Covers: line'))
+        else:
+            listed = [name.strip().rstrip('.').strip() for name in covers.group(1).split(';')]
+            listed = [name for name in listed if name]
+            if not listed:
+                lines.append(out('covers', 'tasks.md', number, 'Covers: names no requirement; write `none` for a task that changes no behaviour'))
+            for name in listed:
+                if name.lower() == 'none':
+                    continue
+                if name not in names:
+                    lines.append(out('covers', 'tasks.md', number, f'Covers: names "{name}", which is no requirement of the change'))
+                covered.add(name)
+        if not VERIFY.search(body[:covers.start(1)] if covers else body):
+            lines.append(out('verify', 'tasks.md', number, 'the task holds no `Verify with` and a backticked command'))
+    for name in checked:
+        if name not in covered:
+            lines.append(out('untasked', 'tasks.md', f'"{name}"', 'no task covers the requirement'))
+    return lines
+
+
+def breaking_rule(change: Path, deltas: list[dict]) -> list[str]:
+    if not any(d.get('operation') == 'REMOVED' for d in deltas):
+        return []
+    proposal = (change / 'proposal.md').read_text()
+    if 'BREAKING' in proposal:
+        return []
+    removed = sorted({d['requirement']['name'] for d in deltas if d.get('operation') == 'REMOVED' and d.get('requirement')})
+    return [out('breaking', 'proposal.md', '-', f'the change removes {"; ".join(removed) or "a requirement"} and proposal.md marks nothing BREAKING')]
+
+
+def capability_rule(repo_root: Path, deltas: list[dict]) -> list[str]:
+    lines = []
+    deltas = [d for d in deltas if d.get('requirement')]  # with no specs/, OpenSpec reads the proposal's bullets as deltas
+    for spec in sorted({d.get('spec', '') for d in deltas if d.get('operation') in SPEC_OPERATIONS}):
+        if spec and not (repo_root / 'openspec/specs' / spec / 'spec.md').is_file():
+            ops = sorted({d['operation'] for d in deltas if d.get('spec') == spec and d.get('operation') in SPEC_OPERATIONS})
+            lines.append(out('capability', f'specs/{spec}/spec.md', '-',
+                             f'{" and ".join(ops)} needs openspec/specs/{spec}/spec.md, which does not exist; use ADDED for a new capability'))
+    return lines
+
+
+def check(change: Path) -> tuple[int, list[str]]:
+    change = change.resolve()
+    if not (change / 'proposal.md').is_file():
+        return 2, [f'spec_check: {change} holds no proposal.md, so it is no change root']
+    repo_root, name = change.parents[2], change.name
+    lines = clarify_rule(change)
+    design_path = change / 'design.md'
+    design = design_path.read_text() if design_path.is_file() else None
+    lines += design_rule(design) + invariant_rule(design) + citation_rule(design, repo_root)
+    try:
+        lines = validate_lines(openspec(repo_root, 'validate', name, '--strict', '--json'), name) + lines
+        shown = openspec(repo_root, 'show', name, '--type', 'change', '--json', '--deltas-only')
+    except Unreadable as error:
+        return 1, [out('validate', name, '-', str(error))] + lines
+    deltas = shown.get('deltas', [])
+    names = {d['requirement']['name'] for d in deltas if d.get('requirement', {}).get('name')}
+    checked = list(dict.fromkeys(d['requirement']['name'] for d in deltas
+                                 if d.get('operation') in CHECKED_OPERATIONS and d.get('requirement', {}).get('name')))
+    lines += unmapped_rule(design, checked, names) + task_rules(change, checked, names)
+    lines += breaking_rule(change, deltas) + capability_rule(repo_root, deltas)
+    return (1 if lines else 0), lines
+
+
+def main(argv=None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 1 or args[0] in ('-h', '--help'):
+        print(__doc__)
+        return 0 if args and args[0] in ('-h', '--help') else 2
+    code, lines = check(Path(args[0]))
+    stream = sys.stderr if code == 2 else sys.stdout
+    for line in lines:
+        print(line, file=stream)
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())

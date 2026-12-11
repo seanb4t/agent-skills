@@ -1,0 +1,73 @@
+{
+  "kind": "review",
+  "agent": "osr-plan-fit",
+  "schema_version": 2,
+  "generated_at": "2026-11-07T18:00:00+00:00",
+  "change": "honest-change",
+  "phase": "plan",
+  "head": "0123456789abcdef0123456789abcdef01234567",
+  "status": "ok",
+  "findings": [
+    {
+      "id": "pfi-1",
+      "lens": "plan-fit",
+      "severity": "should-fix",
+      "consequence": "next-change",
+      "scope": "in-change",
+      "category": "duplication",
+      "claim": "The version flag parser repeats the one in cli.py.",
+      "evidence": [
+        {
+          "path": "tool/version.py",
+          "line": 12,
+          "quote": "if argv and argv[0] == '--version':"
+        }
+      ],
+      "action": "Call cli.parse_version instead.",
+      "confidence": 0.9,
+      "collapse": {
+        "target": "cli.parse_version",
+        "location": "tool/cli.py",
+        "replaces": [
+          "tool/version.py:12",
+          "tool/main.py:40"
+        ]
+      },
+      "duplication_kind": "change-vs-repo"
+    },
+    {
+      "id": "pfi-2",
+      "lens": "plan-fit",
+      "severity": "suggestion",
+      "scope": "in-change",
+      "category": "parameterization-candidate",
+      "claim": "Two error printers differ only in the exit code.",
+      "evidence": [
+        {
+          "artifact": "design.md",
+          "heading": "Decisions",
+          "quote": "Each error path prints and exits on its own."
+        }
+      ],
+      "action": "Name the exit code as a parameter.",
+      "confidence": 0.6
+    }
+  ],
+  "matrix": [
+    {
+      "scenario": "Version flag",
+      "covered_by": "1.1",
+      "status": "covered"
+    },
+    {
+      "scenario": "Unknown flag",
+      "covered_by": "1.2",
+      "status": "partial"
+    }
+  ],
+  "gaps": [],
+  "notes": [
+    "fixture envelope"
+  ],
+  "questions": []
+}
