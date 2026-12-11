@@ -1,0 +1,12 @@
+diff --git a/.github/workflows/ci.yaml b/.github/workflows/ci.yaml
+index ef6f151..b5ae0cf 100644
+--- a/.github/workflows/ci.yaml
++++ b/.github/workflows/ci.yaml
+@@ -6,3 +6,7 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
++# Lint runs before the tests, so a format error fails in seconds.
++- run: make lint
++# uv sync must use the lock file; --frozen fails on drift.
++- run: uv sync --frozen

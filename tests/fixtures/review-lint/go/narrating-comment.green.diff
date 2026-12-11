@@ -1,0 +1,17 @@
+diff --git a/internal/retry/retry.go b/internal/retry/retry.go
+index 5fa0b39..b2b73e5 100644
+--- a/internal/retry/retry.go
++++ b/internal/retry/retry.go
+@@ -12,3 +12,12 @@ func Do(f func() error) error {
+ 	}
+ 	return err
+ }
++// maxAttempts bounds Do. Callers treat the last error as final.
++const maxAttempts = 5
++
++/*
++ * maxBackoff caps one wait. It must stay below the 30-second client timeout.
++ */
++const maxBackoff = 3 * time.Second
++
++//go:generate stringer -type=State

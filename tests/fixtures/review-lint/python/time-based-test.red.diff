@@ -1,0 +1,17 @@
+diff --git a/tests/test_sync.py b/tests/test_sync.py
+index 78e0d26..141b7ce 100644
+--- a/tests/test_sync.py
++++ b/tests/test_sync.py
+@@ -1,5 +1,11 @@
++import time
+ import unittest
+ 
+ 
+ class SyncTests(unittest.TestCase):
+-    pass
++    def test_watcher_picks_up_a_change(self):
++        touch(self.src)
++        time.sleep(2)
++        deadline = time.monotonic() + 5
++        while time.monotonic() < deadline and not self.seen:
++            self.poll()

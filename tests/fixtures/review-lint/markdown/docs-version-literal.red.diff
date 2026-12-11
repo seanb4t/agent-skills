@@ -1,0 +1,9 @@
+diff --git a/docs/reference/tools.md b/docs/reference/tools.md
+index a7ffc10..1a87057 100644
+--- a/docs/reference/tools.md
++++ b/docs/reference/tools.md
+@@ -7,3 +7,4 @@ description: Where the tools come from.
+ # Tools
+ 
+ Homebrew installs the tools.
++Install terraform 2.72.2 with Homebrew. The engram server runs v0.24 today.

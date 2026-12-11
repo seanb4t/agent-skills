@@ -1,0 +1,20 @@
+diff --git a/internal/retry/retry_test.go b/internal/retry/retry_test.go
+index 1e3289e..08e5252 100644
+--- a/internal/retry/retry_test.go
++++ b/internal/retry/retry_test.go
+@@ -1,6 +1,14 @@
+ package retry
+ 
+-import "testing"
++import (
++	"testing"
++	"time"
++)
+ 
+ func TestDo(t *testing.T) {
++	go start()
++	time.Sleep(150 * time.Millisecond)
++	for time.Since(begin) < 2*time.Second {
++		poll()
++	}
+ }

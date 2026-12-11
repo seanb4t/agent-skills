@@ -1,0 +1,16 @@
+diff --git a/scripts/sync.py b/scripts/sync.py
+index cbbc005..4e79364 100644
+--- a/scripts/sync.py
++++ b/scripts/sync.py
+@@ -1,5 +1,10 @@
++#!/usr/bin/env python3
+ import shutil
+ 
++# The lock file must stay outside the synced tree, or the next run deletes it.
++SKIP = {'.DS_Store'}  # noqa: E501
++
+ 
+ def sync(src, dst):
+-    shutil.copytree(src, dst, dirs_exist_ok=True)
++    # Symlinks are copied as links, so a link cannot pull in files from outside src.
++    shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=True)
