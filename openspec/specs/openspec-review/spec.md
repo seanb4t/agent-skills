@@ -1,0 +1,1176 @@
+# openspec-review Specification
+
+## Purpose
+An agent-driven review of an OpenSpec change: six lens agents, a checked handoff, a merged verdict in `review.md`, and a gate on `openspec archive`.
+
+## Requirements
+
+### Requirement: The controller runs in the session and reads only checked files
+The `openspec-review` skill SHALL run in the main Claude Code session, never as an agent. It SHALL resolve the change and the phase. It SHALL start the agents of the phase, and the `--deep` pass when asked. It SHALL run `handoff_check.py` on every envelope and then `review_merge.py`. It SHALL read no agent transcript. Every quote and every verdict in `review.md` SHALL come from a checked envelope, from `spec_check.py`, or from a verification run the controller made.
+
+#### Scenario: Phase from the diff
+- **WHEN** the operator runs `/sb-agent-skills:openspec-review <change>` with no phase on a branch whose diff from the default branch touches a path outside `openspec/`
+- **THEN** the controller announces `implementation`, and with only `openspec/` paths it announces `plan`
+
+#### Scenario: Prompts carry paths only
+- **WHEN** the controller starts `osr-plan-approach` for the change `openspec-review` in the `plan` phase
+- **THEN** the prompt holds the phase, the change root, the repository root and the handoff directory
+- **AND** it holds `head`, the path of `diff-files.txt` and a `now:` line with the current time in RFC 3339 UTC
+- **AND** it holds the path of `instructions/`, and no artifact or diff text
+
+#### Scenario: The controller is the only test runner
+- **WHEN** the phase is `implementation`
+- **THEN** the controller runs each task's verification command and each `covered` or `partial` row's test itself
+- **AND** it writes `<exit code> <command>` per line to `verification-runs.txt`
+- **AND** only `osr-plan-edges` has the `Bash` tool, and every agent file forbids running the repository's test suite
+
+#### Scenario: Prompt files
+- **WHEN** the controller starts the plan agents for the change `openspec-review`
+- **THEN** `<handoff-dir>/prompts/` holds `osr-plan-approach.txt`, `osr-plan-fit.txt` and `osr-plan-edges.txt`, and `rg -q` of any sentence from `proposal.md` over `prompts/` exits 1 (no match)
+
+### Requirement: Each lens argues one case
+The plugin SHALL carry four Claude Code review agents: `osr-plan-approach`, `osr-plan-fit` and `osr-plan-edges` for the plan phase, and `osr-verify` for the implementation phase. Each agent file SHALL name the phase it serves, the checks that belong to `spec_check.py` and that it must not repeat, its defect classes with severity and category, and the excuses it rejects. An agent started in the other phase SHALL write a `not-applicable` envelope.
+
+#### Scenario: Wrong phase
+- **WHEN** `osr-plan-fit` is started with phase `implementation`
+- **THEN** it writes an envelope with `status: not-applicable`, empty `findings` and empty `matrix`, and returns without another read
+
+#### Scenario: Model tiers
+- **WHEN** `render_agents.py` writes the `osr-*` entries of `agents/agents.yaml` into `plugins/sb-agent-skills/agents/`
+- **THEN** exactly `osr-plan-approach.md`, `osr-plan-fit.md`, `osr-plan-edges.md` and `osr-verify.md` exist
+- **AND** `osr-plan-fit.md` has `model: sonnet`, and the other three have `model: opus`
+
+#### Scenario: Duplication needs a collapse
+- **WHEN** `osr-plan-fit` reports a `duplication` finding
+- **THEN** the finding carries a `collapse` object with `target`, `location` and two or more `replaces`
+
+### Requirement: The envelope matches the schema
+`handoff_check.py <file> [--change-root <dir>]` SHALL test an envelope against `review_handoff_schema.json`. It SHALL also reject a file stem that differs from `agent` and a duplicate finding id. It SHALL reject a finding with no evidence and a quote over 200 characters.
+
+#### Scenario: Valid envelope
+- **WHEN** the script reads a fixture envelope that follows the schema
+- **THEN** it exits 0
+
+#### Scenario: Rejected shapes
+- **WHEN** the script reads an envelope with empty evidence, a 201-character quote or a duplicate finding id
+- **THEN** it exits 1 and names the rule that failed
+
+### Requirement: The envelope follows the phase and the change
+The script SHALL reject a `duplication` finding without two `replaces`. It SHALL reject a `not-applicable` envelope with findings or matrix rows. It SHALL reject `verified` in a plan envelope and a `verified` value outside `pass`, `fail` and `not-run`. With `--change-root`, it SHALL reject a matrix scenario that is no heading of the change's delta specs. It SHALL reject a secret-looking string.
+
+#### Scenario: Rejected content
+- **WHEN** the script reads an envelope with a duplication without `collapse` or with an unknown scenario
+- **THEN** it exits 1 and names the rule that failed
+
+#### Scenario: Rejected verified values
+- **WHEN** the script reads an envelope with an unknown `verified` value, or with `verified` in a plan envelope
+- **THEN** it exits 1 and names the rule that failed
+
+### Requirement: The merge refuses before it approves
+`review_merge.py` SHALL exit 2 and write no `review.md` in these cases: the handoff directory is missing or empty, or a required lens of the phase has no envelope. If an envelope names another change, phase or head, it SHALL refuse. If an envelope fails the checker, it SHALL refuse. If `--runs` is missing in the implementation phase, it SHALL refuse.
+
+#### Scenario: Empty directory
+- **WHEN** the merge runs on an empty handoff directory
+- **THEN** it exits 2 and no `review.md` exists
+
+#### Scenario: Wrong head
+- **WHEN** one envelope carries a `head` other than `--head`
+- **THEN** the merge exits 2 and names the envelope
+
+### Requirement: The merge re-reads findings of low confidence
+The merge SHALL re-read every finding with `confidence` below 0.7. If its first quote is not in the cited file or artifact, the merge SHALL drop it and list it under `## Dropped`. A first evidence item that cites a dependency SHALL count as not found.
+
+#### Scenario: Low confidence dropped
+- **WHEN** a finding has `confidence: 0.6` and its quote appears nowhere in the cited file
+- **THEN** `review.md` lists it under `## Dropped` and not under `## Findings`
+
+### Requirement: The merge joins findings at one place
+The merge SHALL merge findings whose first evidence items share a path and a line within two lines. It SHALL merge findings whose first evidence items share an artifact, a heading and a quote. A merged row SHALL keep the highest severity, every lens name, and every distinct claim and action with its finding id. The scope of a merged row SHALL be the widest member scope, in the order `in-change`, `deviates-design`, `beyond-scope`.
+
+#### Scenario: Merge by location
+- **WHEN** two envelopes cite the same path at lines 10 and 11, one `note` and one `should-fix`
+- **THEN** `review.md` holds one row with severity `should-fix` and both lens names
+- **AND** the action cell holds both actions, each after its finding id
+
+#### Scenario: Merged scope
+- **WHEN** two findings at the same location merge, one with scope `beyond-scope` and one with scope `in-change`
+- **THEN** the row has scope `in-change` and holds both claims and both actions
+
+#### Scenario: Merged out-of-scope rows
+- **WHEN** two findings at the same location merge, one `deviates-design` and one `beyond-scope`
+- **THEN** the row has scope `deviates-design` and the `scope_basis` of that member
+
+#### Scenario: Three lines apart
+- **WHEN** two findings cite the same path at lines 10 and 13, and two more cite one dependency file at lines 10 and 13
+- **THEN** `review.md` holds four rows
+
+#### Scenario: One heading, two claims
+- **WHEN** two findings cite the heading `D4` of `design.md`, one with the quote `the batch is empty` and one with `the counts differ`
+- **THEN** `review.md` holds two rows, each with its own claim and action
+
+#### Scenario: One heading, one quote
+- **WHEN** two lenses cite the heading `D4` of `design.md` with quotes that differ only in spaces and line breaks
+- **THEN** `review.md` holds one row with both lens names
+
+#### Scenario: A merged row keeps every action
+- **WHEN** three findings with three different actions merge into one row, one of them as a bridge between the other two
+- **THEN** the row holds all three ids, all three claims and all three actions, each after its finding id
+
+#### Scenario: Equal actions appear once
+- **WHEN** two findings with the same action text merge into one row
+- **THEN** the row holds the action once, after both finding ids
+
+#### Scenario: Two dependency items
+- **WHEN** two findings cite `batch.go` of one dependency at lines 10 and 12
+- **THEN** `review.md` holds one row
+- **AND** with the same path and line in two versions of the dependency, it holds two rows
+
+#### Scenario: Dependency evidence stays apart
+- **WHEN** a dependency item and a repository item cite the same `path` and `line`, and the repository file holds the quote
+- **THEN** `review.md` holds two rows
+- **AND** with `confidence: 0.6`, the dependency finding is listed under `## Dropped`
+
+### Requirement: Verification runs match the matrix rows
+The merge SHALL match verification runs to matrix rows by the runner's key as a whole word and write `verified`.
+
+#### Scenario: Runner keys
+- **WHEN** `verification-runs.txt` holds a pytest path, a `Class.method` and a suite file name
+- **THEN** each matches the matrix row whose `covered_by` carries that key as a whole word
+- **AND** the row's `verified` is `pass` for exit 0 and `fail` otherwise
+
+### Requirement: The merge adds the controller rows
+The merge SHALL add the controller rows `ctl-verify`, `ctl-unmatched` and `ctl-uncovered` as `blocker`, and `ctl-not-run`, `ctl-absent`, `ctl-weak` and `ctl-lens` as `should-fix`. `ctl-not-run` SHALL appear in the implementation phase only. The required lenses of each phase SHALL come from the `phases` object of `review_handoff_schema.json`. The merge SHALL write `not-applicable` for the lenses outside the phase.
+
+#### Scenario: Controller rows
+- **WHEN** the handoff holds a `covered` row with a failed run, a run that matches no row and a `covered` row with no run
+- **AND** a delta scenario has no row, and a lens is `partial`
+- **THEN** `review.md` holds one row each for `ctl-verify`, `ctl-unmatched`, `ctl-not-run`, `ctl-absent` and `ctl-lens`
+
+### Requirement: The verdict follows the severities
+The rule SHALL read the rows of `## Findings` whose ledger disposition is empty or `fixed`. Any such `blocker` SHALL give `changes-requested`, whatever its scope. Otherwise any such `in-change` `should-fix`, or any `not-run` row, SHALL give `approve-with-notes`. Otherwise the verdict SHALL be `approve`. A `suggestion`, a `note` and an out-of-scope `should-fix` SHALL not change the verdict.
+
+#### Scenario: Verdict rules
+- **WHEN** the merge runs on three handoffs: one with a `blocker`, one with only an `in-change` `should-fix`, and one with only `note` rows and every row `pass`
+- **THEN** the verdicts are `changes-requested`, `approve-with-notes` and `approve`
+
+#### Scenario: Out-of-scope rows do not move the verdict
+- **WHEN** a handoff holds a `beyond-scope` `should-fix`, a `deviates-design` `should-fix` and an `in-change` `suggestion`
+- **AND** it holds no other row, and every matrix row is `pass`
+- **THEN** the merge gives the verdict `approve`
+
+#### Scenario: An out-of-scope blocker still counts
+- **WHEN** the merge runs on a handoff whose only row is a `blocker` with scope `beyond-scope`
+- **THEN** the verdict is `changes-requested`
+
+#### Scenario: The gate skips accepted rows
+- **WHEN** an implementation `review.md` says `verdict: approve`, its only findings row is the `blocker` `R-2`, and the ledger shows `R-2` as `accepted`
+- **THEN** the archive gate allows the command
+
+#### Scenario: The gate uses the same rule
+- **WHEN** an implementation `review.md` says `verdict: approve` and its only findings row is a `should-fix` with scope `beyond-scope`
+- **THEN** the archive gate allows the command
+
+### Requirement: The implementation phase keeps the plan review
+In the implementation phase the merge SHALL keep the plan-phase findings and matrix under `## Plan review (<date>)`.
+
+#### Scenario: Plan review survives
+- **WHEN** the merge runs twice in the implementation phase after a plan-phase run
+- **THEN** `review.md` still holds the `## Plan review (<date>)` section with the plan findings and matrix
+
+### Requirement: The archive gate runs from the plugin hooks and allows outside its scope
+A `PreToolUse` hook on `Bash` in the plugin's Claude Code hooks SHALL run `openspec_review_gate.py`. The hook SHALL allow a command with no archive stage. It SHALL allow a repository with no `openspec/` root. It SHALL allow a change whose schema is not `spec-driven-reviewed`, read from its `.openspec.yaml`, else from `config.yaml`. `OPENSPEC_REVIEW_GATE=off` SHALL disable it.
+
+#### Scenario: Other repositories
+- **WHEN** the session's working directory has no `openspec/` root, or the change uses `spec-driven`
+- **THEN** the hook allows the command and prints nothing
+
+#### Scenario: Escape variable
+- **WHEN** `OPENSPEC_REVIEW_GATE=off` is set and the command archives a change with no `review.md`
+- **THEN** the hook allows the command
+
+### Requirement: The gate recognizes both archive forms
+An archive stage runs `openspec archive`, or `mv` from a path under `openspec/changes/` to one under `openspec/changes/archive/`. The gate SHALL find the stage after wrappers and shell operators, with heredoc bodies stripped. It SHALL take the change from the positional argument or the `mv` source, else from the single active change. If several changes are active and one of them uses `spec-driven-reviewed`, it SHALL deny with a hint. If none of them uses it, it SHALL allow.
+
+#### Scenario: Wrappers and heredocs
+- **WHEN** the command is `env X=1 npx openspec archive <change>`, or `bash -c "openspec archive <change>"`, or a heredoc whose body mentions `openspec archive`
+- **THEN** with no `review.md`, the first two are denied with the missing-file reason
+- **AND** with an approving `review.md`, the first two are allowed
+- **AND** the heredoc is allowed in both cases
+
+#### Scenario: The mv form
+- **WHEN** the command is `mv openspec/changes/<change> openspec/changes/archive/2026-11-07-<change>` and the change has no `review.md`
+- **THEN** the hook denies with the same reason as for `openspec archive <change>`
+
+#### Scenario: Several active changes
+- **WHEN** the command is `openspec archive` with no change name and `openspec/changes/` holds two active changes, one of them on `spec-driven-reviewed`
+- **THEN** the hook denies with a hint to name the change
+- **AND** with both changes on `spec-driven`, the hook allows
+
+### Requirement: The gate denies without an approving implementation review
+The hook SHALL deny when `review.md` is missing, says `phase: plan` or says `verdict: changes-requested`. It SHALL deny when `lenses` lacks a name of `phases.implementation` in `review_handoff_schema.json`, or holds an unknown or `blocked` status. The six lens names of an earlier record SHALL count as complete. It SHALL deny when the verdict that the merge's rule computes from `## Findings` differs from the frontmatter, and on any exception, with its text.
+
+#### Scenario: Allowed archive
+- **WHEN** the command is `openspec archive <change> --yes` and the change's `review.md` says `phase: implementation` and `verdict: approve-with-notes`
+- **AND** `review.md` lists `verify: ok` and has no open `blocker` row
+- **THEN** the hook allows the command
+
+#### Scenario: Denied archive
+- **WHEN** `review.md` is missing, or says `phase: plan`, or says `verdict: changes-requested`
+- **THEN** the hook denies with a reason that names the file, the condition and `OPENSPEC_REVIEW_GATE=off`
+
+#### Scenario: Denied on lenses or findings
+- **WHEN** `review.md` lacks `lenses`, or lists `verify: blocked`, or says `verdict: approve` over an open `blocker` row
+- **THEN** the hook denies with a reason that names the file, the condition and `OPENSPEC_REVIEW_GATE=off`
+
+#### Scenario: Error inside the decision
+- **WHEN** `review.md` has unreadable frontmatter
+- **THEN** the hook denies and the reason holds the parser's error text
+
+#### Scenario: No status for the verify agent
+- **WHEN** an approving implementation `review.md` lists the six lenses of an earlier record, each `ok`, and no `verify`
+- **THEN** the hook allows the command
+
+#### Scenario: A blocked verify agent
+- **WHEN** the `lenses` map of an approving `review.md` lists `verify: blocked`
+- **THEN** the hook denies with a reason that names `verify`
+
+### Requirement: A finding carries a scope
+Every finding in an envelope SHALL carry `scope`: `in-change`, `deviates-design` or `beyond-scope`. `handoff_check.py` SHALL reject a finding without `scope`. It SHALL reject a finding whose scope is not `in-change` unless the finding carries `scope_basis`: one evidence item of the artifact form that cites `proposal.md` or `design.md`.
+
+#### Scenario: Scope missing
+- **WHEN** the checker reads an envelope with a finding that has no `scope` key
+- **THEN** it exits 1 and names the finding id and the rule
+
+#### Scenario: Out-of-scope finding without a basis
+- **WHEN** the checker reads a finding with `scope: beyond-scope` and no `scope_basis`
+- **THEN** it exits 1 and names the finding id and the rule
+
+#### Scenario: Basis cites another artifact
+- **WHEN** a finding has `scope: deviates-design` and its `scope_basis` cites `tasks.md`
+- **THEN** the checker exits 1 and names the finding id and the rule
+
+#### Scenario: Valid basis
+- **WHEN** a finding has `scope: deviates-design` and its `scope_basis` cites a heading of `design.md` with a quote
+- **THEN** the checker exits 0
+
+### Requirement: The scope basis quotes the cited artifact
+With `--change-root`, `handoff_check.py` SHALL reject a `scope_basis` with a heading that the cited artifact does not hold. It SHALL also reject one with a quote that is not under that heading. It SHALL compare with whitespace squashed, and match the heading text at any `#` level. A line inside a fenced code block SHALL not count as a heading. When two headings have the cited text, a quote under either one SHALL pass. It SHALL apply its quote-length and secret rules to `scope_basis`.
+
+#### Scenario: Invented heading
+- **WHEN** a `scope_basis` cites `design.md` under a heading that `design.md` does not hold
+- **THEN** the checker exits 1 and names the finding id and the heading
+
+#### Scenario: A secret in the basis
+- **WHEN** a `scope_basis` quote holds `api_key = sk_live_0123456789abcdef`
+- **THEN** the checker exits 1 and names the finding id and the secret rule
+
+#### Scenario: A hash line in fenced code
+- **WHEN** the cited heading holds a fenced code block with a `# comment` line, and the quote comes after the block
+- **THEN** the quote counts as under the heading, and the `# comment` line is no heading the basis can cite
+
+#### Scenario: Quote not under the heading
+- **WHEN** a `scope_basis` quote appears in `design.md` but under another heading
+- **THEN** the checker exits 1 and names the finding id
+
+### Requirement: Severity has a word for an optional improvement
+The severity words SHALL be `blocker`, `should-fix`, `suggestion` and `note`, in that order of rank. The `severity_definitions` object of the handoff schema SHALL define each word, and the shared agent text SHALL state the same definitions. A `blocker` must be fixed before the change ships. A `should-fix` is a defect with a stated consequence that the change can ship with. A `suggestion` is an improvement, and a `note` asks for no action.
+
+#### Scenario: Suggestion accepted
+- **WHEN** the checker reads a finding with `severity: suggestion` and `scope: in-change`
+- **THEN** it exits 0
+
+#### Scenario: Suggestion merges below should-fix
+- **WHEN** a `suggestion` and a `should-fix` merge at one location, and a `suggestion` and a `note` merge at another
+- **THEN** the first row has severity `should-fix` and the second has severity `suggestion`
+
+#### Scenario: Lens text defines the words
+- **WHEN** `render_agents.py` writes the four `osr-*` agents
+- **THEN** each rendered agent file defines the three `scope` words and the five `consequence` words
+- **AND** it holds each definition of `severity_definitions` word for word
+
+### Requirement: A finding can name the earlier row it repeats
+A finding can carry `prior`, the `R-<n>` id of an earlier ledger row. With `--prior <file>`, `handoff_check.py` SHALL reject a `prior` id that the file does not hold. If `<handoff>/prior.json` exists, the merge SHALL pass it as `--prior`.
+
+#### Scenario: Unknown prior id
+- **WHEN** the checker runs with `--prior prior.json` on a finding with `prior: R-9`, and `prior.json` holds `R-1` to `R-4`
+- **THEN** it exits 1 and names `R-9`
+
+#### Scenario: The merge checks prior ids
+- **WHEN** the handoff directory holds `prior.json` with `R-1` to `R-4` and an envelope tags a finding `prior: R-9`
+- **THEN** the merge exits 2, names `R-9`, and writes no `review.md`
+
+### Requirement: Every scope cell is a scope word
+The merge SHALL write one of the three scope words in every `scope` cell of `## Findings`. The gate SHALL read a missing `scope` column as `in-change`. It SHALL deny an empty cell or a word that is not a scope word.
+
+#### Scenario: Misspelt scope
+- **WHEN** an implementation `review.md` has a `## Findings` row whose `scope` cell is `beyond`
+- **THEN** the gate denies and names the row and the cell
+
+### Requirement: The scope label uses the out-of-scope text
+The lens text SHALL tell each lens to read the `Out of scope` section of `proposal.md` and the non-goals of `design.md`. It SHALL state that a finding whose fix is in one of them has the scope `beyond-scope`, with that section as its basis. The judge SHALL get the `Out of scope` section of `proposal.md` with its scope question.
+
+#### Scenario: Lens text names the out-of-scope text
+- **WHEN** each `osr-*` agent is rendered
+- **THEN** its text names the `Out of scope` section of `proposal.md` and the non-goals of `design.md` as sources of `beyond-scope`
+
+#### Scenario: The judge gets the out-of-scope section
+- **WHEN** `proposal.md` has an `Out of scope` section, and the merge asks the judge a scope question
+- **THEN** the text that the judge gets holds that section
+
+#### Scenario: A proposal with no out-of-scope section
+- **WHEN** `proposal.md` has no `Out of scope` section, and the merge asks the judge a scope question
+- **THEN** the merge exits 0, and the text that the judge gets names no such section
+
+### Requirement: The merge records the reviewed content
+With `--base`, a merge of the implementation phase SHALL record each reviewed file with a hash of its content in `review.md`. The reviewed files SHALL be the files that differ between the reviewed head and its merge base with `--base`. A moved file SHALL count as one removed file and one new file. The merge SHALL write no record for an empty list. The record SHALL leave out the `review.md` of the change. For the `tasks.md` of the change, the hash SHALL ignore the checkbox marks.
+
+#### Scenario: The record of an implementation merge
+- **WHEN** the implementation merge runs with `--base main`, and the reviewed head changes two files against its merge base with `main`
+- **THEN** `review.md` lists those two files under `## Reviewed files`, each with its content hash
+
+#### Scenario: A file that the change removes
+- **WHEN** the reviewed head removes a file that its merge base holds
+- **THEN** `## Reviewed files` lists that file with the word `absent`
+
+#### Scenario: A file that the change moves
+- **WHEN** the reviewed head moves a file of its merge base to a new path
+- **THEN** `## Reviewed files` lists the old path with the word `absent` and the new path with its content hash
+
+#### Scenario: A merge with no base
+- **WHEN** the implementation merge runs with no `--base`
+- **THEN** the merge exits 0, and `review.md` holds no reviewed-content record
+
+### Requirement: An evidence item can cite a dependency file
+An evidence item SHALL have one of three forms. The form for a file of a pinned dependency SHALL hold `dependency`, `path`, `line` and `quote`. The `dependency` value SHALL name the module and its version, with a non-empty text on each side of the last `@`. The secret rule SHALL apply to it, but a version of exactly 40 hexadecimal digits after the `@` SHALL pass. `review.md` SHALL show such an item as `<dependency>:<path>:<line>`.
+
+#### Scenario: Dependency evidence passes the checker
+- **WHEN** `handoff_check.py` reads a finding whose evidence is `{"dependency": "github.com/cockroachdb/pebble/v2@v2.1.7", "path": "batch.go", "line": 1237, "quote": "..."}`
+- **THEN** it exits 0
+
+#### Scenario: A dependency with no version or with a secret
+- **WHEN** `handoff_check.py` reads evidence items with the `dependency` values `pebble`, `@v1.2.3` and `pebble@`
+- **AND** it reads one whose `dependency` is a 40-character run of letters and digits with no `@`-version of 40 hexadecimal digits, such as `pebble@AKIA` followed by 36 letters and digits
+- **THEN** it exits 1 for each, with a schema problem for the first three and a `secret` problem for the last
+
+#### Scenario: A scoped package and a commit pin
+- **WHEN** `handoff_check.py` reads evidence items with the `dependency` values `@types/node@20.1.0` and `actions/checkout@` followed by 40 hexadecimal digits
+- **THEN** it exits 0 for both
+
+#### Scenario: Mixed forms are rejected
+- **WHEN** `handoff_check.py` reads an evidence item with both `dependency` and `artifact`
+- **THEN** it exits 1 and names the schema rule that failed
+
+### Requirement: A duplication finding names its kind
+The schema SHALL allow the finding key `duplication_kind`. Its values are `change-internal`, `change-vs-repo`, `third-copy` and `concept`. `handoff_check.py` SHALL reject a `duplication` finding without it. It SHALL reject the key on a finding of another category. A `third-copy` finding SHALL have the severity `blocker` or `note`. A finding of another kind SHALL have the severity `should-fix`. The script SHALL reject every other pair.
+
+#### Scenario: Kind present
+- **WHEN** the script reads a `duplication` finding with `duplication_kind: third-copy`, severity `blocker` and a valid `collapse`
+- **THEN** it exits 0
+- **AND** it exits 0 for `third-copy` with `note`, and for `change-internal` with `should-fix`
+
+#### Scenario: Kind missing or misplaced
+- **WHEN** the script reads a `duplication` finding without `duplication_kind`, or an `unmotivated` finding with it
+- **THEN** it exits 1 and names the rule `duplication-kind`
+
+#### Scenario: Every pair of kind and severity
+- **WHEN** the script reads one `duplication` finding for each of the twelve pairs of a kind and a severity
+- **THEN** it exits 0 for `third-copy` with `blocker` or `note`, and for the other three kinds with `should-fix`
+- **AND** it exits 1 with the rule `duplication-kind` for the other seven pairs
+
+#### Scenario: An unknown kind
+- **WHEN** the script reads a `duplication` finding with `duplication_kind: fourth-copy`
+- **THEN** it exits 1 and names the rule `duplication-kind`
+
+### Requirement: The secret rule passes long names
+The secret rule SHALL NOT reject a run of 40 or more letters that holds no digit, `+` or `=`. A run in which every letter is a hexadecimal digit is the exception. It SHALL NOT reject a Go test function name. Such a name starts with `Test`, `Benchmark`, `Fuzz` or `Example` in exactly that case, and an upper-case letter or `_` follows. It SHALL still reject a run of 40 or more characters that holds a digit and is no such name.
+
+#### Scenario: A long test name is quoted
+- **WHEN** a finding quotes `TestBoundedWriterFlushesBatchWhenTheEntryCountReachesTheCap2`
+- **THEN** `handoff_check.py` reports no `secret` problem
+
+#### Scenario: A long name with no digit is quoted
+- **WHEN** a finding quotes a 40-letter run that holds the letter `z` and no digit
+- **THEN** `handoff_check.py` reports no `secret` problem
+
+#### Scenario: A key-shaped run is still refused
+- **WHEN** three findings quote 40-character runs of letters and digits that start with `Testi`, `testA` and `TESTA`
+- **AND** a fourth finding quotes a 40-letter run with one `=`, a fifth quotes a 40-letter run with one `+`, and a sixth quotes 64 times the letter `a`
+- **THEN** `handoff_check.py` exits 1 with a `secret` problem for each
+
+### Requirement: The hand-back gate tests a lens envelope
+`evidence_gate.py handback` SHALL act on a hand-back of an agent `sb-agent-skills:osr-<lens>`. It SHALL take the envelope path from the last `File:` line of the report, stripped of surrounding spaces and backticks. It SHALL run `handoff_check.py` on that file as a separate process. The change root, the phase and the head SHALL come from `prompts/<agent>.txt` of the same directory. If the checker reports a problem, the gate SHALL deny the hand-back.
+
+#### Scenario: A bad envelope goes back to its lens
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-fit` whose envelope has `notes` as a string
+- **THEN** it prints a `deny` decision
+
+#### Scenario: A valid envelope passes
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-test-coverage` with a valid envelope that holds matrix rows, in a handoff directory whose path holds a space
+- **THEN** it prints nothing and exits 0
+
+#### Scenario: The File line has backticks or comes twice
+- **WHEN** the report of `sb-agent-skills:osr-fit` holds two `File:` lines, and the last one names a valid envelope inside backticks with a trailing space
+- **THEN** the gate prints nothing and exits 0
+
+#### Scenario: A lens repairs its envelope in one run
+- **WHEN** a lens agent hands back during a plan review with an envelope whose `notes` is a string
+- **THEN** a `denied` marker exists for that agent run, and the envelope then passes `handoff_check.py`
+- **AND** the controller restarts no agent
+
+### Requirement: A lens denial has its own reason
+The reason of a denied lens hand-back SHALL hold the checker lines and an order to write the envelope again. It SHALL NOT hold the JSON report shape that the gate asks of the other suite agents.
+
+#### Scenario: The reason names the checker line
+- **WHEN** the gate denies a hand-back of `sb-agent-skills:osr-fit` whose envelope has `notes` as a string
+- **THEN** the reason holds the checker line for `notes` and the path of the envelope, and no `"findings"` shape
+
+### Requirement: The gate refuses a missing or unreadable envelope
+The gate SHALL deny a hand-back of a lens whose report has no `File:` line with an absolute path, unless the report holds the line `Status: blocked`. It SHALL deny a hand-back whose file does not exist or is not named `<agent>.json`. It SHALL deny a file that is not valid JSON. Each denial SHALL name its cause.
+
+#### Scenario: The envelope is not JSON
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-approach` whose envelope file holds the text `not json`
+- **THEN** it prints a `deny` decision, and the reason holds the JSON error
+
+#### Scenario: The report names no file
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-approach` whose report has no `File:` line, or whose `File:` line holds a relative path
+- **THEN** it prints a `deny` decision that asks for the absolute envelope path
+
+#### Scenario: A blocked lens with no envelope passes
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-approach` whose report holds `Status: blocked` and no `File:` line
+- **THEN** it prints nothing and exits 0
+
+#### Scenario: The file is absent or belongs to another lens
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-fit` whose `File:` line names a path that does not exist
+- **AND** it reads a second hand-back of `sb-agent-skills:osr-fit` whose `File:` line names a valid `osr-approach.json`
+- **THEN** it prints a `deny` decision for each, and each reason names its cause
+
+### Requirement: The checker compares the envelope identity
+`handoff_check.py` SHALL accept `--expect-change`, `--expect-phase` and `--expect-head`. For each one given, it SHALL report a problem with the rule `identity` if the envelope holds another value. The merge SHALL make its comparison with the same function. The gate SHALL pass the directory name of the change root, the phase and the head from the prompt file.
+
+#### Scenario: A wrong head is reported
+- **WHEN** the script reads a valid envelope with `--expect-head` set to another commit id
+- **THEN** it exits 1, and the `identity` line names both values
+
+#### Scenario: A valid envelope has the change name
+- **WHEN** the gate reads a valid envelope whose `change` is the directory name of the `change root:` line
+- **THEN** it prints nothing and exits 0
+
+#### Scenario: The gate passes the handoff values
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-fit` whose envelope is valid and holds a `head` other than the `head:` line of `prompts/osr-fit.txt`
+- **THEN** it prints a `deny` decision that holds the `identity` line
+
+### Requirement: The gate sends a lens back once
+The gate SHALL apply to a lens the bound it applies to every suite agent. It SHALL deny at most one hand-back for each agent run. If the second hand-back of a run still fails, it SHALL let it through and write one line to `evidence-gate.jsonl`. If the hook input has no agent id, it SHALL let a failing hand-back through and write one line.
+
+#### Scenario: The second failure passes and is logged
+- **WHEN** the same run of `sb-agent-skills:osr-fit` hands back twice with an envelope that fails both times
+- **THEN** the first hand-back is denied, the second prints nothing, and `evidence-gate.jsonl` holds one line for the run
+
+#### Scenario: No agent id
+- **WHEN** the gate reads a failing hand-back of `sb-agent-skills:osr-fit` with no `agent_id`
+- **THEN** it prints nothing, exits 0 and writes one line
+
+### Requirement: The gate passes a lens it cannot test
+If `prompts/<agent>.txt` is absent or lacks a `phase:`, `change root:` or `head:` line, the gate SHALL let the hand-back through and write one line to `evidence-gate.jsonl`. It SHALL do the same if `UV` is not set, if the checker process does not start, and if it runs longer than 8 seconds. It SHALL do the same if the process exits 1 and prints no problem line, or exits 2 with no `unreadable:` line.
+
+#### Scenario: The prompt file is absent
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-fit` from a directory with no `prompts/osr-fit.txt`
+- **THEN** it prints nothing, exits 0 and writes one line that names the absent file
+
+#### Scenario: The checker does not start or runs long
+- **WHEN** the gate reads three hand-backs of `sb-agent-skills:osr-fit`: one with `UV` not set, one with a checker command that does not exist, and one with a checker that runs past the limit
+- **THEN** it prints nothing, exits 0 and writes one line for each
+
+#### Scenario: The checker fails without a problem line
+- **WHEN** the checker process exits 1 with an empty standard output, as `uv` does with no network and a cold cache
+- **THEN** the gate prints nothing, exits 0 and writes one line
+
+#### Scenario: Other suite agents are not changed
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:review-scope` with a valid report, and one of an agent with no `sb-agent-skills:` prefix
+- **THEN** it prints nothing and exits 0 for both, as it does today
+
+### Requirement: The gate runs the checker on the hook interpreter
+The gate SHALL start the checker with `--no-managed-python` and `--python` set to its own interpreter.
+
+#### Scenario: A hostile project interpreter
+- **WHEN** the gate runs for a lens from a directory with a `.venv`, a `.python-version` and `UV_PYTHON` that all name another interpreter
+- **THEN** that interpreter does not run
+
+### Requirement: The checker never ends in a traceback
+For every JSON value, `handoff_check.py` SHALL exit 0, or exit 1 with at least one problem line on standard output. For a file that is not JSON, it SHALL exit 2 with a line that starts with `unreadable:`.
+
+#### Scenario: Wrong types
+- **WHEN** the script reads an envelope whose `collapse.replaces` is the number 5, and one whose matrix `scenario` is a list
+- **THEN** it exits 1 for each and prints a `schema` line
+
+#### Scenario: Random field types
+- **WHEN** a test replaces one random field of a valid envelope with a random JSON type, over 20 seeds
+- **THEN** each run exits 0 or exits 1 with a problem line
+
+### Requirement: The checker reads the envelope time
+`handoff_check.py` SHALL reject a `generated_at` value that is not an RFC 3339 date and time with the offset `Z` or `+00:00`.
+
+#### Scenario: Three times and seven non-times
+- **WHEN** the script reads envelopes with the `generated_at` values `2026-11-09T21:00:00Z` and `2026-11-09T21:00:00+00:00`
+- **AND** it reads an envelope with `2026-11-09T21:00:00.123Z`
+- **AND** it reads envelopes with `2026-11-09T21:00:00+01:00`, `2026-11-09T21:00:00-00:00`, `2026-11-09 21:00:00Z` and `2026-02-30T21:00:00Z`
+- **AND** it reads envelopes with `2026-W45-1T21:00:00Z`, `2026-11-09T21:00:00.000` and `generated at some time`
+- **THEN** it exits 0 for the first three, and exits 1 with the rule `generated-at` for the other seven
+
+#### Scenario: The controller time passes the rule
+- **WHEN** the tests read the `now:` value of each recorded prompt under `tests/fixtures/openspec-review/prompts-plan`
+- **THEN** each value passes the `generated-at` rule
+
+### Requirement: The shared body holds the only list of envelope keys
+The shared lens body SHALL name every top-level key of the envelope schema with its type. It SHALL name every key of a finding, of a matrix row, of the three evidence forms and of `collapse`. It SHALL say that the `scenario` of a row is the heading text with no prefix. It SHALL hold one complete example envelope. No lens body SHALL list the finding keys.
+
+#### Scenario: Keys match the schema
+- **WHEN** the tests read `review_handoff_schema.json` and the rendered `osr-fit` agent file
+- **THEN** every key under `properties` appears in the file in backticks
+- **AND** so does every key of `$defs.finding`, `$defs.row`, `$defs.collapse` and each evidence form
+
+#### Scenario: The example is valid
+- **WHEN** the tests extract the JSON example from `agents/bodies/osr-common.md`
+- **THEN** it passes the schema and every checker rule
+
+#### Scenario: One copy of the finding keys
+- **WHEN** the tests read the six `agents/bodies/osr-<lens>.md` bodies
+- **THEN** none holds the sentence that starts with `Each finding carries`
+
+### Requirement: Each lens has its own id prefix
+The `lenses` object of the schema SHALL map each lens to one id prefix, and no two lenses SHALL share a prefix. The prefix of `test-honesty` SHALL be `hon`. `handoff_check.py` SHALL reject a finding id whose prefix is not the prefix of the envelope's agent. Each lens body SHALL name the prefix that the schema maps to its lens.
+
+#### Scenario: Six prefixes
+- **WHEN** the tests read the `lenses` object of the schema and the six lens bodies
+- **THEN** the six prefixes differ, and each body names the prefix of its lens
+
+#### Scenario: A foreign prefix is refused
+- **WHEN** the script reads `osr-test-honesty` envelopes with the finding ids `tes-1` and `hone-1`, and an `osr-test-coverage` envelope with `test-1`
+- **THEN** it exits 1 for each and names the rule `id-prefix`
+- **AND** it exits 0 for an `osr-test-honesty` envelope with `hon-1`
+
+#### Scenario: One list of lenses
+- **WHEN** the tests read the schema
+- **THEN** the keys of `lenses` equal the `$defs.lens` values, and the `agent` values are `osr-` plus each key
+
+### Requirement: Each lens file states its turn limit
+Each rendered lens file SHALL state the turn limit of its agent, taken from `maxTurns` in `agents/agents.yaml`. It SHALL state the turn at which the lens stops reading, which is the limit minus 15. A rendered agent file with no shared lens body SHALL hold no such sentence. Every agent entry with a shared body SHALL have a `maxTurns` above 15.
+
+#### Scenario: The limit comes from the agent entry
+- **WHEN** `render_agents.py` writes `osr-approach` with `maxTurns: 60`
+- **THEN** the rendered file states a turn limit of 60 and a stop turn of 45
+- **AND** with `maxTurns: 90` in the entry, it states 90 and 75
+
+#### Scenario: Every shared-body agent has a limit
+- **WHEN** the tests read `agents/agents.yaml`
+- **THEN** every entry with `shared` has a `maxTurns` above 15, and its rendered file holds the sentence
+
+#### Scenario: Other agents get no sentence
+- **WHEN** `render_agents.py` writes `review-lint`, which has `maxTurns: 15` and no shared body
+- **THEN** the rendered file holds no stop-turn sentence
+
+### Requirement: A lens leaves an envelope before its turn limit
+The shared lens body SHALL tell a lens to write an envelope with `status: partial` before its first repository read. That envelope SHALL name every requirement and decision of the change in `gaps`. The body SHALL tell a lens to write the envelope again at half of the limit. It SHALL tell a lens to write the final envelope at the stop turn. `handoff_check.py` SHALL reject an envelope with `status: partial` and no `gaps` entry that holds text.
+
+#### Scenario: The body orders three writes
+- **WHEN** the tests read `agents/bodies/osr-common.md`
+- **THEN** it names the early envelope with `status: partial`, the write at half of the limit and the final write at the stop turn
+
+#### Scenario: Partial needs a gap
+- **WHEN** the script reads `partial` envelopes with the `gaps` values `[]`, `[""]` and `["  "]`, and one with one gap that holds text
+- **THEN** it exits 1 with the rule `partial-gaps` for the first three, and exits 0 for the last
+
+### Requirement: The review names incomplete lenses
+If a lens of the phase reports `partial` or `blocked`, `review.md` SHALL hold an `## Incomplete lenses` section directly under `# Review`. The section SHALL name each such lens, its status and its count of gaps. It SHALL say that the verdict covers only what the lenses checked. The claim of the `ctl-lens` row SHALL hold the count of gaps. If every lens of the phase reports `ok`, the section SHALL be absent.
+
+#### Scenario: One partial lens
+- **WHEN** the merge runs on a handoff whose `approach` envelope has `status: partial` and five `gaps`
+- **THEN** `review.md` holds `## Incomplete lenses` before `## Findings`, with a line that names `approach`, `partial` and 5
+- **AND** the `ctl-lens` row's claim holds `5`
+
+#### Scenario: One blocked lens with no gaps
+- **WHEN** the merge runs on a handoff whose `fit` envelope has `status: blocked` and no `gaps`
+- **THEN** the section names `fit`, `blocked` and 0
+
+#### Scenario: All lenses complete
+- **WHEN** the merge runs on a handoff whose lenses all report `ok`
+- **THEN** `review.md` holds no `## Incomplete lenses` heading
+
+### Requirement: A lens judges the change at head alone
+The shared agent body SHALL tell an agent never to read `review.md` of the change. It SHALL tell an agent to write one finding per defect instance, so that two decisions with the same fault are two findings. It SHALL tell an agent to copy the `now:` line of the prompt into `generated_at`. It SHALL tell an agent to stop with `Status: blocked` if the prompt has no `now:` line.
+
+#### Scenario: The rules are in every lens file
+- **WHEN** the tests read the four rendered `osr-*` agent files
+- **THEN** each one forbids a read of `review.md` and states the rule of one finding per defect instance
+- **AND** each one names the `now:` line as the source of `generated_at`, and the `blocked` stop without it
+
+### Requirement: A blocker or should-fix finding states its consequence
+A finding with severity `blocker` or `should-fix` SHALL carry `consequence`: `wrong-behaviour`, `unmet-requirement`, `false-test`, `next-change` or `drift`. The `consequence_definitions` object of the handoff schema SHALL define each word. `handoff_check.py` SHALL reject a `blocker` or `should-fix` finding without it, and SHALL accept a `suggestion` or `note` without it. It SHALL reject `drift` on a finding whose category is not `duplication`.
+
+#### Scenario: Should-fix without a consequence
+- **WHEN** the checker reads a finding with `severity: should-fix` and no `consequence`
+- **THEN** it exits 1 and names the missing `consequence`
+
+#### Scenario: Should-fix with a consequence
+- **WHEN** the checker reads a finding with `severity: should-fix` and `consequence: false-test`
+- **THEN** it exits 0
+
+#### Scenario: Suggestion without a consequence
+- **WHEN** the checker reads a finding with `severity: suggestion` and no `consequence`
+- **THEN** it exits 0
+
+#### Scenario: An unknown consequence
+- **WHEN** the checker reads a finding with `severity: blocker` and `consequence: style`
+- **THEN** it exits 1
+
+#### Scenario: Drift outside a duplication
+- **WHEN** the checker reads a `should-fix` finding with `consequence: drift` and a category other than `duplication`
+- **THEN** it exits 1 and names `drift`
+
+### Requirement: The merge keeps the consequence
+The merge SHALL write the consequence of each row in a `consequence` column of `## Findings` and of `## Ledger`. A merged row SHALL keep the consequence of its highest-severity finding. A controller row SHALL carry `unmet-requirement`.
+
+#### Scenario: Consequence column
+- **WHEN** the merge reads a `should-fix` finding with `consequence: wrong-behaviour`
+- **THEN** its `## Findings` row and its `## Ledger` row both show `wrong-behaviour`
+
+#### Scenario: A controller row
+- **WHEN** the merge adds a `ctl-not-run` row
+- **THEN** the row shows the consequence `unmet-requirement`
+
+### Requirement: Each round lists its changed line ranges
+The `files` command SHALL take `--handoff <dir>` and write `diff-files.txt` and `diff-hunks.txt` there. `diff-hunks.txt` SHALL hold one line per hunk: the path, the new-side start and the count of new lines, from the hunks that `ChangedText` keeps for the bound. A hunk that only removes lines SHALL have the count 0 and git's new-side start. A deleted file SHALL have the line `<path> 0 0`. Each prompt SHALL carry the path of `diff-hunks.txt` on a `diff-hunks.txt:` line.
+
+#### Scenario: A changed range
+- **WHEN** the diff of a round changes lines 40 to 42 of `scripts/a.py`
+- **THEN** `diff-hunks.txt` holds the line `scripts/a.py 40 3`
+
+#### Scenario: A removed block
+- **WHEN** the diff of a round only removes lines of `scripts/a.py` after its new line 9
+- **THEN** `diff-hunks.txt` holds the line `scripts/a.py 9 0`
+
+#### Scenario: A removal at the top of a file
+- **WHEN** the diff of a round only removes the first three lines of `scripts/a.py`
+- **THEN** `diff-hunks.txt` holds the line `scripts/a.py 0 0`
+
+#### Scenario: A deleted file
+- **WHEN** the diff of a round deletes `scripts/old.py`
+- **THEN** `diff-hunks.txt` holds the line `scripts/old.py 0 0`
+
+#### Scenario: Prompt line
+- **WHEN** the controller writes the prompt files of a round
+- **THEN** each prompt file holds one `diff-hunks.txt:` line with an absolute path
+
+### Requirement: The controller recommends an action for each open row
+Triage SHALL have two steps, Decide and Record. In Decide, the controller SHALL show one recommended action, and its rule, for each open row. A `blocker` gets fix. A `should-fix` whose consequence is `wrong-behaviour` or `unmet-requirement` gets fix. Any other `should-fix` and every `suggestion` get log, into the review's one follow-up issue. A `note` gets none. The operator SHALL accept or change each recommendation before any triage command runs. Only a `blocker` fix SHALL lead to a new pass.
+
+#### Scenario: The rule in the skill
+- **WHEN** `SKILL.md` of `sb-agent-skills:openspec-review` is read
+- **THEN** its Decide step states the three actions and the two consequences of a `should-fix` that gets fix, and says that only a `blocker` fix leads to a new pass
+
+#### Scenario: A should-fix that gets fix
+- **WHEN** Decide reads an open `should-fix` row with consequence `wrong-behaviour` and one with consequence `drift`
+- **THEN** it recommends fix for the first and log for the second
+
+#### Scenario: Record after the fix
+- **WHEN** `SKILL.md` of `sb-agent-skills:openspec-review` is read
+- **THEN** its Record step runs `triage <id> fixed --evidence <commit>` only after the fix commit exists, and then `triage --defer-open` once
+
+### Requirement: The skill states the review lifecycle
+`SKILL.md` SHALL state the lifecycle in this order: the clarify step, the spec check, the plan pass or its skip, Decide, the `blocker` fixes, Record, the implementation, the test runs, the verify pass, the verify retries, then the archive gate or the escalation.
+
+#### Scenario: Lifecycle in the skill
+- **WHEN** `SKILL.md` of `sb-agent-skills:openspec-review` is read
+- **THEN** a Lifecycle section names the eleven stages in that order
+
+### Requirement: The gate compares reviewed content, not paths
+The covered files SHALL be the recorded files, the files of the change and the files under the change root. Exempt paths and the change's `review.md` SHALL not count. A file's reviewed content SHALL be its recorded content, else its content at the reviewed head. The archive gate SHALL compare it with the content at the current commit, and the change's `tasks.md` with task marks cleared. Any difference, or a file with no reviewed content, SHALL make the review stale. BREAKING: no path rule.
+
+#### Scenario: A squash merge with the same content
+- **WHEN** the reviewed head is no ancestor of the current commit, and each recorded file has the same content at the current commit
+- **THEN** the gate does not deny the archive as stale
+
+#### Scenario: A reviewed head that is no commit
+- **WHEN** the reviewed head is no commit of the repository, and each recorded file has the same content at the current commit
+- **THEN** the gate does not deny the archive as stale
+
+#### Scenario: A removed file stays removed
+- **WHEN** the reviewed head is no ancestor of the current commit, and the record lists a file as `absent`
+- **AND** the current commit holds no such file
+- **THEN** the gate does not deny the archive as stale
+
+#### Scenario: A removed file is back
+- **WHEN** the reviewed head is no ancestor of the current commit, and the record lists a file as `absent`
+- **AND** the current commit holds that file
+- **THEN** the gate denies the archive, and the reason names that file
+
+#### Scenario: A recorded file changed
+- **WHEN** one recorded file has other content at the current commit
+- **THEN** the gate denies the archive, and the reason names that file
+
+#### Scenario: Task marks only
+- **WHEN** the `tasks.md` of the change differs from its reviewed content only in its checkbox marks
+- **THEN** the gate does not deny the archive as stale
+
+#### Scenario: The default branch merged into the change
+- **WHEN** the reviewed head is an ancestor of the current commit
+- **AND** a merge of the default branch brings a file that the change does not touch
+- **THEN** the gate does not deny the archive as stale
+
+#### Scenario: A new file of the change
+- **WHEN** the reviewed head is an ancestor of the current commit
+- **AND** a later commit adds a file to the change that the record does not list
+- **THEN** the gate denies the archive, and the reason names that file
+
+#### Scenario: The review committed after its round
+- **WHEN** the merge wrote `review.md` at the reviewed head `A`, and commit `B` adds only that `review.md`
+- **THEN** the gate does not deny the archive at `B` as stale
+
+#### Scenario: A change file after a merge to the default branch
+- **WHEN** the change merged into the default branch with its history
+- **AND** `review.md` is an implementation review, and a later commit on that branch rewrote a spec delta of the change
+- **THEN** the gate denies the archive, and the reason names that spec delta
+
+#### Scenario: A record from the old merge
+- **WHEN** `review.md` holds a `## Reviewed files` record that the current merge wrote, and the reviewed head is no ancestor
+- **AND** each recorded file has its recorded content at the current commit
+- **THEN** the gate does not deny the archive as stale
+
+#### Scenario: No record and no ancestor
+- **WHEN** `review.md` holds no reviewed-content record, and the reviewed head is no commit of the repository
+- **THEN** the gate denies the archive and asks for a new review
+
+### Requirement: The gate finds the files of the change from the default branch
+The files of the change SHALL be the files that differ between the current commit and its merge base with the default branch. One `default_branch` helper in `openspec_review_lib.py` SHALL name that branch: `origin/HEAD`, else `origin/main`, else `main`. If no merge base exists, the files of the change SHALL be empty. The gate SHALL then compare the recorded files and the files under the change root.
+
+#### Scenario: No default branch
+- **WHEN** the repository has no `origin/HEAD`, no `origin/main` and no `main`, and each recorded file and each file under the change root has its reviewed content
+- **THEN** the gate does not deny the archive as stale, and it raises no merge-base error
+
+#### Scenario: The origin fallback
+- **WHEN** the repository has no `origin/HEAD` and has `origin/main`
+- **THEN** `default_branch` returns `origin/main`
+
+### Requirement: Exempt paths never make a review stale
+The exempt paths SHALL be the globs of `exempt` in `openspec/review.json` at the current commit, never in the working tree. If that file is missing, they SHALL be `docs/**`. In the implementation phase, the change's own `proposal.md` and `design.md` SHALL also be exempt. The gate SHALL not count a change to an exempt path. The `files` command SHALL leave them out of a follow-up round's lists. A file of a change's `specs/` and `openspec/review.json` itself SHALL never be exempt.
+
+#### Scenario: A doc fix after the review
+- **WHEN** a commit after the implementation round changes only `docs/reference/openspec-review.md`, and `openspec/review.json` is missing
+- **THEN** the gate does not deny the archive as stale
+
+#### Scenario: A design fix after the implementation review
+- **WHEN** a commit after the implementation round changes only the change's `design.md`
+- **THEN** the gate does not deny the archive as stale
+
+#### Scenario: A spec delta after the implementation review
+- **WHEN** a commit after the implementation round changes a file under the change's `specs/`, and `openspec/review.json` lists `openspec/**` as exempt
+- **THEN** the gate denies the archive, and the reason names that file
+
+#### Scenario: A configured glob
+- **WHEN** `openspec/review.json` holds `{"exempt": ["notes/**"]}`, and a commit after the round changes only `docs/a.md`
+- **THEN** the gate denies the archive as stale
+
+#### Scenario: An uncommitted exempt list
+- **WHEN** the working tree widens `openspec/review.json` to `**`, the commit holds `docs/**`, and a commit after the round changes `scripts/b.py`
+- **THEN** the gate denies the archive, and the reason names `scripts/b.py`
+
+#### Scenario: The exempt list is never exempt
+- **WHEN** `openspec/review.json` lists `openspec/**` as exempt, and a commit after the round changes only `openspec/review.json`
+- **THEN** the gate denies the archive, and the reason names `openspec/review.json`
+
+#### Scenario: Exempt files leave the follow-up list
+- **WHEN** a follow-up round's diff changes `docs/a.md` and `scripts/b.py`
+- **THEN** `diff-files.txt` lists `scripts/b.py` and not `docs/a.md`
+
+### Requirement: An unreadable prior file leaves the lens untested
+`handoff_check.py` SHALL read the `--prior` file before the envelope. If that file is absent, or is not a JSON array of objects with an `id`, the checker SHALL print one `unreadable-prior: <path>: <error>` line on standard error and exit 3. It SHALL NOT check the envelope in that case. The gate SHALL let such a hand-back through and write one line to `evidence-gate.jsonl`, because the prior file is the controller's and the lens cannot repair it.
+
+#### Scenario: A malformed prior file
+- **WHEN** the checker reads a valid envelope with `--prior` naming a file that holds `{"id": "R-1"}`
+- **THEN** it exits 3, and standard error starts with `unreadable-prior:` and the path
+
+#### Scenario: The prior file is absent or malformed
+- **WHEN** the gate reads two hand-backs of `sb-agent-skills:osr-fit` whose prompt file has a `prior:` line, one naming a file that does not exist and one naming a file that holds `{"id": "R-1"}`
+- **THEN** it prints nothing, exits 0 and writes one line for each that holds `unreadable-prior:`
+
+### Requirement: The gate refuses an ok report over a partial envelope
+The gate SHALL deny a hand-back of a lens whose last `Status:` line says `ok` while its envelope has `status: partial`. It SHALL read the word without case, backticks, asterisks, underscores or trailing punctuation. The reason SHALL say that the envelope still has `status: partial` and that the lens must write its final envelope. A report whose `Status:` line says `partial` over the same envelope SHALL pass.
+
+#### Scenario: The final write is missing
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-fit` with `Status: ok`, and the envelope holds `status: partial` and the gap `Requirements and decisions not yet read`
+- **THEN** it prints a `deny` decision whose reason says that the envelope still has `status: partial`
+
+#### Scenario: A decorated or repeated Status line
+- **WHEN** the gate reads hand-backs of `sb-agent-skills:osr-fit` over the same envelope with `Status: `ok``, with `**Status:** OK.`, and with `Status: partial` followed by `Status: ok`
+- **THEN** it prints a `deny` decision for each
+
+#### Scenario: An honest partial report
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-fit` with `Status: partial` over the same envelope
+- **THEN** it prints nothing and exits 0
+
+### Requirement: The secret rule passes code that reads a secret
+The secret rule SHALL NOT reject an assignment to a key-like name when the value is a name, or a dotted chain of names, followed by `(`, `[` or `::`. Such a value is code that reads the secret. A `::` after the key-like name SHALL NOT count as an assignment. A literal value SHALL still be rejected.
+
+#### Scenario: Code in a login change
+- **WHEN** a quote holds `let password = password.expose().to_owned();`, `token = os.environ["TOKEN"]`, `api_key: config.api_key(),`, `let secret = Secret::new(value);` or `token::refresh(client)`
+- **THEN** `handoff_check.py` reports no `secret` problem
+
+#### Scenario: A literal value
+- **WHEN** a quote holds `password=hunter2!!`, `token = "abc.defghij"`, `password=P.ssw0rd99` or `password=hunter2abc.`
+- **THEN** `handoff_check.py` exits 1 with a `secret` problem
+
+### Requirement: The plan pass runs three reviewers once
+The plan phase SHALL run `spec_check.py`, then `osr-plan-approach`, `osr-plan-fit` and `osr-plan-edges` in parallel, once per change. After the fixes, the controller SHALL run `spec_check.py` again and SHALL start no second plan pass. Only `--full --reason <text>` SHALL start one, and `## Rounds` SHALL record the reason.
+
+#### Scenario: One pass
+- **WHEN** the operator runs `/sb-agent-skills:openspec-review <change> plan`, fixes the two `blocker` rows and records them as `fixed`
+- **THEN** `## Rounds` holds one plan round with three agent statuses, and the skill recommends the implementation phase
+
+#### Scenario: A second pass needs a reason
+- **WHEN** the operator runs the plan phase again with no `--full`
+- **THEN** the controller runs only `spec_check.py` and starts no agent
+- **AND** with `--full --reason "the design changed after the first pass"`, it starts the three agents and `## Rounds` records the reason
+
+### Requirement: The plan agents have fixed models and tools
+Each plan agent SHALL have `maxTurns: 60` and the tools Read, Grep, Glob and Write. `osr-plan-approach` and `osr-plan-edges` SHALL run on `model: opus` with `effort: high`. `osr-plan-fit` SHALL run on `model: sonnet` with `effort: medium`. Only `osr-plan-edges` SHALL also have `Bash`.
+
+#### Scenario: Models and tools
+- **WHEN** `render_agents.py` writes the three plan agents into `plugins/sb-agent-skills/agents/`
+- **THEN** each file has the model, effort and tools that the requirement names, and only `osr-plan-edges.md` lists `Bash`
+
+### Requirement: The approach reviewer keeps the classes of the approach lens
+`osr-plan-approach` SHALL carry the classes `unaddressed`, `unmotivated`, `false-rejection`, `stale-citation`, `unproducible`, `undocumented-deviation`, `paper-mitigation`, `answered-open-question` and `no-rollback`. It SHALL check `## Requirement map` of `design.md` against the decisions it names.
+
+#### Scenario: The classes in the agent file
+- **WHEN** the tests read the rendered `osr-plan-approach.md`
+- **THEN** it names the nine classes and `## Requirement map`
+
+### Requirement: The fit reviewer reads the fit rulebook
+`osr-plan-fit` SHALL read `references/fit-lens.md` of the skill first and carry its categories. It SHALL put a `collapse` object on each `duplication` finding. It SHALL check `## Reuse` of `design.md` against the closest existing pattern and the library preference rows.
+
+#### Scenario: The rulebook in the agent file
+- **WHEN** the tests read the rendered `osr-plan-fit.md`
+- **THEN** it names `references/fit-lens.md`, the category `duplication` and `## Reuse`
+
+### Requirement: The edges reviewer keeps the classes of the invariant and coverage lenses
+`osr-plan-edges` SHALL carry the classes `unenforced`, `no-boundary-test`, `property-candidate`, `weakened`, `runtime-rejects`, `wrong-edge`, `uncovered-scenario`, `weak-assertion` and `breaking-unproven`. It SHALL check `## Invariants` and `## Not covered` of `design.md`, and the scenarios that the `Covers:` lines of the tasks reach.
+
+#### Scenario: The classes in the agent file
+- **WHEN** the tests read the rendered `osr-plan-edges.md`
+- **THEN** it names the nine classes, `## Invariants` and `## Not covered`
+
+#### Scenario: An edge run
+- **WHEN** `osr-plan-edges` runs an enforcement script on an edge input
+- **THEN** it writes the input under the handoff directory, and it runs no test command of the repository
+
+### Requirement: Each plan reviewer reads the authoring contract
+Before the plan agents start, the controller SHALL write the output of `openspec instructions <artifact> --change <name> --json` for `proposal`, `clarify`, `specs`, `design` and `tasks` to `<handoff-dir>/instructions/<artifact>.json`. Each plan agent prompt SHALL name that directory. Each plan agent text SHALL tell the agent to judge an artifact against the `instruction` and `rules` of its file, and to raise no finding that asks for more than they ask.
+
+#### Scenario: The files exist first
+- **WHEN** the controller starts the plan agents
+- **THEN** `<handoff-dir>/instructions/` holds the five JSON files, and each prompt file names the directory
+
+#### Scenario: OpenSpec cannot run
+- **WHEN** `openspec instructions` exits non-zero for one artifact
+- **THEN** the controller writes no file for it, starts the agents, and `review.md` records the gap under the round
+
+### Requirement: A plan blocker names what it breaks
+A plan agent SHALL give a finding the severity `blocker` only when its evidence quotes the requirement, scenario, `proposal.md` line or `goal` that the defect breaks, and its claim states the wrong result. `handoff_check.py` SHALL refuse an `osr-plan-*` `blocker` whose evidence holds no item of the artifact form that cites a delta spec, `proposal.md`, `clarify.md` or `.openspec.yaml`. When an agent is unsure between two severities, its text SHALL tell it to take the lower one.
+
+#### Scenario: A blocker with no artifact evidence
+- **WHEN** the checker reads an `osr-plan-fit` envelope with a `blocker` whose only evidence item cites a path in the repository
+- **THEN** it exits 1 and names the finding and the rule `plan-blocker-basis`
+
+#### Scenario: A blocker that quotes the requirement
+- **WHEN** an `osr-plan-edges` `blocker` cites a heading of a delta spec with a quote under it, and states the wrong result
+- **THEN** the checker exits 0
+
+#### Scenario: The lower severity
+- **WHEN** the three rendered plan agent files are read
+- **THEN** each one tells the agent to take the lower severity when it is unsure
+
+### Requirement: The plan pass checks the proposal's intent
+`osr-plan-approach` SHALL map the `goal` of `.openspec.yaml`, if any, and each `## What Changes` item of `proposal.md` to the requirements that carry it, in an `intent` list. A part of the goal or an item that no requirement carries SHALL be a `blocker` with category `unaddressed` and consequence `unmet-requirement`. A requirement that no item asks for SHALL be a `should-fix` with category `unasked` and consequence `next-change`. The merge SHALL write the list as `## Intent` in `review.md`.
+
+#### Scenario: An item with no requirement
+- **WHEN** `proposal.md` lists `A small change skips the plan agents`, and no delta spec carries it
+- **THEN** the `osr-plan-approach` envelope holds an `unaddressed` `blocker` that quotes that item
+
+#### Scenario: A goal the proposal drops
+- **WHEN** the `goal` asks that the review verify what was built, and no requirement grades the implementation
+- **THEN** the envelope holds an `unaddressed` `blocker` that quotes the goal
+
+#### Scenario: The intent table
+- **WHEN** the merge reads an `osr-plan-approach` envelope with an `intent` list of four items
+- **THEN** `review.md` holds `## Intent` with four rows, each with the item and its requirement names
+
+### Requirement: Each plan reviewer reports at most ten findings and two questions
+A plan agent envelope SHALL hold at most 10 findings and at most 2 `questions`. A question SHALL ask only what changes a behaviour of the change and what neither `clarify.md` nor any file or command answers. `handoff_check.py` SHALL refuse an envelope over either cap. The controller SHALL show the questions to the operator before Decide, and the author SHALL record each answer in `clarify.md`.
+
+#### Scenario: Eleven findings
+- **WHEN** the checker reads an `osr-plan-fit` envelope with 11 findings
+- **THEN** it exits 1 and names the rule `finding-cap`
+
+#### Scenario: Questions before Decide
+- **WHEN** the plan envelopes hold three questions in all
+- **THEN** the controller shows the three questions before it shows any recommended action
+
+### Requirement: Two plan reviewers that find one defect make one row
+The merge SHALL keep one row for findings of two plan agents with the same location and category, with the higher severity and the evidence of both.
+
+#### Scenario: The same defect from two agents
+- **WHEN** `osr-plan-approach` and `osr-plan-edges` report a finding at the same requirement heading with the same category
+- **THEN** `review.md` holds one row for it
+
+### Requirement: An edge case that is not listed is a suggestion
+The agent text of the three plan agents and of `osr-verify` SHALL state this rule. A finding about an input that no scenario names and that `## Not covered` of `design.md` does not list is a `suggestion` with category `unlisted-edge`. It SHALL be a `blocker` only when a stated requirement or scenario gives a wrong result for that input, and the finding SHALL then quote that requirement or scenario.
+
+#### Scenario: The rule in every agent
+- **WHEN** the four rendered `osr-*` files are read
+- **THEN** each one states the `unlisted-edge` rule and its one exception
+
+#### Scenario: A listed edge case
+- **WHEN** `## Not covered` lists `an empty ledger`, and a finding is about an empty ledger
+- **THEN** the agent text tells the agent to raise no finding for it
+
+### Requirement: Rows that do not block go to one follow-up issue
+In Record, one command SHALL give `deferred` to every open row that Decide logs, and open one ticket that lists them all. The skill SHALL run it after the fixes, with no operator step for each row. A `deferred` row SHALL stay closed in later passes unless new evidence reopens it.
+
+#### Scenario: One issue
+- **WHEN** the latest round has three open `should-fix` rows with consequence `next-change` and two open `suggestion` rows
+- **THEN** one `triage --defer-open` command records all five as `deferred` with one ticket, and the ticket lists the five ids
+
+#### Scenario: No open rows
+- **WHEN** no row that Decide logs is open
+- **THEN** the command prints `no open rows`, opens no ticket and exits 0
+
+### Requirement: The verify pass grades every requirement with evidence
+In the implementation phase, the controller SHALL run the verification commands and matrix tests. Then it SHALL start one `osr-verify` for each verify batch, in parallel. Each agent SHALL write the coverage matrix of its batch. It SHALL write one `requirements` entry per requirement of its batch, graded `MET`, `PARTIAL` or `NOT MET` with evidence. No evidence SHALL mean `NOT MET`.
+
+#### Scenario: Tests run before the agent
+- **WHEN** the controller runs the implementation phase
+- **THEN** `verification-runs.txt` exists before the controller starts `osr-verify`
+
+#### Scenario: Model and tools of the verify agent
+- **WHEN** `render_agents.py` writes `osr-verify`
+- **THEN** the file has `model: opus`, `effort: high`, `maxTurns: 60` and no `Bash` tool
+
+#### Scenario: The skill starts one agent per batch
+- **WHEN** `SKILL.md` of `sb-agent-skills:openspec-review` is read
+- **THEN** it tells the controller to start one `osr-verify` for each `prompts/osr-verify-<k>.txt`
+- **AND** it tells the controller to read every `osr-verify-<k>.json` for the tests that run after the agents
+
+### Requirement: A failed grade is a blocker
+For each `PARTIAL` or `NOT MET` entry of a verify envelope, the merge SHALL add a `blocker` row with consequence `unmet-requirement`. It SHALL refuse an `ok` envelope that misses a requirement of its batch.
+
+#### Scenario: One entry for each requirement
+- **WHEN** the delta specs add four requirements and modify one, all in one batch, and the `ok` `osr-verify` envelope holds four entries
+- **THEN** the merge exits 2 and names the requirement with no entry
+
+#### Scenario: A requirement not met
+- **WHEN** the envelope grades `The gate names the file` as `NOT MET`
+- **THEN** `review.md` holds a `blocker` row with consequence `unmet-requirement` that names that requirement
+
+### Requirement: The verify pass reads the change through OpenSpec
+Before `osr-verify` starts, the controller SHALL write `openspec instructions apply --change <name> --json` to `<handoff-dir>/instructions/apply.json`. The agent SHALL read the artifacts from its `contextFiles` and the tasks from its `tasks`. It SHALL also read `clarify.md` and the `goal` of `.openspec.yaml`, which `contextFiles` may leave out, so that it grades the change against what was asked.
+
+#### Scenario: The file exists first
+- **WHEN** the controller starts `osr-verify`
+- **THEN** `instructions/apply.json` exists, and the prompt file names it
+
+#### Scenario: The ask is read too
+- **WHEN** the tests read the rendered `osr-verify.md`
+- **THEN** it tells the agent to read `clarify.md` and the `goal` of `.openspec.yaml`
+
+### Requirement: The verify pass checks tasks, decisions and invariants
+`osr-verify` SHALL check the completeness and coherence of OpenSpec's verify step. A task that `apply.json` lists as not done SHALL be a `blocker` with consequence `unmet-requirement`. A decision of `design.md` that the code does not follow SHALL be a `should-fix` with consequence `drift`. An `I<n>` of `## Invariants` not enforced at its `Enforced:` path, or whose test does not exist, SHALL be a `blocker` with consequence `wrong-behaviour`.
+
+#### Scenario: An open task
+- **WHEN** `apply.json` lists task 2.3 as not done
+- **THEN** the envelope holds a `blocker` that names task 2.3
+
+#### Scenario: An invariant enforced elsewhere
+- **WHEN** `I1` names `scripts/openspec_review_gate.py`, and the check lives only in `scripts/review_merge.py`
+- **THEN** the envelope holds a `blocker` that names `I1` and both paths
+
+### Requirement: The verify pass checks that each new test can fail
+`osr-verify` SHALL read each test that the change adds or changes, by the categories `mock-echo`, `tautology`, `no-assertion`, `disabled`, `constant`, `weak-assertion` and `vacuous-gate`. A finding SHALL cite the test's file and line, with consequence `false-test`. It SHALL be a `should-fix` for `weak-assertion` and a `blocker` for the other categories. A requirement whose only evidence is a test with one of these findings SHALL be graded `PARTIAL`.
+
+#### Scenario: A tautology
+- **WHEN** a new test asserts `result == result`
+- **THEN** the `osr-verify` envelope holds a `tautology` `blocker` with consequence `false-test` that cites the test's line
+
+#### Scenario: Weak evidence
+- **WHEN** the only test for `The gate names the file` asserts only that the output is not empty
+- **THEN** the envelope holds a `weak-assertion` `should-fix` and grades that requirement `PARTIAL`
+
+### Requirement: A small change skips the plan pass
+A change SHALL be small when its delta specs hold at most 3 ADDED or MODIFIED requirements, no REMOVED requirement and no RENAMED requirement, and `proposal.md` holds no `BREAKING` item. For a small change, the plan phase SHALL run `spec_check.py` and no agent, and `review.md` SHALL record `plan: skipped`. `--plan-pass` SHALL start the plan agents for a small change. The implementation phase SHALL run for every change.
+
+#### Scenario: A small change
+- **WHEN** the change adds two requirements, removes none, and its proposal has no `BREAKING` item
+- **THEN** the plan phase runs only `spec_check.py`, and `review.md` records `plan: skipped`
+
+#### Scenario: A removed requirement
+- **WHEN** the change adds one requirement and removes one
+- **THEN** the controller starts the three plan agents
+
+### Requirement: A deep review adds one pass from another model family
+With `--deep`, the controller SHALL run one read-only `sb-agent-skills:second-opinion` pass over the same artifacts or diff, after the phase's own agents. The pass SHALL use the model that `sb-agent-skills:second-opinion` sets, and that model SHALL come from a family other than the phase agents'. The merge SHALL treat its findings with the rules of the phase agents: the same caps, the same blocker basis and the same edge-case rule. Without `--deep`, no second-opinion pass SHALL run.
+
+#### Scenario: A deep plan pass
+- **WHEN** the operator runs the plan phase with `--deep`
+- **THEN** the handoff holds the three plan envelopes and one second-opinion envelope, and `review.md` merges all four
+
+#### Scenario: No flag
+- **WHEN** the operator runs the plan phase with no `--deep`
+- **THEN** no `sb-agent-skills:second-opinion` run starts
+
+### Requirement: The prior step splits the verify requirements into batches
+WHEN the prior step plans a verify pass, it SHALL split the delta requirements into batches. The delta requirements are the ADDED and MODIFIED ones. The prior step SHALL print one line per batch. A batch SHALL hold requirements of one capability only, in spec order. A batch SHALL hold at most 12 requirements and 40 scenarios. WHEN a capability is larger, the prior step SHALL cut it into the fewest batches under both limits.
+
+#### Scenario: Two small capabilities
+- **WHEN** the delta specs hold capability `a` with 3 requirements and capability `b` with 5, and the prior step plans a verify pass
+- **THEN** it prints two batch lines, the first with the 3 requirements of `a` and the second with the 5 of `b`
+
+#### Scenario: A capability over the requirement limit
+- **WHEN** one capability holds 13 requirements with 2 scenarios each
+- **THEN** the prior step prints two batches of that capability, and neither holds more than 12 requirements
+
+#### Scenario: A capability over the scenario limit
+- **WHEN** one capability holds 4 requirements with 15 scenarios each
+- **THEN** the prior step prints two batches, and neither holds more than 40 scenarios
+
+#### Scenario: One requirement over the scenario limit
+- **WHEN** one requirement holds 45 scenarios
+- **THEN** that requirement is a batch of its own, and the prior step prints no error
+
+#### Scenario: Exactly at the limits
+- **WHEN** one capability holds 12 requirements, or 4 requirements with 10 scenarios each
+- **THEN** the prior step prints one batch for that capability
+
+#### Scenario: One scenario past the limit
+- **WHEN** one capability holds a requirement with 40 scenarios and then a requirement with 1
+- **THEN** the prior step prints two batches of that capability
+
+#### Scenario: One heading in two capabilities
+- **WHEN** capability `a` and capability `b` each modify a requirement with the same heading
+- **THEN** the heading is in one batch only, the batch of `a`, and that batch counts the scenarios of both
+
+### Requirement: Each verify batch has its own prompt and envelope
+WHEN the prior step plans more than one verify batch, it SHALL write `prompts/osr-verify-<k>.txt` for each batch `k`, counted from 1. Each file SHALL be a copy of `prompts/osr-verify.txt` with one more line. That `verify requirements:` line SHALL name the requirements of the batch. The prior step SHALL then remove `prompts/osr-verify.txt`. WHEN it plans one batch, it SHALL keep `prompts/osr-verify.txt` with no `verify requirements:` line, and write no batch file.
+
+#### Scenario: Three batches
+- **WHEN** the prior step plans three verify batches
+- **THEN** the handoff holds `prompts/osr-verify-1.txt` to `prompts/osr-verify-3.txt`, each with one `verify requirements:` line, and no `prompts/osr-verify.txt`
+
+#### Scenario: One batch
+- **WHEN** the prior step plans one verify batch
+- **THEN** the handoff holds `prompts/osr-verify.txt` with no `verify requirements:` line, and no `prompts/osr-verify-1.txt`
+
+#### Scenario: A second run of the prior step
+- **WHEN** the prior step runs twice on one handoff, first with three batches and then with two
+- **THEN** the handoff holds `prompts/osr-verify-1.txt` and `prompts/osr-verify-2.txt` as its only verify prompt files
+
+#### Scenario: A second run with one batch
+- **WHEN** the prior step runs twice on one handoff, first with three batches and then with one
+- **THEN** the handoff holds `prompts/osr-verify.txt` and no `prompts/osr-verify-<k>.txt`
+
+### Requirement: A batch envelope names its batch
+The envelope of verify batch `k` SHALL be `osr-verify-<k>.json` and SHALL hold `batch: k`. `handoff_check.py` SHALL accept the file name `osr-verify-<k>.json` for the agent `osr-verify`, where `k` is a whole number from 1. IF a batch envelope has no `batch` value, or one that differs from `k`, THEN it SHALL exit 1 with the rule `batch`. IF `osr-verify.json` holds a `batch` value, THEN it SHALL do the same.
+
+#### Scenario: A matching batch
+- **WHEN** `handoff_check.py` reads a valid `osr-verify-2.json` with `batch: 2`
+- **THEN** it exits 0
+
+#### Scenario: A batch file with no batch value
+- **WHEN** `handoff_check.py` reads `osr-verify-2.json` with no `batch` key
+- **THEN** it exits 1 with the rule `batch`
+
+#### Scenario: A batch name of another agent
+- **WHEN** `handoff_check.py` reads `osr-plan-fit-2.json` or `osr-verify-0.json`
+- **THEN** it exits 1 with the rule `stem`
+
+#### Scenario: A wrong batch number
+- **WHEN** `handoff_check.py` reads `osr-verify-2.json` with `batch: 3`
+- **THEN** it exits 1 with the rule `batch`
+
+#### Scenario: A batch value without batches
+- **WHEN** `handoff_check.py` reads `osr-verify.json` with `batch: 1`
+- **THEN** it exits 1 with the rule `batch`
+
+### Requirement: The merge joins the verify batches
+The merge SHALL join the `requirements` entries and `matrix` rows of every verify batch envelope into one `## Requirements` table and one `## Coverage matrix`. IF one of these holds, THEN the merge SHALL exit 2, name the batch or the file and write no `review.md`. A batch prompt file has no envelope. A batch envelope has no batch. `osr-verify.json` sits beside batch envelopes. An envelope grades a requirement outside its batch. An `ok` envelope leaves out a requirement of its batch.
+
+#### Scenario: Two ok batches
+- **WHEN** batch 1 grades 3 requirements and batch 2 grades 5, both `ok`
+- **THEN** `## Requirements` holds the 8 rows in spec order, and `## Coverage matrix` holds the rows of both batches
+
+#### Scenario: A missing batch envelope
+- **WHEN** the handoff holds three batch prompt files and two batch envelopes
+- **THEN** the merge exits 2, names batch 3, and writes no `review.md`
+
+#### Scenario: A requirement of another batch
+- **WHEN** batch 1 grades a requirement that batch 2 holds
+- **THEN** the merge exits 2, names batch 1 and the requirement, and writes no `review.md`
+
+#### Scenario: An ok batch that leaves one out
+- **WHEN** batch 2 reports `ok` and grades 4 of its 5 requirements
+- **THEN** the merge exits 2, names batch 2 and the requirement with no grade, and writes no `review.md`
+
+#### Scenario: A batch envelope left from an earlier run
+- **WHEN** the prior step planned two batches, and the handoff holds `osr-verify-1.json` to `osr-verify-3.json`
+- **THEN** the merge exits 2, names `osr-verify-3.json`, and writes no `review.md`
+
+#### Scenario: A single envelope beside batch envelopes
+- **WHEN** the handoff holds `osr-verify.json`, `osr-verify-1.json` and `osr-verify-2.json`
+- **THEN** the merge exits 2, names `osr-verify.json`, and writes no `review.md`
+
+#### Scenario: One scenario in two batches
+- **WHEN** batch 1 and batch 2 each return a matrix row for the same scenario heading
+- **THEN** the merge keeps one row for each batch's requirement, and adds no `ctl-absent` row for that scenario
+
+### Requirement: The hand-back gate tests a verify batch with its own prompt
+This requirement covers the Claude Code CLI agent `sb-agent-skills:osr-verify`. WHEN `evidence_gate.py handback` reads its hand-back with the envelope `osr-verify-<k>.json`, the gate SHALL accept that file name. It SHALL use `prompts/osr-verify-<k>.txt` of the same directory, and read the change root, the phase and the head from that file.
+
+#### Scenario: A batch hand-back
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-verify` whose `File:` line names `osr-verify-2.json`, and the handoff holds `prompts/osr-verify-2.txt` and no `prompts/osr-verify.txt`
+- **THEN** the gate runs `handoff_check.py` with the values of `prompts/osr-verify-2.txt`
+
+#### Scenario: A batch name of another agent at hand-back
+- **WHEN** the gate reads a hand-back of `sb-agent-skills:osr-plan-fit` whose `File:` line names `osr-plan-fit-2.json`
+- **THEN** it prints a `deny` decision that names the file
+
+### Requirement: An ungraded requirement adds one row
+IF a `partial` or `blocked` verify envelope leaves out a requirement of its batch, THEN the merge SHALL add one `ctl-ungraded` row for it. The row SHALL have severity `should-fix`, no consequence, and name the requirement. The merge SHALL add no `ctl-absent` row for a scenario of an ungraded requirement. A scenario of a graded requirement with no matrix row SHALL still get `ctl-absent`.
+
+#### Scenario: A partial batch
+- **WHEN** a `partial` batch holds 10 requirements with 40 scenarios, and grades 4 requirements with 16 matrix rows
+- **THEN** `## Findings` holds 6 `ctl-ungraded` rows, no `ctl-absent` row, and one `ctl-lens` row of `verify`
+
+#### Scenario: A requirement left ungraded by an earlier round
+- **WHEN** `## Requirements` shows `The tool prints help` as `not graded` from an earlier round, and the retry leaves it out again
+- **THEN** `## Findings` holds one `ctl-ungraded` row for it, and no `ctl-absent` row for its scenarios
+
+#### Scenario: A failing requirement that a partial retry leaves out
+- **WHEN** an earlier round graded `The tool prints help` as `NOT MET`, and a `partial` retry batch gives it no grade
+- **THEN** `## Requirements` keeps `NOT MET` from the earlier round, and the verdict is `changes-requested`
+
+#### Scenario: A graded requirement with a missing row
+- **WHEN** a `partial` batch grades a requirement with 3 scenarios and returns rows for 2
+- **THEN** `## Findings` holds one `ctl-absent` row that names the third scenario
+
+#### Scenario: Decide on an ungraded row
+- **WHEN** the controller runs `decide` on a review with an open `ctl-ungraded` row
+- **THEN** it recommends `log` for that row
+
+### Requirement: Partial verify batches make one lens row
+WHEN one or more verify batches report `partial` or `blocked`, the merge SHALL add one `ctl-lens` row for the lens `verify`. Its claim SHALL hold the summed count of gaps. `## Incomplete lenses` SHALL name `verify`, the worst status, the summed gaps and the numbers of the incomplete batches.
+
+#### Scenario: Two partial batches
+- **WHEN** batch 1 is `ok`, batch 2 is `partial` with 3 gaps and batch 3 is `partial` with 2 gaps
+- **THEN** `## Findings` holds one `ctl-lens` row for `verify` whose claim holds `5`, and `## Incomplete lenses` names batches 2 and 3
+
+#### Scenario: A blocked batch
+- **WHEN** batch 1 is `partial` and batch 2 is `blocked`
+- **THEN** `## Incomplete lenses` names `verify` with the status `blocked`
