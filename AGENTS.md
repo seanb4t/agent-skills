@@ -11,8 +11,8 @@ Codex, and the plugin marketplace `seanb4t`.
 - Run the lint steps only: `mise run lint`
 - Write the agent files from `agents/`: `mise run render`
 - Run the eval cases on a real model: `mise run eval`. A run costs money,
-  and CI does not run it. To run fewer cases, give a glob of case names:
-  `mise run eval 'pickup-*'`
+  and the `check` workflow does not run it. To run fewer cases, give a glob
+  of case names: `mise run eval 'pickup-*'`
 
 If `mise` refuses the configuration of a new worktree, run `mise trust` in
 it.
@@ -64,8 +64,14 @@ it.
   `openspec/config.yaml` for an artifact. Run it before you write one.
 - `claude plugin eval` reads the cases of `evals/`. The page "Test plugins
   with evals" of the Claude Code documentation gives the format of a case.
-- An eval run starts each shell command in the OS sandbox, which hides the
-  home directory. Write a fake command for a case as a POSIX shell script in
-  `tests/fixtures/evals/bin/`. A command of a run cannot write in `.git/`.
+- An eval run starts each shell command in the OS sandbox. In the sandbox, a
+  command can read the repository. It cannot read `/tmp`, and on macOS it
+  cannot read the home directory. Write a fake command for a case as a POSIX
+  shell script in `tests/fixtures/evals/bin/`. A command of a run cannot
+  write in `.git/`.
+- The `eval` workflow runs the eval cases each week and on demand. It signs
+  in to the Claude API with workload identity federation, so the repository
+  holds no API key. The four `ANTHROPIC_*` repository variables name the
+  federation rule and its account.
 - An eval run deletes its transcript. To keep the transcript of a case, add
   `--keep-temp` to the command of the `eval` task.

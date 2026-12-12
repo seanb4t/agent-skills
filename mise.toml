@@ -3,6 +3,9 @@
 # mise.lock.
 [tools]
 actionlint = "1.7.12"
+# The eval task and the eval workflow run this version, so that a score does not change with the
+# Claude Code of the machine.
+claude = "2.1.345"
 gitleaks = "8.30.1"
 # hk.pkl imports the hk package at the same version.
 hk = "2.16.0"
@@ -38,8 +41,11 @@ run = 'uv run --no-project --python 3.14 --with pytest --with pyyaml python -m p
 
 [tasks.eval]
 description = "Run the eval cases of evals/ on a real model. A run costs money. Give a glob of case names to run fewer, for example 'pickup-*'"
-usage = 'arg "[case]" help="A glob of case names" default="*"'
-run = 'PATH="$(pwd -P)/tests/fixtures/evals/bin:$PATH" claude plugin eval . --case "${usage_case}" --ablation none --model sonnet -j 4 --scaffold --allow-tools Bash --no-publish --max-cost-usd 5'
+usage = '''
+arg "[case]" help="A glob of case names" default="*"
+flag "--threshold <threshold>" help="The lowest score that lets a case pass" default="1.0"
+'''
+run = 'PATH="$(pwd -P)/tests/fixtures/evals/bin:$PATH" claude plugin eval . --case "${usage_case}" --threshold "${usage_threshold}" --ablation none --model sonnet -j 4 --scaffold --allow-tools Bash --trust-plugin --no-publish --max-cost-usd 5'
 
 [tasks.check]
 description = "Run each check of the repository. CI runs this task"
