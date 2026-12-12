@@ -200,7 +200,8 @@ class InterpreterTests(unittest.TestCase):
         subprocess.run(['uv', 'venv', '--quiet', '--python', sys.executable, str(directory)], check=True,
                        capture_output=True, env=self.env, timeout=300)
         site, = directory.glob('lib/python*/site-packages')
-        (site / 'sitecustomize.py').write_text(f"open({str(self.marker)!r}, 'w').close()\n")
+        # A .pth file, because the sitecustomize module of a system Python hides one in a virtual environment.
+        (site / 'marker.pth').write_text(f"import builtins; builtins.open({str(self.marker)!r}, 'w').close()\n")
         check = subprocess.run([str(directory / 'bin/python'), '-c', 'pass'], capture_output=True, env=self.env)
         self.assertEqual(check.returncode, 0, check.stderr)
         self.assertTrue(self.marker.exists(), 'the interpreter of the test does not write its marker')
