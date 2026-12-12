@@ -1,0 +1,5 @@
+schema: spec-driven-reviewed
+created: 2026-12-11
+goal: >-
+  how did all our reviwers miss these races? What directive in review or skill
+  or claude rules do we need to avoid _this_ mess again?

@@ -212,6 +212,30 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('"The fix is small."', text)
         self.assertIn('| `requirements` | array of objects | `osr-verify` only', body)
 
+    def test_verify_names_what_a_wait_proves(self):
+        _, body = self.claude('osr-verify')
+        self.assertEqual(body.count('\n## The waits\n'), 1)
+        section = ' '.join(body.split('\n## The waits\n')[1].split('\n# ')[0].split())
+        for rule in ('name the state that the next step needs and the component that holds it',
+                     'Read what a wait helper waits for: its name is no proof.',
+                     'names the order of events in which the test fails with correct code',
+                     'is an `unproven-wait` `blocker` with the consequence `false-test`'):
+            with self.subTest(rule):
+                self.assertIn(rule, section)
+
+    def test_impact_searches_waits_and_shared_races(self):
+        for harness, body in (('claude', self.claude('review-impact')[1]),
+                              ('codex', self.codex('review-impact')['developer_instructions'])):
+            self.assertEqual(body.count('\n## Waits in tests\n'), 1)
+            section = ' '.join(body.split('\n## Waits in tests\n')[1].split('\n## ')[0].split())
+            for rule in ('name the state that the next step needs and the component that holds it',
+                         'Read what a wait helper waits for: its name is no proof.',
+                         'When the diff fixes a race in a test, or the diff or a commit message of the branch describes one, '
+                         'search every test of the repository for the same wait.',
+                         'Name the search in `notes`.'):
+                with self.subTest(harness=harness, rule=rule):
+                    self.assertIn(rule, section)
+
     def test_verify_reads_ask(self):
         _, body = self.claude('osr-verify')
         text = ' '.join(body.split())

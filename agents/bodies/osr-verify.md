@@ -60,6 +60,12 @@ Read every test that the diff adds or changes, and ask whether it can fail for t
 
 A requirement whose only test of a scenario has one of these findings is `PARTIAL` at most.
 
+## The waits
+
+A test can also fail with correct code. For each wait that a new or changed test relies on, an old helper included, name the state that the next step needs and the component that holds it. Read what a wait helper waits for: its name is no proof. A signal from another component is no proof either. For example, a fake server accepts a connection before the client under test has it as open, so a test that then sends through the client races the client.
+
+A wait that does not prove that state in that component is an `unproven-wait` `blocker` with the consequence `false-test`. It cites the test by `path` and `line`, cites the code that sets the state, and names the order of events in which the test fails with correct code. If you cannot name that order, write a line of `notes` and no finding. This finding does not lower a grade.
+
 # A verify batch
 
 A large change is graded in batches, one `osr-verify` for each. A batch prompt has a `verify batch: <k>` line and a `verify requirements:` line, which names the requirements of the batch, separated by `; `. With those lines:
