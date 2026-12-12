@@ -129,7 +129,7 @@ A `blocker` or `should-fix` finding also has `consequence`, one of five words. O
 |---|---|
 | `wrong-behaviour` | A user or a caller gets a wrong result, a lost message or a crash. |
 | `unmet-requirement` | A scenario of the change's specs does not hold. |
-| `false-test` | A test passes with the behaviour it names broken. |
+| `false-test` | A test passes with the behaviour it names broken, or fails with it intact. |
 | `next-change` | The next change of the plan or the proposal breaks on it. |
 | `drift` | Two copies of one rule, value or block can change apart, and then give different results, or the code departs from a decision of `design.md`. |
 

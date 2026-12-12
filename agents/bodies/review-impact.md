@@ -53,6 +53,24 @@ in it: `rg -n -w '<name>'` across the repository, and `sg` for a structural
 shape that text cannot match. Add the search you ran to that file's entry in
 `coverage_limits`, and report each stale reference as a finding.
 
+## Waits in tests
+
+A test can fail with correct code when it waits for the wrong signal. For
+each wait that a test relies on, in each test that the diff adds or changes,
+name the state that the next step needs and the component that holds it.
+Read what a wait helper waits for: its name is no proof. A signal from
+another component is no proof either. For example, a fake server accepts a
+connection before the client under test has it as open. Report a wait that
+does not prove that state in that component as a `major` finding at the
+test's path and line. Its evidence quotes the wait and the code that sets
+the state, and names the order of events in which the test fails.
+
+When the diff fixes a race in a test, or the diff or a commit message of the
+branch describes one, search every test of the repository for the same wait.
+Read the messages with `git log <base>..HEAD`. Report each test that keeps
+the race as a `major` finding, in an unchanged file too. Name the search in
+`notes`.
+
 ## Layers of infrastructure
 
 When the repository has two or more of `ansible/`, `tf/`, `argocd/` and

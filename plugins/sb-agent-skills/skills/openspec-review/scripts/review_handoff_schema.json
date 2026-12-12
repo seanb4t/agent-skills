@@ -27,7 +27,8 @@
     "disabled": {"severity": "blocker", "consequence": "false-test", "test": true},
     "constant": {"severity": "blocker", "consequence": "false-test", "test": true},
     "vacuous-gate": {"severity": "blocker", "consequence": "false-test", "test": true},
-    "weak-assertion": {"severity": "should-fix", "consequence": "false-test", "test": true}
+    "weak-assertion": {"severity": "should-fix", "consequence": "false-test", "test": true},
+    "unproven-wait": {"severity": "blocker", "consequence": "false-test", "test": true}
   },
   "lenses": {"spec-lint": "spe", "plan-approach": "pap", "plan-fit": "pfi", "plan-edges": "ped", "verify": "ver", "second-opinion": "sop"},
   "duplication_kinds": {
@@ -48,7 +49,7 @@
   "consequence_definitions": {
     "wrong-behaviour": "A user or a caller gets a wrong result, a lost message or a crash.",
     "unmet-requirement": "A scenario of the change's specs does not hold.",
-    "false-test": "A test passes with the behaviour it names broken.",
+    "false-test": "A test passes with the behaviour it names broken, or fails with it intact.",
     "next-change": "The next change of the plan or the proposal breaks on it.",
     "drift": "Two copies of one rule, value or block can change apart, and then give different results, or the code departs from a decision of `design.md`."
   },
