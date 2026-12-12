@@ -1848,6 +1848,14 @@ class MergeBase(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('uv'), 'uv is required')
 class MergeTests(MergeBase):
+    def test_plan_merge_ignores_a_runs_file(self):
+        """prior ignores --runs in the plan phase, and merge does the same: a failed run raises no blocker there."""
+        self.write(*self.full())
+        done = self.cli(*self.merge_args('plan', ['1 false']))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.rows(), [])
+        self.assertNotIn('1 false', self.review())
+
     def test_refusals_write_no_review(self):
         cases = {
             'empty': (lambda: None, 'plan', None),
