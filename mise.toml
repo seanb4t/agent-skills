@@ -36,6 +36,11 @@ description = "Run the tests. Give a file or a test id to run fewer, for example
 usage = 'arg "[tests]" help="A test file, a directory or a test id" default="tests/"'
 run = 'uv run --no-project --python 3.14 --with pytest --with pyyaml python -m pytest -q "${usage_tests}"'
 
+[tasks.eval]
+description = "Run the eval cases of evals/ on a real model. A run costs money. Give a glob of case names to run fewer, for example 'pickup-*'"
+usage = 'arg "[case]" help="A glob of case names" default="*"'
+run = 'PATH="$(pwd -P)/tests/fixtures/evals/bin:$PATH" claude plugin eval . --case "${usage_case}" --ablation none --model sonnet -j 4 --scaffold --allow-tools Bash --no-publish --max-cost-usd 5'
+
 [tasks.check]
 description = "Run each check of the repository. CI runs this task"
 depends = ["lint", "test"]

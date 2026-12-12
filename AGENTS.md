@@ -10,6 +10,9 @@ Codex, and the plugin marketplace `seanb4t`.
 - Run each check, as CI does: `mise run check`
 - Run the lint steps only: `mise run lint`
 - Write the agent files from `agents/`: `mise run render`
+- Run the eval cases on a real model: `mise run eval`. A run costs money,
+  and CI does not run it. To run fewer cases, give a glob of case names:
+  `mise run eval 'pickup-*'`
 
 If `mise` refuses the configuration of a new worktree, run `mise trust` in
 it.
@@ -38,6 +41,9 @@ it.
 - Tests cover only the code of this repository, and they need no file from
   another repository. Use a fake command from `tests/fixtures/` in place of
   a real service such as GitHub.
+- An eval case covers the text of a skill or of an agent, and pytest covers
+  a script. An eval case lives in `evals/`, outside the plugin. No test
+  covers an eval case or a grader.
 - A change to the behavior of the plugin starts as an OpenSpec change. A
   change to tooling or documentation alone needs none.
 
@@ -56,3 +62,10 @@ it.
   `openspec schema which spec-driven-reviewed` finds it.
 - `openspec instructions <artifact> --change <name>` prints the rules of
   `openspec/config.yaml` for an artifact. Run it before you write one.
+- `claude plugin eval` reads the cases of `evals/`. The page "Test plugins
+  with evals" of the Claude Code documentation gives the format of a case.
+- An eval run starts each shell command in the OS sandbox, which hides the
+  home directory. Write a fake command for a case as a POSIX shell script in
+  `tests/fixtures/evals/bin/`. A command of a run cannot write in `.git/`.
+- An eval run deletes its transcript. To keep the transcript of a case, add
+  `--keep-temp` to the command of the `eval` task.

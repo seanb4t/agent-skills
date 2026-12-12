@@ -1,0 +1,12 @@
+#!/bin/sh
+# Fake gh for the eval cases. It answers `gh pr view` from `eval-gh/pr-view.json` in the `.git` directory of the
+# workspace. Each other command fails. It is a POSIX shell script, because a run starts it inside the OS sandbox,
+# where an interpreter in the home directory cannot start.
+dir=$PWD
+while [ -n "$dir" ] && [ ! -d "$dir/.git" ]; do dir=${dir%/*}; done
+if [ "$1 $2" = 'pr view' ] && [ -f "$dir/.git/eval-gh/pr-view.json" ]; then
+    cat "$dir/.git/eval-gh/pr-view.json"
+    exit 0
+fi
+echo "fake gh: no answer for \`gh $*\`" >&2
+exit 1
