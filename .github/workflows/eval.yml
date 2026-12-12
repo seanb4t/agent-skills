@@ -63,7 +63,8 @@ jobs:
 
       # The identity token of GitHub lasts about five minutes, and Claude Code reads the file again
       # for each sign-in. The loop keeps the file current for the full run. Only the loop gets the
-      # two variables that can ask GitHub for a token. The eval run does not get them.
+      # two variables that can ask GitHub for a token. The eval run does not get them. After a
+      # refresh that fails, the file keeps the last token and the loop tries again.
       - name: Run the eval cases
         env:
           CASE: ${{ inputs.case || '*' }}
@@ -73,11 +74,13 @@ jobs:
             umask 077
             curl -sS --fail -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
               "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
-              | jq -er .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new"
-            mv -f "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
+              | jq -er .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" \
+              && mv -f "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
           )
           write_token
-          while sleep 120; do write_token; done &
+          while sleep 120; do
+            write_token || echo "::warning::The identity token refresh failed. The loop tries again."
+          done &
           trap 'kill $!' EXIT
           env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
             mise run eval --threshold 0.66 "$CASE"
