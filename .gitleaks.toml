@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The example key of the openspec-review specs. It is not a credential"
+regexTarget = "secret"
+regexes = ['''^sk_live_0123456789abcdef$''']
+
+[[allowlists]]
+description = "The tests of the secret detector hold made-up keys"
+paths = ['''^tests/test_openspec_review\.py$''']

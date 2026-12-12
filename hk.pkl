@@ -1,0 +1,43 @@
+// The git hooks and the lint steps. The import version must equal the hk version in mise.toml.
+// Install the hooks with `mise run setup`. `HK=0` skips them for one command.
+amends "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Builtins.pkl"
+
+// hk builds the pre-commit hook and the check and fix commands from these steps.
+steps {
+    ["ruff"] = Builtins.ruff
+    ["actionlint"] = Builtins.actionlint
+    ["zizmor"] = Builtins.zizmor
+    ["merge-conflict"] = Builtins.check_merge_conflict
+    // The staged changes, then each commit that HEAD reaches. The builtin also reads ignored files.
+    ["gitleaks"] {
+        check = "gitleaks git --staged --redact --no-banner && gitleaks git --log-opts=HEAD --redact --no-banner"
+    }
+    // The generator reads all of agents/, so the step takes no file list.
+    ["agents"] {
+        glob = List(
+            "agents/**",
+            "scripts/render_agents.py",
+            "plugins/sb-agent-skills/agents/**",
+            "plugins/sb-agent-skills/codex-agents/**"
+        )
+        check = "uv run --no-config scripts/render_agents.py --check"
+    }
+    // `openspec validate` takes change and spec names, not paths, so the step reads all of them.
+    ["openspec"] {
+        glob = "openspec/**"
+        check = "openspec validate --all --no-interactive"
+    }
+}
+
+hooks {
+    ["commit-msg"] {
+        steps {
+            ["conventional-commit"] = Builtins.check_conventional_commit
+            // A public history cannot drop a session link later.
+            ["no-session-link"] {
+                check = "! grep -nE 'claude[.]ai/code/|^Claude-Session:' {{commit_msg_file}}"
+            }
+        }
+    }
+}
