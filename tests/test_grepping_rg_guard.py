@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
-import shlex
 import shutil
-import subprocess
-import tempfile
 import unittest
 
 from grepping_hooks import HOOKS, HookTestCase, context, deny_reason, payload, run_hook

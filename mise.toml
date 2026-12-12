@@ -1,0 +1,41 @@
+# The tools and the tasks of this repository, for local use and for CI.
+# After a change to [tools], run `mise lock --platform linux-x64,linux-arm64,macos-arm64` and commit
+# mise.lock.
+[tools]
+actionlint = "1.7.12"
+gitleaks = "8.30.1"
+# hk.pkl imports the hk package at the same version.
+hk = "2.16.0"
+node = "26.15.0"
+"npm:@fission-ai/openspec" = "2.3.0"
+ruff = "0.17.7"
+uv = "0.13.14"
+zizmor = "1.33.1"
+
+[env]
+OPENSPEC_TELEMETRY = "0"
+
+[tasks.setup]
+description = "Install the pinned tools and the git hooks"
+run = ["mise install", "hk install --mise"]
+
+[tasks.render]
+description = "Write the agent files of the plugin from agents/"
+run = "uv run --no-config scripts/render_agents.py"
+
+[tasks.lint]
+description = "Run each hk step on all files"
+run = ["hk validate", "hk check --all"]
+
+[tasks.fix]
+description = "Apply the fixes of the hk steps to all files"
+run = "hk fix --all"
+
+[tasks.test]
+description = "Run the tests. Give a file or a test id to run fewer, for example tests/test_pr_watch.py"
+usage = 'arg "[tests]" help="A test file, a directory or a test id" default="tests/"'
+run = 'uv run --no-project --python 3.14 --with pytest --with pyyaml python -m pytest -q "${usage_tests}"'
+
+[tasks.check]
+description = "Run each check of the repository. CI runs this task"
+depends = ["lint", "test"]
