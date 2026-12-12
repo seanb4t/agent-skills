@@ -1,0 +1,1133 @@
+# /// script
+# requires-python = ">=3.11"
+# ///
+"""Shared readers of the OpenSpec review step: the OpenSpec root, a change's schema, review.md.
+
+Standard library only, because the gate and the hint import it inside a 10 second hook.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+SUITE_REVIEW = HERE.parents[1] / 'suite-review' / 'scripts' / 'suite_review.py'
+REVIEW_LINT = HERE.parents[1] / 'review-lint' / 'scripts' / 'review_lint.py'
+SCHEMA_NAME = 'spec-driven-reviewed'
+SCENARIO = re.compile(r'^#### Scenario: (.+?)\s*$', re.M)
+LINE_KEY = re.compile(r'^([A-Za-z_][\w-]*):\s*(.*?)\s*$')
+SCHEMA_VALUE = re.compile(r'^[A-Za-z0-9][\w.-]*$')
+SCHEMA_PATH = HERE / 'review_handoff_schema.json'
+_severity_rank = None
+
+
+def severity_rank() -> dict:
+    """Severity word to rank, from `$defs.severity` of the handoff schema, read on first use so an import never fails."""
+    global _severity_rank
+    if _severity_rank is None:
+        _severity_rank = {word: rank for rank, word in enumerate(handoff_schema()['$defs']['severity']['enum'])}
+    return _severity_rank
+
+
+def scope_words() -> list[str]:
+    """The scope words of `$defs.scope` of the handoff schema, from the widest, in-change, which asks for the most work."""
+    return handoff_schema()['$defs']['scope']['enum']
+
+
+def consequence_words() -> list[str]:
+    """The consequence words of `$defs.consequence` of the handoff schema."""
+    return handoff_schema()['$defs']['consequence']['enum']
+# The quote-level secret heuristics. Narrower than suite_review's SECRET_LINE, which screens whole added
+# lines and may drop a path or an rg pattern: here a false positive rejects a review finding. secret_quote()
+# adds the suite's credential table from suite_review.py, so the known shapes exist once. A run of 40 or more
+# base64 characters counts only when it holds a digit, + or =: a long name of letters alone is no secret,
+# and the hex alternative still catches a run of hex letters. A value that is a name, or a dotted chain of
+# names, followed by `(`, `[` or `::` is code that reads the secret (`password = password.expose()`), not the
+# secret itself. A `::` path separator is no assignment. A literal such as `P.ssw0rd99` or `hunter2.` still counts.
+QUOTE_HEURISTICS = (r'(?i)(?:api[_-]?key|secret|token|passw(?:or)?d|\bpw)[\w-]*\s*(?:=|:(?!:))\s*'
+                    r'(?![A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:\(|\[|::))\S{6,}'
+                    r'|\bbearer\s+[A-Za-z0-9._~+/=-]{16,}'
+                    r'|(?<![\w/.-])(?=[A-Za-z+=]*[0-9+=])[A-Za-z0-9+=]{40,}(?![\w/.-])|\b[0-9a-f]{32,}\b')
+# A run of exactly 40 hex characters after a commit word (`head: <id>`, `commit <id>`) is a git commit id, which
+# a finding may quote. A bare 40-hex run still counts: a legacy token has that shape.
+COMMIT_ID = re.compile(r'(?i)\b(?:head|commit|sha|rev|revision|hash)\b\S{0,2}\s*[0-9a-f]{40}\b')
+# A Go test function name of 40 or more characters has the shape of a long base64 run and is none. The
+# pattern is case-sensitive on purpose, unlike QUOTE_HEURISTICS: `testA...` and `TESTA...` are no Go test names.
+GO_TEST_NAME = re.compile(r'\b(?:Test|Benchmark|Fuzz|Example)[A-Z_][A-Za-z0-9_]{32,}\b')
+# A dependency pinned to a commit: `module@<40 hex>`. Only dependency_text() blanks it, for the dependency field.
+DEPENDENCY_COMMIT = re.compile(r'@[0-9a-fA-F]{40}$')
+_secret_quote = None
+
+
+class SecretQuote:
+    """QUOTE_HEURISTICS plus CREDENTIALS, with commit ids in context and Go test names blanked before the search."""
+
+    def __init__(self, pattern: re.Pattern):
+        self.pattern = pattern
+
+    def search(self, text: str):
+        return self.pattern.search(GO_TEST_NAME.sub(' ', COMMIT_ID.sub(' ', text)))
+
+
+class PriorUnreadable(Exception):
+    """The prior file is absent, unreadable, or no JSON array of objects with a string `id`."""
+
+
+def prior_ids_of(path: Path) -> set[str]:
+    """The `id` of every entry of a prior file, a JSON array of ledger rows. Raises PriorUnreadable for any other file."""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError, RecursionError) as error:
+        raise PriorUnreadable(f'{type(error).__name__}: {error}') from None
+    if not isinstance(data, list) or not all(isinstance(e, dict) and isinstance(e.get('id'), str) for e in data):
+        raise PriorUnreadable('the prior file is no JSON array of objects with an id')
+    return {entry['id'] for entry in data}
+
+
+def dependency_text(value: str) -> str:
+    """A `dependency` evidence value with a commit-id version blanked, for the secret search."""
+    return DEPENDENCY_COMMIT.sub('@', value)
+
+
+def load_module(name: str, path: Path):
+    """Import a script by path, registered in sys.modules so its dataclasses resolve."""
+    if name in sys.modules and getattr(sys.modules[name], '__file__', None) == str(path):
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def secret_quote() -> 'SecretQuote':
+    """The pattern a quote, a claim or a run command must not match: QUOTE_HEURISTICS plus CREDENTIALS."""
+    global _secret_quote
+    if _secret_quote is None:
+        table = load_module('suite_review', SUITE_REVIEW).CREDENTIAL_PATTERN
+        _secret_quote = SecretQuote(re.compile(QUOTE_HEURISTICS + '|' + table))
+    return _secret_quote
+
+
+def handoff_schema() -> dict:
+    """review_handoff_schema.json beside this file: the lens names, the phases and the status and severity words."""
+    return json.loads(SCHEMA_PATH.read_text())
+
+
+def delta_scenarios(change_root: Path) -> list[str]:
+    """Every `#### Scenario:` heading of the change's delta specs, in file and document order, once each. A name has
+    no surrounding space, and a line separator inside it is a space, so it compares equal to its matrix cell."""
+    names: dict[str, None] = {}
+    for spec in sorted((change_root / 'specs').rglob('*.md')):
+        found = SCENARIO.finditer(spec.read_text(errors='replace'))
+        names.update((' '.join(m.group(1).splitlines()).strip(), None) for m in found)
+    return list(names)
+DELTA_SECTION = re.compile(r'^## (ADDED|MODIFIED|REMOVED|RENAMED) Requirements\s*$')
+REQUIREMENT = re.compile(r'^### Requirement: (.+?)\s*$')
+
+
+@dataclass(frozen=True)
+class DeltaRequirement:
+    """One ADDED or MODIFIED requirement of one delta spec: its capability (the spec's directory under `specs/`),
+    its heading and the headings of its scenarios, each as delta_scenarios() writes it."""
+    capability: str
+    name: str
+    scenarios: tuple[str, ...]
+
+
+TASK_LINE = re.compile(r'^- \[.\] \d+(?:\.\d+)*\s+(.*)$')
+VERIFY_WITH = re.compile(r'\bVerify with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
+BACKTICKED = re.compile(r'`([^`\n]+)`')
+
+
+def task_verify_commands(change_root: Path) -> set[str]:
+    """The backticked commands after `Verify with` in each task of the change's tasks.md, each run of white space as
+    one space. A task with two commands gives both; a missing tasks.md gives none."""
+    try:
+        text = (change_root / 'tasks.md').read_text(errors='replace')
+    except OSError:
+        return set()
+    commands = set()
+    for line in text.splitlines():
+        task = TASK_LINE.match(line)
+        verify = VERIFY_WITH.search(task.group(1)) if task else None
+        if verify:
+            commands.update(' '.join(span.split()) for span in BACKTICKED.findall(verify.group(1)))
+    return commands
+
+
+def delta_requirement_blocks(change_root: Path) -> list[DeltaRequirement]:
+    """Every `### Requirement:` under the ADDED and MODIFIED sections of the change's delta specs, in file and
+    document order, with its capability and its `#### Scenario:` headings. A heading in two specs comes once per
+    spec."""
+    blocks: list[DeltaRequirement] = []
+    specs = change_root / 'specs'
+    for spec in sorted(specs.rglob('*.md')):
+        capability = spec.parent.relative_to(specs).as_posix()
+        kind, name, scenarios = None, None, []
+        for line in spec.read_text(errors='replace').splitlines() + ['## end']:
+            if line.startswith('## ') or REQUIREMENT.match(line):
+                if name is not None:
+                    blocks.append(DeltaRequirement(capability, name, tuple(scenarios)))
+                name, scenarios = None, []
+            section_match = DELTA_SECTION.match(line)
+            if section_match:
+                kind = section_match.group(1)
+                continue
+            if line.startswith('## '):
+                kind = None
+            found = REQUIREMENT.match(line)
+            if found and kind in ('ADDED', 'MODIFIED'):
+                name = found.group(1)
+            elif name is not None and SCENARIO.match(line):
+                scenarios.append(SCENARIO.match(line).group(1).strip())
+    return blocks
+
+
+def delta_requirements(change_root: Path) -> list[str]:
+    """The `### Requirement:` names under the ADDED and MODIFIED sections of the change's delta specs, in file and
+    document order, once each: the requirements that the change states, which a plan reviewer maps to the ask."""
+    return list(dict.fromkeys(block.name for block in delta_requirement_blocks(change_root)))
+
+
+BATCH_ENVELOPE = re.compile(r'^osr-verify-([1-9][0-9]*)$')  # the stem of the envelope of verify batch k
+
+
+def envelope_batch(stem: str) -> int | None:
+    """The batch number of a verify batch envelope's file STEM, or None for any other stem."""
+    match = BATCH_ENVELOPE.match(stem)
+    return int(match.group(1)) if match else None
+
+
+BATCH_REQUIREMENTS, BATCH_SCENARIOS = 12, 40  # the most requirements and scenarios of one verify batch
+
+
+@dataclass(frozen=True)
+class VerifyBatch:
+    """The requirements that one osr-verify agent grades: one capability's, in spec order."""
+    capability: str
+    requirements: tuple[str, ...]
+    scenarios: int
+
+    def line(self, number: int) -> str:
+        return f'verify batch {number}: {len(self.requirements)} requirements, {self.scenarios} scenarios ({self.capability})'
+
+
+def verify_batches(blocks: list[DeltaRequirement], graded: list[str] | None = None) -> list[VerifyBatch]:
+    """The batches of the requirements that a verify round grades, GRADED or every one of BLOCKS. A heading goes
+    once, into the capability where it comes first, with the scenarios of every spec that holds it. Each capability
+    is cut greedily, in spec order: a batch closes before the requirement that takes it past BATCH_REQUIREMENTS or
+    BATCH_SCENARIOS. A requirement past BATCH_SCENARIOS on its own is a batch of its own."""
+    home: dict[str, str] = {}
+    count: dict[str, int] = {}
+    for block in blocks:
+        home.setdefault(block.name, block.capability)
+        count[block.name] = count.get(block.name, 0) + len(block.scenarios)
+    wanted = set(graded) if graded is not None else set(home)
+    by_capability: dict[str, list[str]] = {}
+    for name, capability in home.items():
+        if name in wanted:
+            by_capability.setdefault(capability, []).append(name)
+    batches: list[VerifyBatch] = []
+    for capability, names in by_capability.items():
+        current: list[str] = []
+        total = 0
+        for name in names:
+            if current and (len(current) == BATCH_REQUIREMENTS or total + count[name] > BATCH_SCENARIOS):
+                batches.append(VerifyBatch(capability, tuple(current), total))
+                current, total = [], 0
+            current.append(name)
+            total += count[name]
+        if current:
+            batches.append(VerifyBatch(capability, tuple(current), total))
+    return batches
+
+
+# The heredoc opener that strip_heredocs() and the archive gate read: `<<` or `<<-`, then a plain word, bare or
+# in one pair of quotes. The rm and merge guards have their own, stricter scanner.
+HEREDOC = re.compile(r'<<-?\s*(["\']?)([A-Za-z_][A-Za-z0-9_]*)\1')
+
+
+def find_root(start: Path) -> Path | None:
+    """The nearest directory at or above `start` that holds openspec/config.yaml, else None.
+
+    The walk stops at a git root without one, and at the filesystem root.
+    """
+    start = Path(start).resolve()
+    for candidate in (start, *start.parents):
+        if (candidate / 'openspec' / 'config.yaml').is_file():
+            return candidate
+        if (candidate / '.git').exists():
+            return None
+    return None
+
+
+def _unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
+        return value[1:-1]
+    return value.split(' #', 1)[0].strip()
+
+
+def top_level_value(path: Path, key: str) -> str | None:
+    """The scalar value of a top-level `key:` line in a YAML file, else None. Raises on an unreadable file."""
+    for line in path.read_text(encoding='utf-8').splitlines():
+        match = LINE_KEY.match(line)
+        if match and match.group(1) == key:
+            value = _unquote(re.sub(r'\s+#.*$', '', match.group(2)))  # a trailing comment is not the value
+            return value or None
+    return None
+
+
+def schema_value(path: Path) -> str | None:
+    """The `schema:` name of a YAML file, else None. A value that is not a plain name counts as absent."""
+    value = top_level_value(path, 'schema')
+    return value if value and SCHEMA_VALUE.match(value) else None
+
+
+def config_schema(root: Path) -> str | None:
+    return schema_value(root / 'openspec' / 'config.yaml')
+
+
+def change_schema(root: Path, change: str) -> str | None:
+    """The change's schema from its .openspec.yaml, else the project's config.yaml schema."""
+    metadata = root / 'openspec' / 'changes' / change / '.openspec.yaml'
+    if metadata.is_file():
+        value = schema_value(metadata)
+        if value:
+            return value
+    return config_schema(root)
+
+
+def active_changes(root: Path) -> list[str]:
+    changes = root / 'openspec' / 'changes'
+    if not changes.is_dir():
+        return []
+    return sorted(p.name for p in changes.iterdir() if p.is_dir() and p.name != 'archive' and not p.name.startswith('.'))
+
+
+def read_frontmatter(text: str) -> dict:
+    """The YAML frontmatter of review.md as a dict: scalar values, and one level of nested maps.
+
+    Raises ValueError when the block is missing or a line fits neither shape.
+    """
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != '---':
+        raise ValueError('no frontmatter block')
+    data: dict = {}
+    current: str | None = None
+    for number, line in enumerate(lines[1:], start=2):
+        if line.strip() == '---':
+            return data
+        if not line.strip():
+            continue
+        indented = line.startswith((' ', '\t'))
+        match = LINE_KEY.match(line.strip())
+        if not match:
+            raise ValueError(f'frontmatter line {number} is not `key: value`: {line!r}')
+        key, value = match.group(1), _unquote(match.group(2))
+        if indented:
+            if current is None:
+                raise ValueError(f'frontmatter line {number} is indented under no map')
+            data[current][key] = value
+        elif value:
+            data[key] = value
+            current = None
+        else:
+            data[key] = {}
+            current = key
+    raise ValueError('frontmatter block is not closed')
+
+
+def squash(text: str) -> str:
+    return ' '.join(text.split())
+
+
+FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
+
+
+def prose_flags(lines: list[str]) -> list[bool]:
+    """For each of LINES, True when it lies outside a fenced code block, so that it can be a heading."""
+    flags, fence = [], None
+    for line in lines:
+        found = FENCE.match(line)
+        if fence is None and found:
+            fence = found.group(1)
+            flags.append(False)
+        elif fence is not None:
+            if (found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence)
+                    and not line[found.end():].strip()):
+                fence = None
+            flags.append(False)
+        else:
+            flags.append(True)
+    return flags
+
+
+def prose_lines(text: str) -> list[tuple[str, bool]]:
+    """Each line of TEXT with its prose_flags() value."""
+    lines = text.splitlines()
+    return list(zip(lines, prose_flags(lines)))
+
+
+def heading_level(line: str) -> int:
+    """The `#` count of a Markdown heading line, 1 to 6, else 0: the marks must be followed by a space or a tab."""
+    marks = len(line) - len(line.lstrip('#'))
+    return marks if 1 <= marks <= 6 and line[marks:marks + 1] in (' ', '\t') else 0
+
+
+def is_heading(line: str) -> bool:
+    return heading_level(line) > 0
+
+
+def heading_indexes(lines: list[tuple[str, bool]], heading: str) -> list[int]:
+    """The indexes in LINES (from prose_lines()) of the headings of any level outside fenced code whose text equals
+    `heading`, whitespace squashed."""
+    want = squash(heading)
+    return [i for i, (line, prose) in enumerate(lines) if prose and is_heading(line) and squash(line.lstrip('#')) == want]
+
+
+def heading_line(text: str, heading: str) -> str | None:
+    """The first heading line of any `#` level outside fenced code whose text equals `heading`, else None."""
+    lines = prose_lines(text)
+    found = heading_indexes(lines, heading)
+    return lines[found[0]][0] if found else None
+
+
+def section(text: str, heading: str, any_level: bool = False) -> str:
+    """The body of the first Markdown section with that exact heading line, up to the next heading of the same or a higher level.
+
+    With any_level, `heading` is the heading text without its `#` marks, matched at any level with whitespace squashed,
+    and the result is the bodies of every heading with that text, joined by a line break."""
+    lines = prose_lines(text)
+    def body(start: int) -> str:
+        level = heading_level(lines[start][0])
+        kept: list[str] = []
+        for line, prose in lines[start + 1:]:
+            if prose and 0 < heading_level(line) <= level:
+                break
+            kept.append(line)
+        return '\n'.join(kept)
+    if any_level:
+        return '\n'.join(body(i) for i in heading_indexes(lines, heading))
+    try:
+        return body(lines.index((heading, True)))
+    except ValueError:
+        return ''
+
+
+def heading_spans(text: str, heading: str) -> list[tuple[int, int]]:
+    """(first, last) line numbers, from 1, of each heading with that text at any level: the heading line up to the
+    line before the next heading of any level outside fenced code."""
+    lines = prose_lines(text)
+    spans = []
+    for start in heading_indexes(lines, heading):
+        end = next((i for i in range(start + 1, len(lines)) if lines[i][1] and is_heading(lines[i][0])), len(lines))
+        spans.append((start + 1, end))
+    return spans
+
+
+def artifact_file(change_root: Path, artifact: str) -> Path | None:
+    """The change file that ARTIFACT names: the path under the change root, else the first file of that name below
+    it. A name that leads outside the change root names no file."""
+    if not artifact:
+        return None
+    root = change_root.resolve()
+    direct = (change_root / artifact).resolve()
+    if direct.is_relative_to(root) and direct.is_file():
+        return direct
+    matches = sorted(p for p in change_root.rglob(Path(artifact).name) if p.resolve().is_relative_to(root))
+    return matches[0] if matches else None
+
+
+def artifact_text(change_root: Path, artifact: str, heading: str | None = None) -> str | None:
+    """The text of a change artifact, or the body of its HEADING at any `#` level, or None when the artifact is not
+    a readable file of the change."""
+    file = artifact_file(change_root, artifact)
+    try:
+        if file is None or not file.is_file():
+            return None
+        text = file.read_text(errors='replace')
+    except OSError:
+        return None
+    return section(text, heading, any_level=True) if heading is not None else text
+
+
+def quote_present(item: dict, change_root: Path, repo_root: Path | None = None, heading: str | None = None) -> bool:
+    """The squashed quote is a substring of the squashed cited file or artifact, as the requirement states.
+
+    With a heading, the quote must be in the body of that artifact heading, matched at any `#` level."""
+    quote = squash(item.get('quote', ''))
+    if not quote or 'dependency' in item:  # a dependency file is in no place the merge can read for every language
+        return False
+    if 'path' not in item:
+        text = artifact_text(change_root, item.get('artifact', ''), heading)
+        return text is not None and quote in squash(text)
+    if repo_root is None:
+        return False
+    file = (repo_root / str(item['path'])).resolve()
+    if not file.is_relative_to(repo_root.resolve()):
+        return False  # a path outside the repository confirms nothing
+    try:
+        if not file.is_file():
+            return False
+        text = file.read_text(errors='replace')
+    except OSError:  # an unreadable cited file cannot confirm the quote
+        return False
+    if heading is not None:
+        text = section(text, heading, any_level=True)
+    return quote in squash(text)
+
+
+LINE_SLACK = 2
+
+
+def location(row: dict) -> tuple:
+    """(kind, place, line or quote) of the first evidence item, every text part with whitespace squashed. A
+    dependency item also has a path, so its key is read first."""
+    item = row['evidence'][0]
+    text = lambda value: squash(str(value)) if value is not None else None
+    if 'dependency' in item:
+        return ('dependency', (text(item['dependency']), text(item['path'])), int(item['line']))
+    if 'path' in item:
+        return ('path', text(item['path']), int(item['line']))
+    return ('artifact', (text(item.get('artifact')), text(item.get('heading'))), squash(item.get('quote', '')))
+
+
+def same_location(a: tuple, b: tuple) -> bool:
+    """A path or a dependency file within LINE_SLACK lines, or an artifact heading with the same squashed quote."""
+    if a[0] != b[0] or a[1] != b[1]:
+        return False
+    if a[0] == 'artifact':  # a heading is a coarse place: only the same quoted text is the same spot
+        return a[2] == b[2]
+    return abs(a[2] - b[2]) <= LINE_SLACK
+
+
+def split_row(line: str) -> list[str]:
+    cells, cell, escaped = [], [], False
+    for char in line.strip().strip('|'):
+        if escaped:
+            cell.append(char)
+            escaped = False
+        elif char == '\\':
+            escaped = True
+        elif char == '|':
+            cells.append(''.join(cell).strip())
+            cell = []
+        else:
+            cell.append(char)
+    cells.append(''.join(cell).strip())
+    return cells
+
+
+def markdown_table(body: str) -> list[dict]:
+    """The first pipe table in a section body as a list of row dicts keyed by the header cells."""
+    lines = [line for line in body.splitlines() if line.strip().startswith('|')]
+    if len(lines) < 2:
+        return []
+    header = split_row(lines[0])
+    rows = []
+    for line in lines[2:]:
+        cells = split_row(line)
+        if len(cells) != len(header):
+            raise ValueError(f'table row has {len(cells)} cells, header has {len(header)}: {line!r}')
+        rows.append(dict(zip(header, cells)))
+    return rows
+
+
+def findings_table(text: str) -> list[dict]:
+    return markdown_table(section(text, '## Findings'))
+
+
+def cell(text) -> str:
+    """One table cell: a backslash and a pipe escaped, and every line separator that str.splitlines knows
+    (\\n, \\r, U+2028, U+0085, ...) turned into a space. split_row() reads it back."""
+    return ' '.join(str(text).replace('\\', '\\\\').replace('|', '\\|').splitlines()).strip()
+
+
+# ------------------------------------------------------------------ the ledger
+
+LEDGER_COLUMNS = ('id', 'first', 'last', 'severity', 'scope', 'consequence', 'location', 'disposition', 'basis',
+                  'fixed_after', 'override', 'judge', 'claim')
+OPTIONAL_LEDGER_COLUMNS = ('consequence', 'fixed_after', 'judge')  # an older ledger lacks them, and each reads as empty
+OLD_LEDGER_COLUMNS = tuple(column for column in LEDGER_COLUMNS if column not in OPTIONAL_LEDGER_COLUMNS)
+
+
+def ledger_header_ok(header: tuple[str, ...]) -> bool:
+    """Whether HEADER is LEDGER_COLUMNS with some of OPTIONAL_LEDGER_COLUMNS left out, in order."""
+    left_out = set(LEDGER_COLUMNS) - set(header)
+    return left_out <= set(OPTIONAL_LEDGER_COLUMNS) and header == tuple(c for c in LEDGER_COLUMNS if c not in left_out)
+DISPOSITIONS = ('fixed', 'accepted', 'deferred', 'refuted', 'duplicate')  # the words that triage records
+LEDGER_DISPOSITIONS = (*DISPOSITIONS, 'resolved')  # the words a ledger row holds: the merge alone sets resolved
+LEDGER_ID = re.compile(r'^R-([1-9][0-9]*)$')
+OVERRIDE = 'operator override'
+
+
+def _tupled(value):
+    return tuple(_tupled(part) for part in value) if isinstance(value, list) else value
+
+
+def location_text(key: tuple) -> str:
+    """A location key as compact JSON, whole: a line number stays an integer and a pipe stays inside its part."""
+    return json.dumps(key, separators=(',', ':'))
+
+
+def parse_location(text: str) -> tuple:
+    """The key that location_text() wrote. Raises ValueError on any other text."""
+    key = _tupled(json.loads(text))
+    if not (isinstance(key, tuple) and len(key) == 3 and key[0] in ('path', 'artifact', 'dependency')):
+        raise ValueError(f'not a location key: {text!r}')
+    if key[0] != 'artifact' and not isinstance(key[2], int):
+        raise ValueError(f'the line of a location key is no integer: {text!r}')
+    return key
+
+
+def id_number(ident: str) -> int:
+    match = LEDGER_ID.match(ident)
+    if not match:
+        raise ValueError(f'not a ledger id: {ident!r}')
+    return int(match.group(1))
+
+
+def ledger_rows(text: str) -> list[dict] | None:
+    """The rows of the `## Ledger` table of review.md, each with its location key parsed, or None when the file has
+    no ledger. A ledger with no consequence, fixed_after or judge column gives each row an empty cell. A fixed_after
+    cell that is not empty reads as an integer. Raises ValueError with the line on a row that does not parse."""
+    if '## Ledger' not in text.splitlines():
+        return None
+    body = section(text, '## Ledger')
+    lines = [line for line in body.splitlines() if line.strip().startswith('|')]
+    if lines and not ledger_header_ok(tuple(split_row(lines[0]))):
+        raise ValueError(f'the ledger header is not {" | ".join(LEDGER_COLUMNS)}: {lines[0]!r}')
+    rows = []
+    for row, line in zip(markdown_table(body), lines[2:]):
+        try:
+            id_number(row['id'])
+            row['first'], row['last'] = int(row['first']), int(row['last'])
+            for column in OPTIONAL_LEDGER_COLUMNS:
+                row.setdefault(column, '')
+            if row['fixed_after'] != '':
+                if not re.fullmatch(r'[0-9]+', row['fixed_after']):
+                    raise ValueError(f"the fixed_after cell {row['fixed_after']!r} is no round number")
+                row['fixed_after'] = int(row['fixed_after'])
+            if row['severity'] not in severity_rank() or row['scope'] not in scope_words():
+                raise ValueError('unknown severity or scope')
+            if row['consequence'] not in ('', *consequence_words()):
+                raise ValueError('unknown consequence')
+            if row['disposition'] not in ('', *LEDGER_DISPOSITIONS) or row['override'] not in ('', OVERRIDE):
+                raise ValueError('unknown disposition or override')
+            row['location'] = parse_location(row['location'])
+        except (ValueError, TypeError) as error:
+            raise ValueError(f'ledger line does not parse ({error}): {line!r}') from None
+        rows.append(row)
+    return rows
+
+
+def table_lines(columns: tuple[str, ...], rows: list[dict]) -> list[str]:
+    """A Markdown table of ROWS under COLUMNS, each value written with cell()."""
+    lines = ['| ' + ' | '.join(columns) + ' |', '|' + '---|' * len(columns)]
+    return lines + ['| ' + ' | '.join(cell(row[column]) for column in columns) + ' |' for row in rows]
+
+
+def ledger_table(rows: list[dict]) -> list[str]:
+    return table_lines(LEDGER_COLUMNS, [dict(row, location=location_text(row['location'])) for row in rows])
+
+
+def dispositions_of(ledger: list[dict] | None) -> dict[str, str]:
+    return {row['id']: row['disposition'] for row in ledger or []}
+
+
+def replace_section(text: str, heading: str, body: list[str]) -> str:
+    """TEXT with the body of the `## heading` section replaced, up to the next heading of level two or one."""
+    lines = text.split('\n')
+    start = lines.index(heading)
+    prose = prose_flags(lines)
+    end = next((i for i in range(start + 1, len(lines)) if prose[i] and 0 < heading_level(lines[i]) <= 2), len(lines))
+    return '\n'.join(lines[:start + 1] + ['', *body, ''] + lines[end:])
+
+
+def set_frontmatter(text: str, key: str, value: str) -> str:
+    """TEXT with the top-level frontmatter line `key: ...` set to VALUE."""
+    end = text.index('\n---', 3)
+    head, rest = text[:end], text[end:]
+    head, count = re.subn(rf'(?m)^{re.escape(key)}:.*$', f'{key}: {value}', head, count=1)
+    if not count:
+        raise ValueError(f'the frontmatter has no {key} line')
+    return head + rest
+
+
+GIT_TIMEOUT = 5  # seconds for one git call: the archive gate has 10 seconds in all
+
+
+def git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, timeout=GIT_TIMEOUT)
+
+
+def resolve_commit(root: Path, rev: str) -> str | None:
+    """The full id of the commit that REV names, else None: a tree, a blob, an option word or no object at all."""
+    if not rev or rev.startswith('-'):
+        return None
+    result = git(root, 'rev-parse', '--verify', '--quiet', f'{rev}^{{commit}}')
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+# ------------------------------------------------------------------ changed text
+
+class ChangedText:
+    """The new side of `git diff -U0 --no-renames <base> <head>`: each hunk as (path, new-side start, count of new
+    lines), and each path of DELETED as (path, 0, 0)."""
+
+    def __init__(self, hunks: list, deleted: tuple[str, ...] = ()):
+        self.hunks: list[tuple[str, int, int]] = []
+        for hunk in hunks:
+            self.hunks.append((header_path(hunk.path), hunk.start, sum(1 for line in hunk.lines if line.added)))
+        self.hunks += [(path, 0, 0) for path in deleted]
+
+    def hunk_lines(self) -> list[str]:
+        """The lines of diff-hunks.txt: `<path> <new start> <count>`, sorted. The start and the count are the last
+        two fields, so a path can hold a space."""
+        return [f'{path} {start} {count}' for path, start, count in sorted(self.hunks)]
+
+def header_path(path: str) -> str:
+    """The path of a `+++` header as git names it. git C-quotes a path that holds a quote, a backslash or a control
+    character, and parse() then keeps the quotes and the `b/` prefix."""
+    if len(path) > 1 and path[0] == path[-1] == '"':
+        path = load_module('suite_review', SUITE_REVIEW).unquote_path(path)
+        return path[2:] if path.startswith('b/') else path
+    return path
+
+
+def changed_text(repo_root: Path, base: str, head: str, paths: list[str] | None = None) -> ChangedText:
+    """The changed text between two commits, limited to PATHS when given. Raises ValueError when the diff fails."""
+    if paths is not None and not paths:
+        return ChangedText([])
+    lint = load_module('review_lint', REVIEW_LINT)
+    result = git(repo_root, '--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff',
+                 base, head, '--', *(paths or []))
+    if result.returncode:
+        raise ValueError(f'git diff {base} {head} failed: {result.stderr.strip()}')
+    deleted = git(repo_root, '--literal-pathspecs', 'diff', '--no-renames', '--name-only', '-z', '--diff-filter=D', base, head,
+                  '--', *(paths or []))
+    if deleted.returncode:
+        raise ValueError(f'git diff {base} {head} failed: {deleted.stderr.strip()}')
+    return ChangedText(lint.parse(result.stdout), tuple(name for name in deleted.stdout.split('\0') if name))
+
+
+TASK_MARK = re.compile(r'(?m)^(\s*[-*+]\s+\[)[ xX](\])')
+
+
+def clear_task_marks(text: str) -> str:
+    """TEXT with the `[ ]` or `[x]` mark of each list item cleared, so two texts that differ only in marks are equal."""
+    return TASK_MARK.sub(r'\1 \2', text)
+
+
+def git_top(repo_root: Path) -> Path:
+    """The top of the git work tree that holds REPO_ROOT. Raises ValueError when git fails."""
+    top = git(repo_root, 'rev-parse', '--show-toplevel')
+    if top.returncode:
+        raise ValueError(f'git rev-parse --show-toplevel failed: {top.stderr.strip()}')
+    return Path(top.stdout.strip()).resolve()
+
+
+def diff_names(repo_root: Path, base: str, head: str, paths: list[str] | None = None) -> list[str]:
+    """The paths that differ between two commits, from the top of the repository, a moved file as its old and its new
+    path. PATHS limits them when given, and an empty PATHS gives none. Raises ValueError when git fails."""
+    if paths is not None and not paths:
+        return []
+    result = git(repo_root, '--literal-pathspecs', 'diff', '--no-renames', '--name-only', '-z', base, head, '--', *(paths or []))
+    if result.returncode:
+        raise ValueError(f'git diff {base} {head} failed: {result.stderr.strip()}')
+    return [name for name in result.stdout.split('\0') if name]
+
+
+DEFAULT_BRANCHES = ('origin/HEAD', 'origin/main')  # tried in order, and `main` when neither names a commit
+
+
+def default_branch(repo_root: Path) -> str:
+    """The default branch of the repository at REPO_ROOT: `origin/HEAD`, else `origin/main`, else `main`. `main` is
+    returned even when it names no commit, so a later merge base fails and the caller decides."""
+    for ref in DEFAULT_BRANCHES:
+        if resolve_commit(repo_root, ref):
+            return ref
+    return 'main'
+
+
+def merge_base(repo_root: Path, head: str, default_branch: str) -> str:
+    """The merge base of HEAD and DEFAULT_BRANCH. Raises ValueError when git fails."""
+    base = git(repo_root, 'merge-base', head, default_branch)
+    if base.returncode:
+        raise ValueError(f'git merge-base {head} {default_branch} failed: {base.stderr.strip()}')
+    return base.stdout.strip()
+
+
+def tracked_files(repo_root: Path, rev: str, folder: str) -> list[str]:
+    """The files that REV holds under FOLDER, both from the top of the repository. Raises ValueError when git fails."""
+    result = git(git_top(repo_root), 'ls-tree', '-r', '--name-only', '-z', rev, '--', folder)
+    if result.returncode:
+        raise ValueError(f'git ls-tree {rev} {folder} failed: {result.stderr.strip()}')
+    return [name for name in result.stdout.split('\0') if name]
+
+
+def change_files(repo_root: Path, head: str, default_branch: str) -> list[str]:
+    """The files that differ between HEAD and its merge base with DEFAULT_BRANCH. Raises ValueError when git fails."""
+    return diff_names(repo_root, merge_base(repo_root, head, default_branch), head)
+
+
+def uncommitted(repo_root: Path, change_root: Path) -> str | None:
+    """Why the files of the change differ from the head, else None: `git status` lists a file under the change root,
+    tracked or not, other than its review.md, or git fails. The merge writes review.md, so it does not count."""
+    result = git(repo_root, 'status', '--porcelain', '-z', '--untracked-files=all', '--no-renames', '--', str(change_root))
+    if result.returncode:
+        return f'git status failed: {result.stderr.strip()}'
+    try:
+        review, _ = change_paths(repo_root, change_root)
+    except ValueError as error:
+        return str(error)
+    listed = [entry[3:] for entry in result.stdout.split('\0') if entry]
+    return 'files of the change are not committed' if any(path != review for path in listed) else None
+
+
+# ------------------------------------------------------------------ exempt paths
+
+EXEMPT_FILE = 'openspec/review.json'
+DEFAULT_EXEMPT = ('docs/**',)
+
+
+def glob_pattern(glob: str) -> re.Pattern:
+    """GLOB as a regex over a path from the top of the repository: `**/` is any run of directories, `**` any text,
+    `*` any text without `/` and `?` one character other than `/`."""
+    parts, i = [], 0
+    while i < len(glob):
+        if glob.startswith('**/', i):
+            parts.append('(?:.*/)?')
+            i += 3
+        elif glob.startswith('**', i):
+            parts.append('.*')
+            i += 2
+        else:
+            parts.append({'*': '[^/]*', '?': '[^/]'}.get(glob[i], re.escape(glob[i])))
+            i += 1
+    return re.compile(''.join(parts))
+
+
+def exempt_globs(repo_root: Path, rev: str) -> tuple[str, ...]:
+    """The `exempt` globs of openspec/review.json at REV, never in the working tree, or DEFAULT_EXEMPT when REV holds
+    no such file. Raises ValueError on a file that is not a JSON object with a list of strings in `exempt`."""
+    if content_id(repo_root, rev, EXEMPT_FILE) == ABSENT:
+        return DEFAULT_EXEMPT
+    shown = git(repo_root, 'show', f'{rev}:{EXEMPT_FILE}')
+    if shown.returncode:
+        raise ValueError(f'git show {rev}:{EXEMPT_FILE} failed: {shown.stderr.strip()}')
+    try:
+        data = json.loads(shown.stdout)
+    except json.JSONDecodeError as error:
+        raise ValueError(f'{EXEMPT_FILE} at {rev} is not JSON: {error}') from None
+    globs = data.get('exempt') if isinstance(data, dict) else None
+    if not isinstance(globs, list) or not all(isinstance(glob, str) and glob for glob in globs):
+        raise ValueError(f'{EXEMPT_FILE} at {rev} holds no list of globs in `exempt`')
+    return tuple(globs)
+
+
+def exempt_paths(repo_root: Path, rev: str, change_root: Path, phase: str):
+    """A test of a path from the top of the repository: True when a change to it never makes a review stale. The
+    paths are the globs of exempt_globs() at REV, and in the implementation phase the change's own proposal.md and
+    design.md. The change's specs/ and openspec/review.json are never exempt. Raises ValueError as exempt_globs()."""
+    patterns = [glob_pattern(glob) for glob in exempt_globs(repo_root, rev)]
+    folder = change_root.resolve().relative_to(git_top(repo_root)).as_posix()
+    own = {f'{folder}/proposal.md', f'{folder}/design.md'} if phase == 'implementation' else set()
+
+    def exempt(path: str) -> bool:
+        if path == EXEMPT_FILE or path.startswith(f'{folder}/specs/'):
+            return False
+        return path in own or any(pattern.fullmatch(path) for pattern in patterns)
+    return exempt
+
+
+# ------------------------------------------------------------------ reviewed files
+
+REVIEWED_COLUMNS = ('path', 'content')
+ABSENT = 'absent'
+
+
+def content_id(repo_root: Path, rev: str, path: str, marks: bool = False) -> str:
+    """The content of PATH at REV: its blob id, or with MARKS the SHA-256 of its text with the task marks cleared,
+    or ABSENT when REV holds no such file."""
+    if marks:
+        shown = git(repo_root, 'show', f'{rev}:{path}')
+        if shown.returncode:
+            return ABSENT
+        return 'sha256:' + hashlib.sha256(clear_task_marks(shown.stdout).encode()).hexdigest()
+    blob = git(repo_root, 'rev-parse', '--verify', '--quiet', f'{rev}:{path}')
+    return blob.stdout.strip() if blob.returncode == 0 else ABSENT
+
+
+def change_paths(repo_root: Path, change_root: Path) -> tuple[str, str]:
+    """The paths of the change's review.md and tasks.md from the top of the repository, as git names them."""
+    folder = change_root.resolve().relative_to(git_top(repo_root)).as_posix()
+    return f'{folder}/review.md', f'{folder}/tasks.md'
+
+
+def reviewed_files(repo_root: Path, change_root: Path, head: str, default_branch: str) -> list[dict]:
+    """One row for each file of covered_files() at HEAD, with its content_id(): the tasks.md of the change by its
+    text with the marks cleared, and `absent` for a covered file that HEAD lacks. Raises ValueError when git fails or
+    HEAD has no merge base with DEFAULT_BRANCH, so a record always holds the files of the change."""
+    _, tasks = change_paths(repo_root, change_root)
+    return [{'path': path, 'content': content_id(repo_root, head, path, marks=path == tasks)}
+            for path in covered_files(repo_root, change_root, head, default_branch, strict=True)]
+
+
+def covered_files(repo_root: Path, change_root: Path, rev: str, default_branch: str, also=(), roots=(),
+                  strict: bool = False) -> list[str]:
+    """The files that the content rule covers at REV, in path order, the change's review.md left out: the files of
+    the change against DEFAULT_BRANCH, the files under the change root at REV and at each commit of ROOTS,
+    openspec/review.json, and the paths of ALSO. With no merge base, the change adds no files, or with STRICT it
+    raises ValueError. Raises ValueError when git fails."""
+    review, _ = change_paths(repo_root, change_root)
+    folder = review.rsplit('/', 1)[0]
+    try:
+        change = change_files(repo_root, rev, default_branch)
+    except ValueError:
+        if strict:
+            raise
+        change = []
+    under = [path for commit in (rev, *roots) for path in tracked_files(repo_root, commit, folder)]
+    return sorted({*change, *under, EXEMPT_FILE, *also} - {review})
+
+
+def reviewed_files_table(rows: list[dict]) -> list[str]:
+    return table_lines(REVIEWED_COLUMNS, rows)
+
+
+def reviewed_file_rows(text: str) -> list[dict] | None:
+    """The rows of `## Reviewed files`, or None when review.md has no such section."""
+    if '## Reviewed files' not in text.splitlines():
+        return None
+    return markdown_table(section(text, '## Reviewed files'))
+
+
+# ------------------------------------------------------------------ rounds
+
+ROUND_COLUMNS = ('round', 'phase', 'kind', 'head', 'digest', 'specs', 'verdict', 'new', 'repeats', 'regressions',
+                 'resolved', 'decision')
+PASS, CHECK, RETRY = 'pass', 'check', 'retry'  # the kinds of a round; an earlier record's kinds read as past rounds
+KNOWN_KINDS = (PASS, CHECK, RETRY, 'full', 'follow-up')  # the last two are the kinds of an earlier record
+LATER_KIND = {'plan': CHECK, 'implementation': RETRY}
+RETRY_CAP = 2  # retries of a verify pass; a failure in the last one escalates
+
+
+def round_lines(text: str | None) -> list[dict]:
+    """The rows of `## Rounds`. A row of an earlier record keeps the kind it has, or `full` with no kind column, and
+    reads as a past round: no rule of round_plan() counts it as a pass or a retry. A missing cell reads as empty.
+    Raises ValueError on a row that does not parse."""
+    rows = markdown_table(section(text, '## Rounds')) if text else []
+    for row in rows:
+        row['round'] = int(row['round'])
+        row['kind'] = row.get('kind') or 'full'
+        for column in ROUND_COLUMNS:
+            row.setdefault(column, '')
+        if row['kind'] not in KNOWN_KINDS:
+            raise ValueError(f"round {row['round']} has the kind {row['kind']!r}, not one of {', '.join(KNOWN_KINDS)}")
+    return rows
+
+
+def rounds_table(rows: list[dict]) -> list[str]:
+    return table_lines(ROUND_COLUMNS, rows)
+
+
+class RoundRefused(ValueError):
+    """A later round that round_plan() cannot start: the reason says what to do first."""
+
+
+# The artifacts a plan blocker can quote as what it breaks: a delta spec, the proposal, the clarify record or the goal.
+PLAN_BASIS = re.compile(r'specs/[^/]+/spec\.md|proposal\.md|clarify\.md|\.openspec\.yaml')
+SMALL_CAP = 3  # the most ADDED and MODIFIED requirements of a small change (design D7)
+BREAKING = re.compile(r'\bBREAKING\b')
+
+
+@dataclass(frozen=True)
+class ChangeSize:
+    """Whether a change is small, by `openspec show <change> --type change --json --deltas-only` and proposal.md: at
+    most SMALL_CAP ADDED or MODIFIED requirements, no REMOVED or RENAMED one, and no BREAKING item. REASON says why it
+    is small or not. GAP is set when the command failed, and the change then counts as not small, so the agents run."""
+    small: bool
+    reason: str
+    gap: str = ''
+
+
+def change_size(repo_root: Path, change_root: Path) -> ChangeSize:
+    """The ChangeSize of the change at CHANGE_ROOT."""
+    command = ['openspec', 'show', change_root.name, '--type', 'change', '--json', '--deltas-only']
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, cwd=repo_root, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return ChangeSize(False, 'the size is unknown', f'openspec show ({type(error).__name__})')
+    if result.returncode != 0:
+        return ChangeSize(False, 'the size is unknown', f'openspec show (exit {result.returncode})')
+    try:
+        deltas = json.loads(result.stdout)['deltas']
+        operations = [delta['operation'] for delta in deltas]
+    except (ValueError, KeyError, TypeError):
+        return ChangeSize(False, 'the size is unknown', 'openspec show (no deltas in its JSON)')
+    count = sum(1 for op in operations if op in ('ADDED', 'MODIFIED'))
+    proposal = change_root / 'proposal.md'
+    breaking = proposal.is_file() and bool(BREAKING.search(proposal.read_text(errors='replace')))
+    many = lambda n, what: f"{n} {what} requirement{'' if n == 1 else 's'}"
+    why = [many(count, 'added or modified')] if count > SMALL_CAP else []
+    why += [many(operations.count(op), op.lower()) for op in ('REMOVED', 'RENAMED') if op in operations]
+    why += ['a BREAKING item in proposal.md'] if breaking else []
+    if why:
+        return ChangeSize(False, f"not a small change: {', '.join(why)}")
+    return ChangeSize(True, f'a small change: {many(count, "added or modified")}, none removed or renamed and no '
+                            'BREAKING item, so the plan agents skip; --plan-pass starts them')
+
+
+@dataclass(frozen=True)
+class RoundPlan:
+    """The number and the kind of the next round. REPLACED is the latest round when this one reruns it. ATTEMPT counts
+    the verify rounds of the current run of the implementation phase: 1 for a pass, 2 and 3 for the two retries."""
+    number: int
+    kind: str
+    reason: str
+    replaced: dict | None
+    attempt: int = 1
+    skipped: bool = False  # a check of the plan phase of a small change, which no plan pass has read
+
+    def line(self) -> str:
+        return f'round {self.number}: {self.kind} ({self.reason})'
+
+
+def verify_run(earlier: list[dict]) -> list[dict]:
+    """The rounds of the current verify run: the latest pass of EARLIER and the retries after it, or [] when EARLIER
+    ends in a round of another kind."""
+    run = []
+    for row in reversed(earlier):
+        if row['kind'] not in (PASS, RETRY):
+            return []
+        run.insert(0, row)
+        if row['kind'] == PASS:
+            return run
+    return []
+
+
+def round_plan(rounds: list[dict], phase: str, head: str, digest: str, specs: str, repo_root: Path, change_root: Path,
+               full: bool = False, size: ChangeSize | None = None, plan_pass: bool = False, fixed: bool = False) -> RoundPlan:
+    """The kind of the next round, by these rules in order. With FULL it is a pass. A rerun, at the phase, head and
+    digest of the latest round, keeps the kind of that round, except that in the plan phase PLAN_PASS comes first: it
+    makes a pass when no plan pass has run, a rerun of a skipped check included, and is refused after one. Before any plan pass, a change that SIZE calls small gets a check that
+    records the plan pass as skipped, and any other change gets a pass, the first round as well as a later one of a
+    change that has grown past small. A later plan round is a check: spec_check.py alone. A later implementation round is a pass when the delta specs changed since the run
+    began (SPECS is their digest), when the latest verify round asked for no change, or when the phase has no verify
+    run yet; otherwise it is a retry of osr-verify on what failed. A retry raises RoundRefused when a file of the change
+    is not committed, when HEAD is the head of the latest round, and when the run already holds RETRY_CAP retries.
+    FIXED says that the ledger holds a row triaged fixed after the latest round: then an implementation round at the
+    head of a latest pass or retry that asked for a change is no rerun, and it raises RoundRefused, because the fixes
+    are not committed. Only a pass, a check or a retry can be replaced; a `full` or `follow-up` round of an older
+    record stays a past round."""
+    latest = rounds[-1] if rounds else None
+    replaced = latest if latest and latest['kind'] in (PASS, CHECK, RETRY) and \
+        (latest['phase'], latest['head'], latest['digest']) == (phase, head, digest) else None
+    number = latest['round'] if replaced else (latest['round'] + 1 if latest else 1)
+    earlier = [row for row in rounds if row['phase'] == phase and row is not replaced]
+    run = verify_run(earlier) if phase == 'implementation' else []
+    make = lambda kind, reason, attempt=1: RoundPlan(number, kind, reason, replaced, attempt)
+    if full:
+        return make(PASS, '--full')
+    if phase == 'plan' and plan_pass:
+        # before the rerun rule, so that --plan-pass at the head of a skipped round turns that round into the pass
+        passes = [row for row in earlier if row['kind'] in (PASS, 'full')]
+        if passes:
+            raise RoundRefused(f'the plan pass ran in round {passes[-1]["round"]}: a second agent pass needs '
+                               '--full --reason')
+        return make(PASS, '--plan-pass starts the plan agents')
+    if replaced and fixed and phase == 'implementation' and replaced['kind'] in (PASS, RETRY) \
+            and replaced['verdict'] == 'changes-requested':
+        raise RoundRefused(f'nothing changed since round {number} at {replaced["head"]}: commit the fixes first')
+    if replaced:
+        rerun = make(replaced['kind'], f'a rerun of round {number}', len(verify_run(earlier + [replaced])) or 1)
+        passes = [row for row in earlier if row['kind'] in (PASS, 'full')]
+        return dataclasses.replace(rerun, skipped=phase == 'plan' and rerun.kind == CHECK and not passes)
+    if phase == 'plan':
+        passes = [row for row in earlier if row['kind'] in (PASS, 'full')]
+        if not passes:
+            if size is not None and size.small:
+                return dataclasses.replace(make(CHECK, size.reason), skipped=True)
+            if size is not None and not size.gap:
+                return make(PASS, size.reason)
+            return make(PASS, 'no plan pass has run' if earlier else 'the first round of the phase')
+    if not earlier:
+        return make(PASS, 'the first round of the phase')
+    if phase == 'plan':
+        return make(CHECK, 'spec_check.py alone; a second agent pass needs --full --reason')
+    if not run:
+        return make(PASS, 'the first verify pass of the phase')
+    if run[-1]['specs'] != specs:
+        return make(PASS, 'the delta specs changed, so the count of retries starts again')
+    if run[-1]['verdict'] != 'changes-requested':
+        return make(PASS, f'round {run[-1]["round"]} asked for no change, so this pass reads the whole change')
+    if len(run) > RETRY_CAP:
+        raise RoundRefused(f'round {run[-1]["round"]} escalated after {RETRY_CAP} retries: the operator picks whether the '
+                           'spec, the code or the test is wrong. Change the delta specs, or pass --full --reason <why>')
+    reason = uncommitted(repo_root, change_root)
+    if reason:
+        raise RoundRefused(f'round {number} is a retry, and {reason}: commit the change first')
+    last = run[-1]['head']
+    if (resolve_commit(repo_root, head) or head) == (resolve_commit(repo_root, last) or last):
+        raise RoundRefused(f'nothing changed since round {run[-1]["round"]} at {last}: commit the fixes first')
+    return make(RETRY, f'retry {len(run)} of {RETRY_CAP}: osr-verify grades what failed in round {run[-1]["round"]}',
+                len(run) + 1)
+
+
+def has_not_run(matrix: list[dict]) -> bool:
+    """The not-run input of the verdict rule, shared by the merge and the gate."""
+    return any(row.get('verified') == 'not-run' for row in matrix)
+
+
+TRIAGE_CLOSED = frozenset({'accepted', 'deferred', 'refuted', 'duplicate'})  # closed by the operator
+CLOSED_DISPOSITIONS = TRIAGE_CLOSED | {'resolved'}
+
+
+def verdict_of(rows: list[dict], not_run: bool = False, dispositions: dict[str, str] | None = None) -> str:
+    """The verdict rule, shared by the merge and the gate.
+
+    It skips a row whose disposition (by row id) is accepted, deferred, refuted, duplicate or resolved; a row with no
+    disposition is open. Of the open rows, any blocker of any scope gives changes-requested. Otherwise an in-change
+    should-fix or a not-run matrix row gives approve-with-notes. Otherwise approve. A row with no `scope` is in-change."""
+    dispositions = dispositions or {}
+    open_rows = [row for row in rows if dispositions.get(row.get('id', '')) not in CLOSED_DISPOSITIONS]
+    if any(row['severity'] == 'blocker' for row in open_rows):
+        return 'changes-requested'
+    if not_run or any(row['severity'] == 'should-fix' and row.get('scope', 'in-change') == 'in-change' for row in open_rows):
+        return 'approve-with-notes'
+    return 'approve'
+
+
+def review_verdict(text: str) -> str:
+    """The verdict that review.md's own rows give: `## Findings`, the coverage matrix and the dispositions of
+    `## Ledger`. The gate and triage both read it. Raises ValueError on a table that does not parse."""
+    matrix = markdown_table(section(text, '## Coverage matrix'))
+    return verdict_of(findings_table(text), not_run=has_not_run(matrix), dispositions=dispositions_of(ledger_rows(text)))
+
+
+def strip_heredocs(cmd: str) -> str:
+    """Drop heredoc bodies: they are stdin for the command that opens them, not commands."""
+    out, pending = [], []
+    for line in cmd.split('\n'):
+        if pending:
+            term, dash = pending[0]
+            if (line.lstrip('\t') if dash else line) == term:
+                pending.pop(0)
+            continue
+        out.append(line)
+        for m in HEREDOC.finditer(line):
+            if line[m.start() - 1:m.start()] == '<':   # `<<<` is a here-string
+                continue
+            pending.append((m.group(2), m.group(0).startswith('<<-')))
+    return '\n'.join(out)

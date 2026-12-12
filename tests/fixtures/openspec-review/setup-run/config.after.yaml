@@ -1,0 +1,16 @@
+schema: spec-driven-reviewed
+
+context: |
+  A small command-line tool with a pytest suite.
+
+  One-test commands. pytest: uv run --with pytest python -m pytest -q <file>::<test>
+
+  Library rows. shell command reading: grepping/hooks/rg_hooklib.py (shell_stages, command_start)
+
+operations:
+  apply:
+    guidance:
+      - Before the final task group, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker
+  archive:
+    guidance:
+      - Archive only with an implementation-phase review.md whose verdict is not changes-requested; the sb plugin's gate refuses otherwise

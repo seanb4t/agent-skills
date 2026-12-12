@@ -1,0 +1,43 @@
+{
+ "kind": "review",
+ "agent": "osr-plan-fit",
+ "schema_version": 2,
+ "generated_at": "2026-11-07T19:00:00+00:00",
+ "change": "honest-change",
+ "phase": "plan",
+ "head": "0123456789abcdef0123456789abcdef01234567",
+ "status": "ok",
+ "findings": [
+  {
+   "id": "pfi-1",
+   "lens": "plan-fit",
+   "severity": "should-fix",
+   "consequence": "next-change",
+   "scope": "in-change",
+   "category": "duplication",
+   "claim": "tool/version.py repeats the flag loop of tool/cli.py.",
+   "evidence": [
+    {
+     "path": "tool/version.py",
+     "line": 8,
+     "quote": "if argv and argv[0] == '--version':"
+    }
+   ],
+   "action": "Call the cli.py loop and delete the copy.",
+   "confidence": 0.9,
+   "collapse": {
+    "target": "cli.parse_flags",
+    "location": "tool/cli.py",
+    "replaces": [
+     "tool/version.py:8",
+     "tool/cli.py:20"
+    ]
+   },
+   "duplication_kind": "change-vs-repo"
+  }
+ ],
+ "matrix": [],
+ "gaps": [],
+ "notes": [],
+ "questions": []
+}

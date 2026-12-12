@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/seanb4t/agent-skills/openspec-review/review_handoff_schema.json",
+  "title": "OpenSpec review lens envelope",
+  "description": "One JSON file per lens agent under the handoff directory. The phases object names the agents that a pass of each phase starts, and the later_rounds object names the agents of a later round by phase: none in a plan check, which runs spec_check.py alone, and osr-verify in an implementation retry, which grades only what failed. The retired_lenses list names the lenses of earlier records, which the gate and the merge still read. The agent_rules object gives an agent the severities it can write and the keys that only it and the other agents that list the key write. The plan_caps object caps the findings and the questions of an envelope of a plan agent. The deep object names the lens and the agent of the one sb-agent-skills:second-opinion pass that --deep adds to a pass of either phase: review_merge.py deep writes its envelope from a report of a reader of another model family, and it takes the rules of the phase agents, the plan rules in the plan phase and the severities of osr-verify in the implementation phase. The verify_categories object gives each category of osr-verify its severity and its consequence, and marks the test-honesty categories, whose finding cites the test by path and line. The lenses object maps each lens to its finding id prefix. The spec-lint lens has no agent: spec_check.py checks it, and the merge writes its failures as ctl-spec rows. The duplication_kinds object maps each duplication kind to the severities it allows. The phase_severities object maps a category to the severities it allows in each phase. The severity_definitions object defines each severity word, in the order of rank, the scope_definitions object defines each scope word, from the widest, and the consequence_definitions object defines each consequence word. A blocker or should-fix finding needs a consequence, and only a duplication finding or a decision-drift finding takes drift.",
+  "phases": {
+    "plan": ["plan-approach", "plan-fit", "plan-edges"],
+    "implementation": ["verify"]
+  },
+  "later_rounds": {"plan": [], "implementation": ["verify"]},
+  "retired_lenses": ["approach", "fit", "test-coverage", "test-honesty", "invariants"],
+  "agent_rules": {
+    "osr-verify": {"severities": ["blocker", "should-fix"], "keys": ["requirements"]},
+    "osr-plan-approach": {"keys": ["intent", "questions"]},
+    "osr-plan-fit": {"keys": ["questions"]},
+    "osr-plan-edges": {"keys": ["questions"]}
+  },
+  "plan_caps": {"findings": 10, "questions": 2},
+  "deep": {"lens": "second-opinion", "agent": "osr-second-opinion"},
+  "verify_categories": {
+    "open-task": {"severity": "blocker", "consequence": "unmet-requirement"},
+    "decision-drift": {"severity": "should-fix", "consequence": "drift"},
+    "invariant-elsewhere": {"severity": "blocker", "consequence": "wrong-behaviour"},
+    "mock-echo": {"severity": "blocker", "consequence": "false-test", "test": true},
+    "tautology": {"severity": "blocker", "consequence": "false-test", "test": true},
+    "no-assertion": {"severity": "blocker", "consequence": "false-test", "test": true},
+    "disabled": {"severity": "blocker", "consequence": "false-test", "test": true},
+    "constant": {"severity": "blocker", "consequence": "false-test", "test": true},
+    "vacuous-gate": {"severity": "blocker", "consequence": "false-test", "test": true},
+    "weak-assertion": {"severity": "should-fix", "consequence": "false-test", "test": true}
+  },
+  "lenses": {"spec-lint": "spe", "plan-approach": "pap", "plan-fit": "pfi", "plan-edges": "ped", "verify": "ver", "second-opinion": "sop"},
+  "duplication_kinds": {
+    "change-internal": ["should-fix"],
+    "change-vs-repo": ["should-fix"],
+    "third-copy": ["blocker", "note"],
+    "concept": ["should-fix"]
+  },
+  "phase_severities": {
+    "unaddressed": {"plan": ["blocker"], "implementation": ["should-fix"]}
+  },
+  "severity_definitions": {
+    "blocker": "A defect that makes the change wrong or unsafe. The change must not archive with it.",
+    "should-fix": "A defect with a stated consequence that the change can ship with. It asks for a fix.",
+    "suggestion": "An improvement the change can do without.",
+    "note": "Information that asks for no action."
+  },
+  "consequence_definitions": {
+    "wrong-behaviour": "A user or a caller gets a wrong result, a lost message or a crash.",
+    "unmet-requirement": "A scenario of the change's specs does not hold.",
+    "false-test": "A test passes with the behaviour it names broken.",
+    "next-change": "The next change of the plan or the proposal breaks on it.",
+    "drift": "Two copies of one rule, value or block can change apart, and then give different results, or the code departs from a decision of `design.md`."
+  },
+  "scope_definitions": {
+    "in-change": "The fix stays inside the change, as its proposal and design state it.",
+    "deviates-design": "The fix goes against a decision of `design.md` or a statement of `proposal.md`.",
+    "beyond-scope": "The fix grows the change past what `proposal.md` puts in its scope."
+  },
+  "type": "object",
+  "required": ["kind", "agent", "schema_version", "generated_at", "change", "phase", "head", "status", "findings", "matrix", "gaps", "notes"],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {"const": "review"},
+    "agent": {"enum": ["osr-plan-approach", "osr-plan-fit", "osr-plan-edges", "osr-verify", "osr-second-opinion"]},
+    "schema_version": {"const": 2},
+    "generated_at": {"type": "string", "minLength": 20},
+    "change": {"type": "string", "minLength": 1},
+    "phase": {"enum": ["plan", "implementation"]},
+    "head": {"type": "string", "pattern": "^[0-9a-f]{7,64}$"},
+    "status": {"$ref": "#/$defs/status"},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "matrix": {"type": "array", "items": {"$ref": "#/$defs/row"}},
+    "gaps": {"type": "array", "items": {"type": "string"}},
+    "notes": {"type": "array", "items": {"type": "string"}},
+    "requirements": {"type": "array", "items": {"$ref": "#/$defs/requirement"}},
+    "batch": {"type": "integer", "minimum": 1},
+    "questions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "intent": {"type": "array", "items": {"$ref": "#/$defs/intent"}}
+  },
+  "$defs": {
+    "lens": {"enum": ["spec-lint", "plan-approach", "plan-fit", "plan-edges", "verify", "second-opinion"]},
+    "status": {"enum": ["ok", "partial", "blocked", "not-applicable"]},
+    "severity": {"enum": ["blocker", "should-fix", "suggestion", "note"]},
+    "scope": {"enum": ["in-change", "deviates-design", "beyond-scope"]},
+    "consequence": {"enum": ["wrong-behaviour", "unmet-requirement", "false-test", "next-change", "drift"]},
+    "verified": {"enum": ["pass", "fail", "not-run"]},
+    "grade": {"enum": ["MET", "PARTIAL", "NOT MET"]},
+    "requirement": {
+      "type": "object",
+      "required": ["requirement", "grade", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "requirement": {"type": "string", "minLength": 1},
+        "grade": {"$ref": "#/$defs/grade"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "reason": {"type": "string"}
+      }
+    },
+    "evidence": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["path", "line", "quote"],
+          "additionalProperties": false,
+          "properties": {
+            "path": {"type": "string", "minLength": 1},
+            "line": {"type": "integer", "minimum": 1},
+            "quote": {"type": "string", "minLength": 1, "maxLength": 200}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["artifact", "heading", "quote"],
+          "additionalProperties": false,
+          "properties": {
+            "artifact": {"type": "string", "minLength": 1},
+            "heading": {"type": "string", "minLength": 1},
+            "quote": {"type": "string", "minLength": 1, "maxLength": 200}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["dependency", "path", "line", "quote"],
+          "additionalProperties": false,
+          "properties": {
+            "dependency": {"type": "string", "pattern": "^.+@[^@]+$"},
+            "path": {"type": "string", "minLength": 1},
+            "line": {"type": "integer", "minimum": 1},
+            "quote": {"type": "string", "minLength": 1, "maxLength": 200}
+          }
+        }
+      ]
+    },
+    "collapse": {
+      "type": "object",
+      "required": ["target", "location", "replaces"],
+      "additionalProperties": false,
+      "properties": {
+        "target": {"type": "string", "minLength": 1},
+        "location": {"type": "string", "minLength": 1},
+        "replaces": {"type": "array", "minItems": 2, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["id", "lens", "severity", "category", "claim", "evidence", "action", "confidence"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z]+-[0-9]+$"},
+        "lens": {"$ref": "#/$defs/lens"},
+        "severity": {"$ref": "#/$defs/severity"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "scope_basis": {"$ref": "#/$defs/evidence"},
+        "consequence": {"$ref": "#/$defs/consequence"},
+        "prior": {"type": "string", "pattern": "^R-[1-9][0-9]*$"},
+        "category": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+        "claim": {"type": "string", "minLength": 1},
+        "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}},
+        "action": {"type": "string", "minLength": 1},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "collapse": {"$ref": "#/$defs/collapse"},
+        "duplication_kind": {"type": "string", "minLength": 1}
+      }
+    },
+    "intent": {
+      "type": "object",
+      "required": ["item", "source", "requirements"],
+      "additionalProperties": false,
+      "properties": {
+        "item": {"type": "string", "minLength": 1},
+        "source": {"enum": ["goal", "what-changes"]},
+        "requirements": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "row": {
+      "type": "object",
+      "required": ["scenario", "covered_by", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario": {"type": "string", "minLength": 1},
+        "covered_by": {"type": "string"},
+        "status": {"enum": ["covered", "partial", "missing"]},
+        "verified": {"$ref": "#/$defs/verified"},
+        "reason": {"type": "string"}
+      }
+    }
+  }
+}

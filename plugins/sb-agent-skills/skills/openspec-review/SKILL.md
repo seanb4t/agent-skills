@@ -1,0 +1,472 @@
+---
+name: openspec-review
+description: Review an OpenSpec change with single-purpose review agents, with three plan reviewers in one plan pass and one verify agent that grades the implementation by evidence. The controller runs the tests first, checks the JSON handoffs, merges the findings and writes review.md with a verdict into the change directory. It runs in the main session, never as an agent. Use when the operator runs /sb-agent-skills:openspec-review <change> [plan|implementation] or $sb-agent-skills:openspec-review, and when the spec-driven-reviewed schema's apply instruction calls for it. The operator can also say "review the change", "run the plan review" or "run the implementation review".
+---
+
+# OpenSpec review
+
+You are the controller. You start the review agents, you run the tests, you
+run the scripts, and you fix nothing. Every quote and every verdict in
+`review.md` comes from a checked envelope or from a verification run you
+made. You read no agent transcript.
+
+If the `house-rules` skill is present, run its recall check first and
+print any `ENGRAM_UNAVAILABLE` banner. Without it, say that the recall
+step was skipped and go on.
+
+The scripts live under `${CLAUDE_SKILL_DIR}/scripts/`.
+Run each one with `uv run --script <path>`.
+
+## Lifecycle
+
+A change goes through eleven stages, in this order:
+
+1. The clarify step: before the specs, the author records the ask as `goal`
+   in `.openspec.yaml` and answers up to five questions in `clarify.md`.
+   OpenSpec blocks `specs` and `design` until `clarify.md` exists.
+2. The spec check: the prior step of a plan round runs `spec_check.py`. A
+   failure is a `ctl-spec` `blocker`, and no plan agent starts.
+3. The plan pass or its skip: one pass of the three plan agents, steps 1
+   to 6. A small change skips it, and the merge records `plan: skipped`.
+4. Decide: step 7.
+5. The `blocker` fixes: the author commits each fix, with `/opsx:update`
+   for the artifacts or `/opsx:apply` for the code. In the plan phase the
+   next round is a check: no agent starts, and `spec_check.py` alone checks
+   the fixed artifacts.
+6. Record: step 8.
+7. The implementation: `/opsx:apply`, which ticks a task only after its
+   `Verify with` command exits 0, then `/sb-agent-skills:suite-review` on the branch with
+   its fixes committed.
+8. The test runs: step 5, before the agent.
+9. The verify pass: `osr-verify` grades every requirement, steps 1 to 6,
+   then Decide and Record again.
+10. The verify retries: after the `blocker` fixes are committed, `osr-verify`
+    grades again only what failed, at most twice.
+11. The archive gate, or the escalation: after a round with no open
+    `blocker`, `/opsx:archive`. After the second failed retry the merge
+    escalates to the operator, who picks whether the spec, the code or the
+    test is wrong.
+
+## 1. Resolve the change and the phase
+
+Use the change name from the arguments. Without one, infer it from the
+conversation. If `openspec list --json` shows one active change, select
+it. Otherwise ask.
+
+Use the phase from the arguments. Without one, run:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py phase --base <default-branch> --repo-root <repository root>
+```
+
+If the diff from the default branch touches a path outside `openspec/`,
+it prints `implementation`. Otherwise it prints `plan`. Announce the
+change and the phase in one line.
+
+## 2. Prepare the handoff directory
+
+Set `head` to `git rev-parse HEAD`. Set `round` to the `round` of the
+change's `review.md` plus one, or 1 without that file or that key. Create
+`<scratchpad>/handoff/review-<change>-<phase>-r<round>/`. The scratchpad
+is the session scratchpad directory, else `${TMPDIR:-/tmp}/openspec-review/`.
+Each round has its own directory, so an agent finds no envelope of an
+earlier round. Write two things there:
+
+- `head.txt` with `head`.
+- `prompts/<agent>.txt`, one per agent of the round, with the prompt of
+  step 3. The files prove later that no artifact text was sent.
+
+The first round of a phase is a pass, and its agents are the agents of the
+phase. In the plan phase a later round is a check: it has no agent and no
+prompt file, the prior step runs `spec_check.py` alone, and you go to the
+merge (step 6). A second agent pass over a plan needs `--full --reason
+<why>`, which the operator asks for.
+
+A small change skips the plan pass. It is small when its delta specs hold at
+most 3 added or modified requirements, none removed or renamed, and
+`proposal.md` holds no `BREAKING` item. Its first plan round is a check, and
+the merge records `plan: skipped`. The prior step reads the size with
+`openspec show <change> --type change --json --deltas-only`; when that fails,
+the change counts as not small. When the operator asks for the plan agents on
+a small change, add `--plan-pass` to the prior step, the file list and the
+merge. It starts the one plan pass, and is refused once a pass has run. In the implementation phase a later
+round is a retry of `osr-verify`, after the author committed the fixes of
+the round before.
+
+In the implementation phase, run the tests first (step 5, before the
+agent), because the prior step needs `--runs`.
+
+After the prompt files exist, run the prior step:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py prior --change-root <change root> --handoff <handoff-dir> \
+  --phase <phase> --head <sha> --repo-root <repository root> --base <default-branch>
+```
+
+It prints the kind of the round: `round <n>: pass (<reason>)`,
+`round <n>: check (<reason>)` or `round <n>: retry (<reason>)`. In the plan
+phase its last line says whether the round starts the plan agents; when it
+says `starts no agent`, start none and go to the merge. A pass of the
+implementation phase allows two retries. The prior step exits 2 for a retry
+in four cases:
+
+- A file of the change is not committed.
+- Nothing was committed since the round before.
+- The pass and two retries all asked for a change, and the delta specs are
+  unchanged: the operator picks whether the spec, the code or the test is
+  wrong. A change to the delta specs starts a new pass, and so does
+  `--full --reason <why>`.
+- The head of the round before is no commit.
+
+Commit first, then run the round. If the operator asks for a new pass, add
+`--full --reason <why>` here, in the file list and in the merge. The prior
+step writes `<handoff-dir>/prior.json` with the ledger rows of earlier
+rounds. It adds these lines to each prompt file:
+
+- a `kind:` line
+- the uncommitted line, while files of the change are not committed
+- a `diff-hunks.txt:` line
+- a `verification-runs.txt:` line, in the implementation phase
+- a `retry requirements:` and a `retry rows:` line, in a retry
+- a `verify batch:` and a `verify requirements:` line, in each batch prompt
+  of a verify round with more than one batch
+- an `instructions:` line, in a round that starts agents
+- a `prior: <path>` line
+
+If it exits
+2, it names the action rows of the latest round that have no disposition.
+Stop the round and show the operator those ids: decide them first (step 7).
+
+In the plan phase the prior step then runs `spec_check.py` on the change and
+writes its failure lines to `<handoff-dir>/spec-check.txt`. It prints
+`spec check: clean`, or `spec check: <n> failures` with each line. With a
+failure, start no agent and write no `diff-files.txt`: go to the merge
+(step 6), which makes each line a `ctl-spec` `blocker`. Show the operator the
+lines. The author fixes the artifacts, and the next round runs the script
+again. If `spec_check.py` cannot read the change, the prior step exits 2 and
+says why.
+
+In a round that starts agents, the prior step runs `openspec instructions
+<artifact> --change <change> --json` and writes the output to
+`<handoff-dir>/instructions/<artifact>.json`: in a plan pass with
+`spec check: clean`, one file for each planning artifact, and in the
+implementation phase `apply.json`, whose `contextFiles` and `tasks` are what
+`osr-verify` reads. The plan agents judge each artifact against its file and
+ask for nothing past it. An artifact whose command fails is printed as
+`instructions gap:`, and the merge records it in the round's decision. Show
+the operator the gap and start the agents anyway.
+
+Then write `diff-files.txt` and `diff-hunks.txt` after the prior step, with
+the same arguments:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py files --change-root <change root> \
+  --phase <phase> --head <sha> --repo-root <repository root> --base <default-branch> --handoff <handoff-dir>
+```
+
+`diff-files.txt` lists the files that differ from the merge base with the
+default branch. `diff-hunks.txt` holds one `<path> <new start> <count>`
+line per changed range of those files, and `<path> 0 0` for a deleted
+file.
+
+## 3. Start the agents
+
+The agents of a pass come from the `phases` object of
+`scripts/review_handoff_schema.json`, by phase. The agents of a later round
+come from its `later_rounds` object, by phase: no agent in a plan check,
+and `osr-verify` alone in an implementation retry.
+Read both objects. This file does not repeat them.
+
+Start the agents of the round in one message, as `sb-agent-skills:osr-<name>`. In the
+implementation phase the prior step prints one `verify batch <k>:` line per
+batch. With more than one batch, it replaces `prompts/osr-verify.txt` with
+`prompts/osr-verify-<k>.txt`, one per batch, and keeps the original as
+`prompts/osr-verify.base`. Then start one `sb-agent-skills:osr-verify` for each
+`prompts/osr-verify-<k>.txt`, in the same message, each with the text of
+its file. Each prompt holds exactly these lines, and nothing else:
+
+```
+phase: <plan|implementation>
+change root: <absolute change root>
+repository root: <absolute repository root>
+handoff directory: <absolute handoff directory>
+head: <sha>
+diff-files.txt: <absolute path>
+now: <RFC 3339 UTC, from `date -u +%Y-%m-%dT%H:%M:%SZ`>
+fit rules: <absolute path of the repository rows, when config.yaml context names them>
+kind: <pass|retry, added by the prior command>
+The change artifacts are uncommitted: read them with the Read tool, not git show.
+diff-hunks.txt: <absolute path, added by the prior command>
+verification-runs.txt: <absolute path and the count of failed runs, added by the prior command in the implementation phase>
+retry requirements: <the requirements below MET, added by the prior command in a retry>
+verify batch: <the batch number, added by the prior command in a batch prompt>
+verify requirements: <the requirements of the batch, added by the prior command in a batch prompt>
+retry rows: <the fixed rows to check, added by the prior command in a retry>
+instructions: <absolute path of the instructions directory, added by the prior command>
+prior: <absolute path of prior.json, added by the prior command>
+```
+
+Write the lines up to `fit rules`. The prior command adds the last ten
+lines, and only the ones that apply. If the repository's
+`openspec/config.yaml` `context` has no library rows, drop the
+`fit rules` line. No artifact text and no diff text go in a prompt.
+Run the `date` command once and give every agent the same `now:` value.
+An agent has no clock, and it copies the value into `generated_at`.
+
+An agent type registers at session start. If the agent files were applied
+after this session started, the type is not registered. Stop and ask the
+operator to start a new session: a general-purpose agent has the `Bash`
+tool, and the tool grant is what keeps a reviewer from running tests.
+
+### A deep pass
+
+Run a deep pass only when the operator gives `--deep`. Without it, start no
+`sb-agent-skills:second-opinion` run. A deep pass belongs to a pass, never to a check or a
+retry, and starts after the agents of the pass, once their envelopes pass
+step 4. It is one read-only `sb-agent-skills:second-opinion` cycle on Codex, a model
+family other than the phase agents':
+
+```bash
+W=${CLAUDE_PLUGIN_ROOT}/skills/second-opinion/scripts/second_reader.py
+uv run $W preflight --reader codex
+uv run $W run --reader codex --focus-file <handoff-dir>/deep-focus.md \
+  --doc <artifact> ...            # the plan phase: each artifact of the change
+uv run $W run --reader codex --focus-file <handoff-dir>/deep-focus.md \
+  --base <default-branch>         # the implementation phase: the diff
+```
+
+Write `deep-focus.md` first, from facts and paths only: the change, the
+phase, the `goal` of `.openspec.yaml`, and the rules the merge holds the
+pass to. In both phases, an edge case outside the scenarios and
+`## Not covered` is minor, unless a stated requirement or scenario gives a
+wrong result on it, and an edge case that `## Not covered` lists gets no
+finding. In the plan phase: a blocker quotes the line of `proposal.md`,
+`clarify.md`, a delta spec or `.openspec.yaml` that it breaks, and the pass
+reports at most 10 findings. In the implementation phase: judge the code and
+the tests against the delta specs and the ask, and report only defects. Each
+finding cites a path and a line.
+
+The last line of the run names the cycle directory. Turn its report into
+an envelope:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py deep <cycle dir>/cycle-<n>.json \
+  --handoff <handoff-dir> --change-root <change root> --phase <phase> --head <sha> --repo-root <repository root>
+```
+
+It writes `osr-second-opinion.json` under the rules of the phase agents,
+and puts what those rules leave out in its notes. It refuses a report of a
+Claude reader and a cycle that did not finish. When the run or the command
+fails, tell the operator in one line and merge without the deep pass. Then
+check the envelope in step 4 like the others. A second deep pass on the
+same branch is the next `sb-agent-skills:second-opinion` cycle, which first asks for the
+triage of the findings of the cycle before.
+
+## 4. Check every envelope
+
+For each agent of the round, run the checker on its envelope. A verify
+batch `k` wrote `osr-verify-<k>.json`, so run it on each of those files:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/handoff_check.py <handoff-dir>/osr-<lens>.json --change-root <change root>
+```
+
+The hand-back gate of the plugin already ran the same checker on each
+envelope at hand-back. It sent an agent with a failing envelope back once.
+It reads the phase, the change root and the head from
+`prompts/<agent>.txt`, so write those files before you start the agents.
+This step still runs, because the gate passes what it cannot test.
+
+An agent that reached its turn limit left the last envelope it wrote, with
+`status: partial` and its unchecked items in `gaps`. Do not resume it: the
+merge reports the partial agent in `## Incomplete lenses`, and the verdict
+cannot be `approve`. A retry or a `--full` pass reruns it, and its `ctl-lens`
+row needs no disposition first. The prior step lets the row through, and the
+merge resolves it when the lens returns `ok`. A partial `osr-verify` also
+leaves `ctl-absent` and `ctl-ungraded` rows. They need no disposition before
+a verify pass or retry either. The merge resolves each one that it does not
+raise again, and its basis says why.
+
+If one fails, restart that agent once with the checker output appended
+to its prompt. If it fails again, leave the envelope out. The merge then
+refuses, and that refusal is the review's result.
+
+The merge also refuses an `ok` `osr-verify` envelope that grades no entry for
+a requirement it should grade, or in a retry grades one it should not: every
+ADDED and MODIFIED requirement in a pass, and the `retry requirements` in a
+retry. After this refusal, restart the agent once with one more prompt line:
+`The merge refused your requirements entries. Grade each requirement your
+instructions name, and no other.` Never append the refusal text, because it
+holds requirement headings. Then repeat steps 4 and 5 for the new envelope. A
+second refusal is the result of the review.
+
+## 5. Run the tests (implementation phase only)
+
+The tests run twice, and you write every run to
+`<handoff-dir>/verification-runs.txt`, one line each: `<exit code> <command>`.
+
+1. Before the agent, so that `osr-verify` reads the results: run the
+   `Verify with` command of each task of `tasks.md`. In a retry, also run
+   each test of the `## Coverage matrix` of `review.md` with status
+   `covered` or `partial`.
+2. After the agents: read the `matrix` of `osr-verify.json`, or of every
+   `osr-verify-<k>.json` of a batched round, take every row
+   with status `covered` or `partial` whose test has no run yet, and run it.
+   The merge marks a `covered` row whose test has no run `not-run`.
+
+Group the `covered_by` values by test runner. Run
+each row's test at `head` with the repository's one-test command for that
+runner. Give it the exact test id the row names (for pytest,
+`<file>::<Class>::<test>`). When a row names several tests, run each one
+alone: the row passes only when each named test has a run. The commands come from the `context` field of
+`openspec/config.yaml` (`apply.json` holds it). Without them, ask once and
+record the answer in the review's `## Verification runs`.
+
+A run that collects no test is a failed run, whatever its exit code:
+`python -m unittest -k <name>` exits 0 after running nothing, and pytest
+exits 5. Read the runner's output. If it ran no test, write exit code 1
+for that line. If a row cites a test name that its file does not define,
+the merge marks that row `not-run` on its own.
+
+You are the only test runner. No agent runs a test.
+
+## 6. Merge and report
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py merge <handoff-dir> \
+  --change-root <change root> --phase <phase> --head <sha> --repo-root <repository root> \
+  --base <default-branch> --runs <handoff-dir>/verification-runs.txt
+```
+
+Omit `--runs` in the plan phase. If the prior step had `--full --reason
+<why>`, add it here too. In the implementation phase, the merge also
+writes `## Reviewed files`. That record lets the archive gate
+accept the review after a squash merge. The script writes `review.md` into
+the change directory, or refuses with exit 2 and writes nothing. Show the
+operator these parts, and say where the file is:
+
+- the verdict line
+- the `## Incomplete lenses` section, in a file that has one
+- the `## Escalation` section, in a file that has one
+- the `## Requirements` table, in the implementation phase
+- the `## Findings` and `## Repeats` tables
+
+Report a refusal as it is.
+
+For each requirement graded `PARTIAL` or `NOT MET`, the merge adds a
+`ctl-requirement` `blocker`. A `MET` grade with no evidence counts as
+`NOT MET`. A matrix row graded `missing` or `partial` adds no row of its
+own: the grade of its requirement carries it. A retry keeps the grades and
+the matrix rows of the requirements it did not grade again.
+
+When the second retry still asks for a change, the merge writes
+`## Escalation` with what failed. Show it to the operator, who picks whether
+the spec, the code or the test is wrong: `/opsx:update` for the spec, or a
+fix of the code or the test, then a new pass with `--full --reason <why>`. The
+reason has 10 or more characters, and `## Rounds` records it.
+
+The merge keeps every row in `## Ledger` with a stable `R-<n>` id across
+rounds. A merge at the phase, head and artifact digest of the latest round
+replaces that round.
+
+The archive gate compares content. Take each file of `## Reviewed files`,
+each file of the change and each file under the change root. If one holds
+other content at the current commit, the review is stale. The exempt paths
+of `openspec/review.json`, the change's `review.md` and the checkbox marks
+of its `tasks.md` do not count. If the review is stale, run it again.
+
+Do not fix what the review found. A `changes-requested` verdict sends the
+author to `/opsx:update` for the artifacts or `/opsx:apply` for the code.
+
+## 7. Decide
+
+In the plan phase, show the operator the `## Questions` of `review.md`
+first: `decide` prints each as `question <agent>: <text>`. A plan agent
+asks at most two, and only what changes the built behaviour and what no
+artifact answers. The answers go into `clarify.md`. Then show the
+`## Intent` table, which maps each part of the ask to its requirements.
+
+Show each open row of the latest round with its `judge` cell and one
+recommended action, fix, log or none. Name the rule that gave the action.
+`decide` prints both for every open row:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py decide --change-root <change root>
+```
+
+| severity | recommendation |
+|---|---|
+| `blocker` | fix |
+| `should-fix` | fix when its consequence is `wrong-behaviour` or `unmet-requirement`, else log. A `judge` cell that flags `severity? suggestion` gives log. |
+| `suggestion` | log, into the review's one follow-up issue |
+| `note` | none |
+
+A fix is a commit the author makes now. A log is a `deferred` row in the
+one follow-up issue that Record opens. None leaves the row as it is. Only a
+`blocker` fix leads to a new pass. A `should-fix` fix is committed and
+recorded, and no new pass starts for it.
+
+The `judge` cell holds the flags of the judge, for example
+`scope? beyond-scope 0.81`. A flag is advice. The `severity? suggestion`
+exception is the one place where a flag changes a recommendation. A flag
+never changes a severity, a scope or the verdict.
+
+Ask the operator to accept or change each recommendation. Run no triage
+command before the operator answers. Ask once for the ticket target of the
+follow-up issue: `gh` (a GitHub issue) or `beads` (a bead). Never choose it
+yourself.
+
+When the operator changes a recommendation, record that row by hand:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage <R-id>... <disposition> --change-root <change root> --repo-root <repository root> \
+  [--evidence <R-id>] [--reason <text>] [--ticket gh|beads|none]
+```
+
+- `duplicate` takes `--evidence <R-id>`, the row it repeats.
+- `refuted`, `accepted` and `deferred` take `--reason`. Triage refuses a
+  reason that is too short. `accepted` and `deferred` take `--ticket`, and
+  `deferred` needs `gh` or `beads`.
+
+One command takes one or more row ids. It opens one ticket for all of its
+rows, and the body of the ticket lists every row. To accept every open row
+with one reason, run `triage --accept-open --reason <text> --ticket <target>`.
+Add `--severity <word>` to accept only the open rows of that severity.
+Triage recomputes the verdict and keeps the round. A closed `blocker` gets
+`operator override`. If a ticket fails, triage records nothing. Run the
+same command again after the fault clears.
+
+The rows with the action fix wait for their fix commits.
+
+## 8. Record
+
+After the author commits the fix of a row, record it:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage <R-id>... fixed --evidence <commit> --change-root <change root> --repo-root <repository root>
+```
+
+Run it only after the fix commit exists, because `--evidence` must name
+that commit. One command records every row that one commit fixes.
+
+Then log the rest with one command, with no operator step for each row:
+
+```bash
+uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage --defer-open --ticket gh|beads --change-root <change root> --repo-root <repository root> [--reason <text>]
+```
+
+`--defer-open` gives `deferred` to every open row that `decide` logs, and
+opens one follow-up issue that lists them all. Run it once. With no such
+row it prints `no open rows` and opens nothing. If the issue fails, it
+records nothing. Run it again after the fault clears.
+
+If a `blocker` was fixed, start the next round at step 1. In the plan
+phase it is a check, and in the implementation phase a retry, which grades
+again the requirements below `MET` and checks the rows fixed since the round
+before.
+
+After a plan round with no open `blocker`, recommend the implementation:
+`/opsx:apply`, then the implementation phase of this review. After an
+implementation round with no open `blocker`, recommend the archive gate. Never
+recommend a second pass. The operator can ask for one with
+`--full --reason <why>`.

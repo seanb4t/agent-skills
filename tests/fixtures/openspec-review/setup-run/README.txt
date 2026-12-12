@@ -1,0 +1,1 @@
+Recorded 2026-11-08 from a run of /sb-agent-skills:openspec-review-setup --with-context in a fixture repository (git init, one in-flight change on spec-driven). Inputs: the one-test command `uv run --with pytest python -m pytest -q <file>::<test>` and the library row `| grepping/hooks/rg_hooklib.py | shell_stages, command_start | shell command reading |`.
