@@ -514,6 +514,10 @@ class ReportFormatTest(PlanBase):
         self.assertIn(written['status'], sr.STATUS_ORDER)
         self.assertEqual(sr.SEVERITY_ORDER[0], 'blocker')
         self.assertTrue(written['findings'])
+        lanes = {lane['lane']: kinds(lane) for lane in fixture['lanes']}
+        self.assertTrue(written['lanes'])
+        for lane in written['lanes']:
+            self.assertEqual(kinds(lane), lanes[lane['lane']])
         known = set().union(*map(set, fixture['findings']))
         types = {key: type(value).__name__ for finding in fixture['findings'] for key, value in finding.items()
                  if value is not None}
