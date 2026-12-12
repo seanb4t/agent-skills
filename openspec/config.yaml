@@ -1,35 +1,54 @@
 schema: spec-driven-reviewed
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+# Constraints that an agent cannot infer from the code.
+context: |
+  Product: one plugin, sb-agent-skills, for Claude Code and for Codex. It
+  holds skills, agents, hooks and the Python scripts that they start. An
+  install copies only plugins/sb-agent-skills/, so nothing in the plugin can
+  depend on a file outside that directory.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+  Two harnesses: each design covers Claude Code and Codex, or states that a
+  part is for one of them. Codex replaces ${CLAUDE_PLUGIN_ROOT} and
+  ${CLAUDE_SKILL_DIR} only in a hook command, not in the text of a skill.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+  Public repository: an artifact holds no private host name, address, account
+  name, home directory path, credential or session link.
+
+  Site values: the plugin runs with no site value. A script reads a site value
+  from an environment variable and still works when the variable is not set.
+
+  Agents: agents/ is the source of each agent. `mise run render` generates the
+  files in the agents/ and codex-agents/ directories of the plugin.
+
+  Tests: a test covers only the code of this repository. No test proves the
+  behavior of GitHub, OpenSpec, uv or another tool. A fake command in
+  tests/fixtures/ takes the place of a real service.
+
+  Prose: artifacts and skill texts use plain English and follow the
+  simple-english rules.
+
+  One-test commands: pytest: `mise run test <file>::<class>::<test>`
+
+  Library rows: shell command reading: plugins/sb-agent-skills/skills/grepping/hooks/rg_hooklib.py (shell_stages, command_start).
+  git, gh and worktree calls: plugins/sb-agent-skills/skills/pr-triage/scripts/worktrees.py (run, git, gh_json, pull_request).
+  hook test helpers: tests/grepping_hooks.py (HookTestCase, run_hook, payload).
+  tools and commands: mise.toml ([tools], [tasks]).
+
+rules:
+  proposal:
+    - State what is out of scope
+    - Name each change that must merge first, and each external action, such as a change to repository settings
+  specs:
+    - Write each scenario so that a test of a script, or of a file of this repository, can decide it
+    - Name a capability for a durable behavior of the plugin, such as `pr-watch`, not for the work
+  design:
+    - Include a section "Degraded behavior" that says what happens when engram, codegraph or GitHub is unreachable
+    - For each fact about a third-party tool, give its source, or add a task that reads the current documentation first
+  tasks:
+    - End each task with a check that starts with "Make sure that" and names a command or an observable result
+    - Put the tests of a piece of work in the same task as that work
+    - If a task changes agents/, include `mise run render` in it
+    - If a change writes outside the repository or handles credentials, add a task that runs /sb-agent-skills:fable-security-review
 
 operations:
   apply:
