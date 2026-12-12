@@ -161,6 +161,32 @@ class ScriptTests(unittest.TestCase):
 
         self.assertEqual(prepare.prepare(PLUGIN / RESUME, PLUGIN, run=missing), 'FileNotFoundError')
 
+    def test_the_limit_of_the_prepare_hook_is_inside_the_hook_timeout(self):
+        prepare = load('prepare_environments', PLUGIN / PREPARE)
+        for harness in EXPECTED:
+            hooks = json.loads((PLUGIN / f'hooks/{harness}.json').read_text())['hooks']
+            timeout, = (hook['timeout'] for group in hooks['SessionStart'] for hook in group['hooks']
+                        if PREPARE in hook['command'])
+            with self.subTest(harness=harness):
+                self.assertLessEqual(prepare.LIMIT + 10, timeout)
+
+    def test_all_scripts_share_one_limit_and_a_script_with_no_time_left_is_named(self):
+        prepare = load('prepare_environments', PLUGIN / PREPARE)
+        limits = []
+
+        def recorded(argv, **more):
+            limits.append(more['timeout'])
+            return subprocess.CompletedProcess(argv, 0, '', '')
+
+        self.assertIsNone(prepare.prepare(PLUGIN / RESUME, PLUGIN, run=recorded, seconds=7))
+        self.assertEqual(prepare.prepare(PLUGIN / RESUME, PLUGIN, run=recorded, seconds=0), 'no time left')
+        self.assertEqual(limits, [7])
+        times = iter([0, prepare.LIMIT + 1])
+        with mock.patch.object(prepare, 'scripts', return_value=[PLUGIN / RESUME]), \
+                mock.patch.object(prepare, 'ROOT', PLUGIN), mock.patch('sys.stderr') as stderr:
+            self.assertEqual(prepare.main(clock=lambda: next(times)), 0)
+        self.assertIn(f'prepare_environments: {RESUME}: no time left', ''.join(call.args[0] for call in stderr.write.call_args_list))
+
     def test_the_prepare_hook_starts_uv_from_the_plugin_root_without_the_interpreter_variables(self):
         prepare = load('prepare_environments', PLUGIN / PREPARE)
         calls = []
