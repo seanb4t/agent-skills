@@ -201,13 +201,35 @@ def codex_model(brief, large_brief_tokens):
     return CODEX_MODEL, ''
 
 
-def codex_args(root, overrides, model, last_message):
-    return ['codex', 'exec', '--profile', 'second-reader', '--sandbox', 'read-only',
+def codex_agent(path=None):
+    """The instructions of the reader, read from the Codex agent file of this plugin. The run names no
+    profile of the site, so the instructions travel on the command line."""
+    path = Path(path or Path(__file__).resolve().parents[3] / 'codex-agents/second-reader.toml')
+    try:
+        instructions = tomllib.loads(path.read_text())['developer_instructions']
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError) as error:
+        raise ReaderError(f'cannot read the second-reader agent {path}: {type(error).__name__}') from None
+    if not isinstance(instructions, str) or not instructions.strip():
+        raise ReaderError(f'the second-reader agent {path} holds no instructions')
+    return instructions
+
+
+def codex_args(root, overrides, model, last_message, instructions):
+    return ['codex', 'exec', '--sandbox', 'read-only',
             '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
+            '-c', 'memories.generate_memories=false',
+            '-c', f'developer_instructions={json.dumps(instructions, ensure_ascii=False)}',
             '--disable', 'plugins', '--disable', 'hooks', '--ephemeral',
             '-m', model, '-c', f'model_reasoning_effort="{CODEX_EFFORT}"',
             '--output-schema', str(SCHEMA), '--json', '-o', str(last_message), '-C', str(root),
             *overrides, '-']
+
+
+def shown_args(argv):
+    """The argument list for a dry run, with the size of the agent definition or instructions in place of the text."""
+    return [f'<agents json, {len(arg)} characters>' if arg.startswith('{"second-reader"')
+            else f'<developer_instructions, {len(arg)} characters>' if arg.startswith('developer_instructions=')
+            else arg for arg in argv]
 
 
 def claude_allowed(web=False):
@@ -805,6 +827,12 @@ def preflight(reader, root, state=STATE, limits=None, run=subprocess.run, which=
         except ReaderError as error:
             out(f'mcp servers: BLOCKED {error}')
             failures += 1
+        try:
+            codex_agent(agent_file)
+            out('agent second-reader: instructions present')
+        except ReaderError as error:
+            out(f'agent: BLOCKED {error}')
+            failures += 1
     else:
         try:
             spent = check_budget(state, 'claude', limits['daily_usd'])
@@ -884,7 +912,7 @@ def run_cycle(args, root, repo, branch, directory, run, popen, out):
                               'rerun with --trust-project-config only after the operator agrees')
         overrides = check_codex_servers(root, run, web=args.allow_web)
         model, reason = codex_model(brief, args.large_brief_tokens)
-        argv = codex_args(root, overrides, model, last)
+        argv = codex_args(root, overrides, model, last, codex_agent())
         lane_limit = args.daily_tokens
     else:
         brief += claude_output_section()
@@ -894,8 +922,7 @@ def run_cycle(args, root, repo, branch, directory, run, popen, out):
         argv = claude_args('<mcp-config>', agents, effort, args.max_usd, args.allow_web)
         lane_limit = args.daily_usd
     if args.dry_run:
-        shown = [f'<agents json, {len(arg)} characters>' if arg.startswith('{"second-reader"') else arg for arg in argv]
-        out(json.dumps(shown, indent=1))
+        out(json.dumps(shown_args(argv), indent=1))
         if reason:
             out(f'model: {model} ({reason})')
         if args.reader == 'claude':

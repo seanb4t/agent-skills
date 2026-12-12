@@ -236,15 +236,28 @@ class ProjectConfigTest(unittest.TestCase):
 class CodexArgsTest(unittest.TestCase):
     def setUp(self):
         self.argv = sr.codex_args(Path('/repo'), sr.codex_overrides(['engram', 'fal']), sr.CODEX_MODEL,
-                                  Path('/state/last'))
+                                  Path('/state/last'), 'Read "the" brief.\nReport.')
 
     def test_every_restriction_is_on_the_command_line(self):
         joined = ' '.join(self.argv)
         for flag in ('--sandbox read-only', 'approval_policy="never"', '--disable plugins', '--disable hooks',
                      '--ephemeral', 'web_search="disabled"', 'mcp_servers.fal.enabled=false',
                      'mcp_servers.engram.enabled_tools=', '--output-schema', '--json',
-                     '--profile second-reader'):
+                     'memories.generate_memories=false'):
             self.assertIn(flag, joined)
+
+    def test_a_dry_run_shows_the_size_of_the_instructions_and_not_their_text(self):
+        shown = sr.shown_args(self.argv)
+        self.assertIn('<developer_instructions, 53 characters>', shown)
+        self.assertNotIn('Report', ' '.join(shown))
+        self.assertEqual(len(shown), len(self.argv))
+
+    def test_the_run_names_no_profile_of_the_site(self):
+        self.assertNotIn('--profile', self.argv)
+
+    def test_the_instructions_travel_as_a_toml_string(self):
+        override = next(arg for arg in self.argv if arg.startswith('developer_instructions='))
+        self.assertEqual(sr.tomllib.loads(override)['developer_instructions'], 'Read "the" brief.\nReport.')
 
     def test_the_brief_goes_on_stdin(self):
         self.assertEqual(self.argv[-1], '-')
@@ -260,6 +273,31 @@ class CodexArgsTest(unittest.TestCase):
         self.assertEqual(sr.codex_model('x' * 40, large_brief_tokens=1000)[0], sr.CODEX_MODEL)
 
 
+class CodexAgentTest(unittest.TestCase):
+    def read(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'second-reader.toml'
+            if text is not None:
+                path.write_text(text)
+            return sr.codex_agent(path)
+
+    def test_the_agent_file_of_the_plugin_holds_the_instructions(self):
+        instructions = sr.codex_agent()
+        self.assertTrue(instructions.startswith('# Second reader'), instructions[:40])
+
+    def test_the_instructions_are_the_body_of_the_claude_agent(self):
+        agents, _ = sr.claude_agent()
+        self.assertEqual(sr.codex_agent().strip(), agents['second-reader']['prompt'])
+
+    def test_a_file_that_cannot_give_instructions_is_refused(self):
+        for text, words in ((None, 'cannot read'), ('name = [', 'cannot read'), ('name = "x"\n', 'cannot read'),
+                            ('developer_instructions = 3\n', 'holds no instructions'),
+                            ('developer_instructions = "  "\n', 'holds no instructions')):
+            with self.subTest(text=text), self.assertRaises(sr.ReaderError) as raised:
+                self.read(text)
+            self.assertIn(words, str(raised.exception))
+
+
 class PreflightTest(unittest.TestCase):
     def test_missing_binary(self):
         lines = []
@@ -267,16 +305,23 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(code, sr.BLOCKED)
         self.assertIn('MISSING', lines[0])
 
-    def preflight(self, fake, state=None):
+    def preflight(self, fake, state=None, agent_file=None):
         lines = []
         with tempfile.TemporaryDirectory() as tmp:
             code = sr.preflight('codex', Path('/repo'), state or tmp, {'daily_tokens': 1000}, run=fake,
-                                which=lambda name: '/bin/' + name, out=lines.append, user_config=USER_CONFIG)
+                                which=lambda name: '/bin/' + name, out=lines.append, user_config=USER_CONFIG,
+                                agent_file=agent_file)
         return code, lines
 
     def test_healthy_codex(self):
         code, lines = self.preflight(FakeCodexMcp())
         self.assertEqual(code, sr.OK, lines)
+        self.assertIn('agent second-reader: instructions present', lines)
+
+    def test_a_missing_agent_file_blocks(self):
+        code, lines = self.preflight(FakeCodexMcp(), agent_file='/nowhere/second-reader.toml')
+        self.assertEqual(code, sr.BLOCKED)
+        self.assertTrue(any(line.startswith('agent: BLOCKED cannot read') for line in lines), lines)
 
     def test_stuck_server(self):
         code, lines = self.preflight(FakeCodexMcp(stuck={'fal'}))
