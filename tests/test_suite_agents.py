@@ -219,7 +219,8 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         for rule in ('name the state that the next step needs and the component that holds it',
                      'Read what a wait helper waits for: its name is no proof.',
                      'names the order of events in which the test fails with correct code',
-                     'is an `unproven-wait` `blocker` with the consequence `false-test`'):
+                     'is an `unproven-wait` `blocker` with the consequence `false-test`',
+                     'If you cannot name that order, write a line of `notes` and no finding.'):
             with self.subTest(rule):
                 self.assertIn(rule, section)
 
@@ -232,6 +233,9 @@ class SuiteAgentTemplateTests(unittest.TestCase):
                          'Read what a wait helper waits for: its name is no proof.',
                          'When the diff fixes a race in a test, or the diff or a commit message of the branch describes one, '
                          'search every test of the repository for the same wait.',
+                         "as a `major` finding at the test's path and line",
+                         'names the order of events in which the test fails',
+                         'Report each test that keeps the race as a `major` finding',
                          'Name the search in `notes`.'):
                 with self.subTest(harness=harness, rule=rule):
                     self.assertIn(rule, section)
