@@ -1356,7 +1356,7 @@ def merge(args) -> int:
         held = undo_replaced_round(text, ledger, round_no)
     kept, dropped = reread(envelopes, change_root, repo_root)
     findings = merge_findings(kept)
-    runs = read_runs(Path(args.runs) if args.runs else None)
+    runs = read_runs(Path(args.runs)) if args.runs and args.phase == 'implementation' else []
     requirements: list[dict] = []
     if args.phase == 'plan':
         rows_of_round = []  # the plan phase keeps no coverage matrix: spec_check.py maps each scenario to a task
