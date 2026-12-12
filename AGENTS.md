@@ -71,7 +71,7 @@ it.
   write in `.git/`.
 - The `eval` workflow runs the eval cases each week and on demand. It signs
   in to the Claude API with workload identity federation, so the repository
-  holds no API key. The four `ANTHROPIC_*` repository variables name the
+  holds no API key. The four `ANTHROPIC_*` repository secrets name the
   federation rule and its account.
 - An eval run deletes its transcript. To keep the transcript of a case, add
   `--keep-temp` to the command of the `eval` task.

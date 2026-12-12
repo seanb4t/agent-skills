@@ -2,8 +2,8 @@
 #
 # The job signs in to the Claude API with workload identity federation. GitHub gives the job a
 # short-lived identity token, and a federation rule of the Claude Console accepts that token. The
-# repository holds no API key. The four ANTHROPIC_* repository variables name the rule and its
-# account.
+# repository holds no API key. The four ANTHROPIC_* repository secrets name the rule and its
+# account. They are secrets so that a log does not show them.
 ---
 name: eval
 
@@ -31,10 +31,10 @@ jobs:
       # The job asks GitHub for the identity token.
       id-token: write
     env:
-      ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-      ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
-      ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-      ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+      ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
+      ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
+      ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
       DISABLE_AUTOUPDATER: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
