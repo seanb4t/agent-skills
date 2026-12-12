@@ -4,8 +4,3 @@ line-length = 120
 [lint]
 # Syntax errors and the pyflakes rules: undefined names, unused names and wrong format strings.
 select = ["E9", "F"]
-
-[lint.per-file-ignores]
-# Pull request 14 removes the unused imports of these two files. Delete this table after it merges.
-"tests/test_evidence_gate.py" = ["F401"]
-"tests/test_suite_agents.py" = ["F401"]
