@@ -1,0 +1,91 @@
+# Runs the eval cases of evals/ on a real model. A run costs money, so no pull request starts it.
+#
+# The job signs in to the Claude API with workload identity federation. GitHub gives the job a
+# short-lived identity token, and a federation rule of the Claude Console accepts that token. The
+# repository holds no API key. The four ANTHROPIC_* repository secrets name the rule and its
+# account. They are secrets so that a log does not show them.
+---
+name: eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      case:
+        description: A glob of case names
+        default: "*"
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # The job asks GitHub for the identity token.
+      id-token: write
+    env:
+      ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
+      ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
+      ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+      DISABLE_AUTOUPDATER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The action installs the tools of mise.toml at the versions of mise.lock. Claude Code is one
+      # of them.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.6
+          cache: false
+
+      # A run starts each shell command in the OS sandbox. On Linux the sandbox needs bubblewrap and
+      # socat. The sandbox makes a user namespace inside the one that bubblewrap makes. Ubuntu stops
+      # that in two places, and the job turns both off on this runner: the limit on user namespaces,
+      # and the AppArmor profile that Ubuntu loads for bubblewrap.
+      - name: Install the sandbox programs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          fi
+
+      # The identity token of GitHub lasts about five minutes, and Claude Code reads the file again
+      # for each sign-in. The loop keeps the file current for the full run. Only the loop gets the
+      # two variables that can ask GitHub for a token. The eval run does not get them.
+      - name: Run the eval cases
+        env:
+          CASE: ${{ inputs.case || '*' }}
+        run: |
+          export ANTHROPIC_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/anthropic-identity-token"
+          write_token() (
+            umask 077
+            curl -sS --fail -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
+              | jq -er .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new"
+            mv -f "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
+          )
+          write_token
+          while sleep 120; do write_token; done &
+          trap 'kill $!' EXIT
+          env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
+            mise run eval --threshold 0.66 "$CASE"
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-results
+          path: evals/results/
+          if-no-files-found: warn

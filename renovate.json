@@ -2,5 +2,13 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "Claude Code has a release on most days. Its update merges after the required check passes.",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["claude"],
+      "automerge": true
+    }
   ]
 }
