@@ -105,6 +105,8 @@ SECRET_LINE = re.compile(r'(?i)key|secret|token|passw|\bpw\s*[=:]|bearer|BEGIN [
 TYPE_LINE = re.compile(r'^\s*(?:(?:export\s+)?(?:class|interface|struct|enum|trait)\s+\w+|(?:export\s+)?type\s+\w+'
                        r'|@dataclass|\w+\s*=\s*(?:TypedDict|NamedTuple)\()')
 COMMENT_LINE = re.compile(r'^\s*(?:#(?![!]|\s*///|\s*(?:requires-python|dependencies)\b)|//|/\*|\*(?!\*?/)|""")')
+# The files that an agent loads as instructions, in any directory.
+INSTRUCTIONS = ('SKILL.md', 'AGENTS.md', 'CLAUDE.md')
 QUALITY = {'code': ('pr-review-toolkit:code-reviewer', 'pr-review-toolkit:silent-failure-hunter'),
            'test': ('pr-review-toolkit:pr-test-analyzer',)}
 LANES = ('lint', 'scope', 'impact', 'quality', 'security', 'second-reader')
@@ -189,7 +191,7 @@ def path_classes(path):
         classes.add('ci')
     if 'hooks' in parts[:-1] or 'hook' in name.lower():
         classes.add('hooks')
-    if (name in ('SKILL.md', 'AGENTS.md', 'CLAUDE.md')
+    if (name in INSTRUCTIONS
             or (suffix in DOC_EXT and (parts[0] == '.agents' or 'skills' in parts[:-1]))
             or any(part in ('agents', 'codex-agents') for part in parts[:-1])):
         classes.add('agent-instructions')
@@ -206,8 +208,11 @@ def path_classes(path):
 
 def docs_only(path):
     """Prose that no tool reads: a file under docs/ or openspec/, or the README or changelog at the root.
-    A README elsewhere can sit in a directory that an agent or a tool reads."""
+    A README elsewhere can sit in a directory that an agent or a tool reads, and an agent reads an
+    instruction file in any directory."""
     parts = PurePosixPath(path).parts
+    if parts[-1] in INSTRUCTIONS:
+        return False
     name = parts[-1].upper()
     return parts[0] in ('docs', 'openspec') or (len(parts) == 1 and name.startswith(('README', 'CHANGELOG')))
 
