@@ -49,8 +49,21 @@ flag "--max-cost <usd>" help="Start no more runs after this cost in US dollars" 
 '''
 # `mise which` finds the pinned Claude Code when another one is first on the path. The fixtures of the osr-verify cases
 # need Python and jsonschema, and a scaffold script gets only the path of this task, so uv puts both on it. The
-# osr-verify agent writes its report with Write.
-run = 'PATH="$(pwd -P)/tests/fixtures/evals/bin:$PATH" uv run --no-project --python 3.14 --with jsonschema "$(mise which claude)" plugin eval . --case "${usage_case}" --threshold "${usage_threshold}" --runs "${usage_runs}" --ablation none --model sonnet -j 4 --scaffold --allow-tools Bash Write --trust-plugin --no-publish --max-cost-usd "${usage_max_cost}"'
+# osr-verify agent writes its report with Write. `eval_report.py` keeps what the agents wrote, and then removes the
+# directories of `--keep-temp`.
+run = '''
+results="evals/results/$(date -u +%Y-%m-%dT%H-%M-%SZ)"
+status=0
+PATH="$(pwd -P)/tests/fixtures/evals/bin:$PATH" uv run --no-project --python 3.14 --with jsonschema "$(mise which claude)" \
+  plugin eval . --case "${usage_case}" --threshold "${usage_threshold}" --runs "${usage_runs}" --ablation none --model sonnet \
+  -j 4 --scaffold --allow-tools Bash Write --trust-plugin --no-publish --max-cost-usd "${usage_max_cost}" --keep-temp \
+  --output-dir "$results" || status=$?
+if [ -f "$results/aggregate-result.json" ]; then
+  uv run --no-project --python 3.14 scripts/eval_report.py "$results"
+  echo "Summary: $results/summary.md"
+fi
+exit "$status"
+'''
 
 [tasks.check]
 description = "Run each check of the repository. CI runs this task"
