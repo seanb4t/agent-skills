@@ -59,7 +59,7 @@ None.
 
 ## Not covered
 
-- A bill for no person.
+- A number of persons below one.
 - A bill below zero.
 """,
     'openspec/changes/split-bill/specs/split-bill/spec.md': """
