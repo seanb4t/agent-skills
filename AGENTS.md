@@ -35,6 +35,9 @@ it.
 - An install copies only `plugins/sb-agent-skills/`. A script finds the
   files of the plugin through the plugin root that the agent gives it, never
   through a fixed path.
+- A skill text starts a script of the plugin through
+  `${CLAUDE_PLUGIN_ROOT}/scripts/run-script`, never with `uv run`. `uv run`
+  reads the working directory, which can be a repository of another person.
 - The plugin must run with no site value. A script reads a site value from
   an environment variable. If the variable is not set, the script still
   works.
@@ -52,6 +55,8 @@ it.
 - `plugins/sb-agent-skills/agents/` and
   `plugins/sb-agent-skills/codex-agents/` are generated. Edit `agents/`,
   then run `mise run render`.
+- A script with a dependency has a lock file next to it. After a change to
+  its metadata block, run `uv lock --script <path>` and commit both files.
 - After a change to `[tools]` in `mise.toml`, run
   `mise lock --platform linux-x64,linux-arm64,macos-arm64`. Commit
   `mise.lock` and `.mise/locks/` with it.
