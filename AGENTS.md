@@ -62,26 +62,4 @@ it.
   `openspec schema which spec-driven-reviewed` finds it.
 - `openspec instructions <artifact> --change <name>` prints the rules of
   `openspec/config.yaml` for an artifact. Run it before you write one.
-- `claude plugin eval` reads the cases of `evals/`. The page "Test plugins
-  with evals" of the Claude Code documentation gives the format of a case.
-- An eval run starts each shell command in the OS sandbox. In the sandbox, a
-  command can read the repository. It cannot read `/tmp`, and on macOS it
-  cannot read the home directory. Write a fake command for a case as a POSIX
-  shell script in `tests/fixtures/evals/bin/`. A command of a run cannot
-  write in `.git/`.
-- The `fixture.py` of an `osr-verify-*` case gives the files and the recorded
-  test runs of a small project. `osr_verify_fixture.py` in
-  `tests/fixtures/evals/bin/` builds the project from it, and its docstring
-  gives the format. This program runs before the eval run and outside the
-  sandbox, so it can be Python. Make sure that the defect of a new fixture is
-  real, and that each recorded run has the same exit code when you run it.
-- The `eval` workflow runs the eval cases on demand. Each week it runs only
-  the cases that a change affected, and every four weeks it runs each case.
-  `python3 scripts/eval_cases.py origin/main` names the affected cases of your
-  branch. When you add cases for another skill or agent, add its files to
-  `DEPENDS` in that script.
-- The `eval` workflow signs in to the Claude API with workload identity
-  federation, so the repository holds no API key. The four `ANTHROPIC_*`
-  repository secrets name the federation rule and its account.
-- An eval run deletes its transcript. To keep the transcript of a case, add
-  `--keep-temp` to the command of the `eval` task.
+- Before you write, change or run an eval case, read `evals/README.md`.
