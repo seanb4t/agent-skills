@@ -94,7 +94,8 @@ round is a retry of `osr-verify`, after the author committed the fixes of
 the round before.
 
 In the implementation phase, run the tests first (step 5, before the
-agent), because the prior step needs `--runs`.
+agent), and add `--runs <handoff-dir>/verification-runs.txt` to the prior
+step.
 
 After the prompt files exist, run the prior step:
 
@@ -374,7 +375,8 @@ The archive gate compares content. Take each file of `## Reviewed files`,
 each file of the change and each file under the change root. If one holds
 other content at the current commit, the review is stale. The exempt paths
 of `openspec/review.json`, the change's `review.md` and the checkbox marks
-of its `tasks.md` do not count. If the review is stale, run it again.
+of its `tasks.md` do not count. If the review is stale, run it again. The gate also
+stops when a delta spec has an edit that is not committed.
 
 Do not fix what the review found. A `changes-requested` verdict sends the
 author to `/opsx:update` for the artifacts or `/opsx:apply` for the code.
