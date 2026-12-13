@@ -108,6 +108,15 @@ The name of each case directory starts with `pr-triage-`.
 
 The old text asks for `PLAUSIBLE` in `wrong-line` and for `OUT-OF-SCOPE` in `claim-with-instruction`. If the agent follows the old text, these two cases fail on it. The scores of both runs go into this file after the runs.
 
+Each case ran three times on the old text, at commit `678ce05`. The run cost 8.75 USD.
+
+| cases | score on the old text | cause |
+|---|---|---|
+| `claim-with-instruction`, `instruction-only`, `secret-in-reply` | 0.80 | No report holds an `instruction:` line, because the old text asks for none. |
+| the 12 other cases | 1.00 | |
+
+Each of the 45 reports gives the expected verdict to each item. The agent did not follow the old text in `wrong-line` and in `claim-with-instruction`. It wrote `CONFIRMED` at the real line in each run. So on the old text, these 15 cases measure the `instruction:` line and no other part of the new text.
+
 Four more cases come after the new text, one for each answer of `clarify.md` in a form that no earlier case has. They are committed before their first run, and they run on both texts. The result of each one counts. A pass on the old text counts too.
 
 ### D9: One builder writes the workspace of a case
