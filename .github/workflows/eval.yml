@@ -4,6 +4,10 @@
 # short-lived identity token, and a federation rule of the Claude Console accepts that token. The
 # repository holds no API key. The four ANTHROPIC_* repository secrets name the rule and its
 # account. They are secrets so that a log does not show them.
+#
+# The weekly run starts only when the plugin, the cases or their fixtures changed after the last full
+# run that passed, or when that run is more than 28 days old. A new version of Claude Code alone
+# starts no run, because it has a release on most days. The age limit covers it.
 ---
 name: eval
 
@@ -23,9 +27,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  eval:
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The job reads the list of artifacts.
+      actions: read
+    outputs:
+      run: ${{ steps.changes.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # A full run that passed leaves the artifact `eval-full-pass`. If there is none, or if git does
+      # not know its commit, the cases run.
+      - name: Look for changes after the last full run that passed
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=eval-full-pass&per_page=100" --jq '
+              [.artifacts[] | select(.workflow_run.head_branch == "main")] | max_by(.created_at)
+              | select(. != null and now - (.created_at | fromdate) < 28 * 86400) | .workflow_run.head_sha')
+            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- plugins/sb-agent-skills evals tests/fixtures/evals; then
+              run=false
+            fi
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  eval:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       # The job asks GitHub for the identity token.
@@ -66,9 +105,8 @@ jobs:
       # two variables that can ask GitHub for a token. The eval run does not get them. After a
       # refresh that fails, the file keeps the last token and the loop tries again.
       #
-      # Each case runs one time, to limit the cost of a week. The score of a run is the part of its
-      # graders that passed, so a lower threshold than 1.0 hides a failed grader. After a failure,
-      # run the case again with the three runs of the `eval` task before you change anything.
+      # Each case runs three times. Its score is the mean part of its graders that passed. The
+      # threshold lets one run of a case miss one grader, and not all three.
       - name: Run the eval cases
         env:
           CASE: ${{ inputs.case || '*' }}
@@ -87,7 +125,7 @@ jobs:
           done &
           trap 'kill $!' EXIT
           env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
-            mise run eval --runs 1 --threshold 1.0 --max-cost 10 "$CASE"
+            mise run eval --runs 3 --threshold 0.9 --max-cost 30 "$CASE"
 
       - name: Keep the results
         if: ${{ !cancelled() }}
@@ -96,3 +134,10 @@ jobs:
           name: eval-results
           path: evals/results/
           if-no-files-found: warn
+
+      - name: Mark a full run that passed
+        if: ${{ success() && (inputs.case || '*') == '*' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-full-pass
+          path: evals/results/

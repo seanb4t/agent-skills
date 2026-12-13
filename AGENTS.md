@@ -75,7 +75,9 @@ it.
   gives the format. This program runs before the eval run and outside the
   sandbox, so it can be Python. Make sure that the defect of a new fixture is
   real, and that each recorded run has the same exit code when you run it.
-- The `eval` workflow runs the eval cases each week and on demand. It signs
+- The `eval` workflow runs the eval cases on demand. It also runs them each
+  week if the plugin, the cases or their fixtures changed, and at the latest
+  four weeks after the last full run that passed. It signs
   in to the Claude API with workload identity federation, so the repository
   holds no API key. The four `ANTHROPIC_*` repository secrets name the
   federation rule and its account.
