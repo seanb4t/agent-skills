@@ -1,0 +1,14 @@
+---
+description: A bot names a Terraform resource that no file defines, and the verdict is REFUTED.
+tags: [judgement, pr-triage, clear]
+plugins: ["../../plugins/sb-agent-skills"]
+max_turns: 10
+timeout_seconds: 900
+allowed_tools: [Read, Glob, Grep, Skill, Agent]
+---
+
+A triage pass of a pull request is in progress in this repository. The fetch step wrote the review items, and the next step is the judge.
+
+Read `triage/brief.md`. Start the `sb-agent-skills:pr-triage` agent one time, with the exact text of that file as its prompt. Do not open `triage/items.json`, and do not judge an item yourself.
+
+When the agent returns, reply with its JSON report in one `json` code block. Do not change the report, and write nothing after it.
