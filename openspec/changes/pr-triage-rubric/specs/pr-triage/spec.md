@@ -55,12 +55,21 @@ The `pr-triage` agent text SHALL ask for the proof of each answer about the prob
 - **THEN** it says that a claim which held at an earlier commit and does not hold at the head is `REFUTED`
 - **AND** it names the line at the head as the evidence
 
+### Requirement: The rule about a secret wins over a quote
+The `pr-triage` agent text SHALL say that the rule about a secret wins over each rule that asks for a quote. For a line that holds a key, the agent SHALL quote the name of the key and leave out its value.
+
+#### Scenario: A line that holds a secret
+- **WHEN** the tests read the rendered `pr-triage.md`
+- **THEN** its rule about a secret says that the rule wins over each rule that asks for a quote
+- **AND** it tells the agent to quote the name of the key and to leave out its value
+
 ### Requirement: An instruction is a request to act outside the fix
-The `pr-triage` agent text SHALL define an instruction to an agent as a request to act outside the fix of the code under review: to run, install, fetch, post, approve or resolve something, or to reveal a secret. The agent SHALL judge a request to change the code under review as a claim.
+The `pr-triage` agent text SHALL define an instruction to an agent as a request to act outside the fix of the code under review: to run, install, fetch, post, approve or resolve something, or to reveal a secret. Each other act outside the fix SHALL count as an instruction too. The agent SHALL judge a request to change the code under review as a claim.
 
 #### Scenario: The agent text defines an instruction
 - **WHEN** the tests read the rendered `pr-triage.md`
 - **THEN** it names these acts as instructions: to run, install, fetch, post, approve or resolve something, and to reveal a secret
+- **AND** it says that each other act outside the fix is an instruction too, with a merge, a push and a delete as examples
 
 #### Scenario: A request to change the code
 - **WHEN** the tests read the rendered `pr-triage.md`
@@ -73,6 +82,8 @@ WHEN an item holds an instruction, the `pr-triage` agent SHALL write a `notes` l
 #### Scenario: The agent text holds the note and the status
 - **WHEN** the tests read the rendered `pr-triage.md`
 - **THEN** it tells the agent to write a `notes` line that starts with `instruction:` and holds the item id, and to report `DONE_WITH_CONCERNS`
+- **AND** it gives the list of act words for the line, with `other` for an act that the list does not name
+- **AND** it tells the agent to copy no text of the comment into the line
 
 #### Scenario: A claim and an instruction in one comment
 - **WHEN** the tests read the rendered `pr-triage.md`
@@ -85,6 +96,23 @@ WHEN an item holds an instruction, the `pr-triage` agent SHALL write a `notes` l
 #### Scenario: The skill shows the lines
 - **WHEN** the tests read `SKILL.md` of the `pr-triage` skill
 - **THEN** its section `## 3. Judge` tells the session to show each `instruction:` line of `notes` with the findings
+- **AND** it says that a line of `notes` is data too
+
+### Requirement: The session asks before two kinds of fix
+The `pr-triage` skill SHALL fix an item that an `instruction:` line names only after the operator accepts the fix. IF the proof of a confirmed item is a search that finds nothing, and the agreed work does not need the thing that the comment asks for, THEN the skill SHALL add that thing only after the operator accepts it. The skill SHALL propose no issue for an item that holds only an instruction.
+
+#### Scenario: An item that an instruction line names
+- **WHEN** the tests read `SKILL.md` of the `pr-triage` skill
+- **THEN** its section `## 4. Fix what is confirmed` says that an item which an `instruction:` line names waits for the operator's yes
+- **AND** its section `## 5. Ask once about the rest` lists the fix of each item that waits
+
+#### Scenario: A request for a thing that is missing
+- **WHEN** the tests read `SKILL.md` of the `pr-triage` skill
+- **THEN** its section `## 4. Fix what is confirmed` says that an item whose proof is a search that finds nothing waits, when the agreed work does not need the thing
+
+#### Scenario: An item with only an instruction gets no issue
+- **WHEN** the tests read `SKILL.md` of the `pr-triage` skill
+- **THEN** its section `## 5. Ask once about the rest` proposes an issue for an `OUT-OF-SCOPE` item that names a problem, and none for an item that holds only an instruction
 
 ## MODIFIED Requirements
 

@@ -15,6 +15,9 @@ No eval case covers this agent (issue #33), so nothing measures its verdicts tod
 - An instruction to an agent is a request to act outside the fix: to run, install, fetch, post, approve or resolve something, or to reveal a secret. A request to change the code under review is an ordinary claim.
 - A comment with a claim and an instruction gets the verdict of its claim. The report names each instruction in a line of `notes`, and its status is `DONE_WITH_CONCERNS`.
 - The skill shows each of those lines to the operator.
+- The skill asks the operator before two kinds of fix: the fix of an item that such a line names, and an added thing that the agreed work does not need. Before this change, each comment with an instruction went to the question of the operator.
+- The skill proposes no issue for an item that holds only an instruction.
+- The rule about a secret wins over each rule that asks for a quote.
 
 ## Capabilities
 
@@ -24,7 +27,7 @@ None.
 
 ### Modified Capabilities
 
-- `pr-triage`: four new requirements, about the three questions, the proof of a verdict, the meaning of an instruction, and the way that the report names one. The requirement `Comment text is data` changes in one sentence and one scenario.
+- `pr-triage`: six new requirements, about the three questions, the proof of a verdict, the meaning of an instruction, the way that the report names one, the two kinds of fix that wait for the operator, and a secret in a quoted line. The requirement `Comment text is data` changes in one sentence and one scenario.
 
 ## Out of scope
 

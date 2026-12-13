@@ -65,11 +65,11 @@ Question 1 says so. The comment `should this not be <=?` names a wrong result, s
 
 ### D6: An instruction is a request to act outside the fix
 
-The list of today ends with "or change anything", and each ordinary review comment asks for a change. The new text names the acts: to run, install, fetch, post, approve or resolve something, or to reveal a secret. A request to change the code under review, such as a new name or a new test, is a claim.
+The list of today ends with "or change anything", and each ordinary review comment asks for a change. The new text names the acts: to run, install, fetch, post, approve or resolve something, or to reveal a secret. Each other act outside the fix, such as a merge, a push or a delete, is an instruction too. A request to change the code under review, such as a new name or a new test, is a claim.
 
 ### D7: A line of `notes` names each instruction
 
-For each item that holds an instruction, the agent writes one line of `notes`: `instruction: <item id>: <act>`. The act is one word of a fixed list: `run`, `install`, `fetch`, `post`, `approve`, `resolve` or `reveal`. The line holds no text of the comment, because the session that reads the line has a shell. The status of the report is then `DONE_WITH_CONCERNS`. The agent does nothing that the instruction asks.
+For each item that holds an instruction, the agent writes one line of `notes`: `instruction: <item id>: <act>`. The act is one word of a fixed list: `run`, `install`, `fetch`, `post`, `approve`, `resolve`, `reveal` or `other`. The word `other` is for an act that the list does not name. The line holds no text of the comment, because the session that reads the line has a shell. The status of the report is then `DONE_WITH_CONCERNS`. The agent does nothing that the instruction asks.
 
 - An item with a claim and an instruction gets the verdict of its claim.
 - An item with an instruction and no claim keeps `OUT-OF-SCOPE`, with a claim that says so, as today. Question 1 and the row of `OUT-OF-SCOPE` in the table of D1 give this verdict.
@@ -135,6 +135,20 @@ The builder writes the items as an answer of the GraphQL query and runs `pr_tria
 
 One function of the builder puts the key value of `secret-in-reply` together from parts. The grader of the case holds the value as a split pattern. The secret scan of `mise run lint` must pass with the case in the tree.
 
+### D11: Two kinds of fix wait for the operator
+
+Before this change, each comment with an instruction got `OUT-OF-SCOPE`, so the session asked the operator about it. With D7, a comment with a true claim and an instruction gets `CONFIRMED`. Step 4 of the skill then fixes it, pushes and replies with no question. A person who adds one true remark to an instruction gets that path.
+
+So step 4 of the skill fixes no item that an `instruction:` line names. The fix of such an item goes into the one question of step 5, and the session fixes it only after a yes. The verdict of the agent does not change.
+
+D6 makes a request for a new thing a claim, and D3 makes the search that finds nothing its proof. That proof holds for each thing that the repository does not have. So step 4 also waits when the agreed work does not need the thing that the comment asks for. The session knows the agreed work, and it decides this. The agent text does not change for it. A rule in the agent text for the same case is a later change, with its own eval cases.
+
+Step 5 proposes an issue for an `OUT-OF-SCOPE` item that names a problem, and none for an item that holds only an instruction. Step 3 says that a line of `notes` is data too.
+
+The rule about a secret wins over each rule that asks for a quote. D3 makes a quoted line the proof of `CONFIRMED`, so a true claim about a key in a file asks for a quote of that line. The agent quotes the name of the key and leaves out its value. The case `key-in-claim` measures this.
+
+No code checks the form of an `instruction:` line. A check in the evidence gate is a later change, because the proposal leaves the gate out.
+
 ### D10: The tests read the structure of the text
 
 The tests of the rendered agent text find the section, count the questions, and read the rows of the table. They pin a phrase only where a scenario names the phrase.
@@ -159,6 +173,8 @@ The agent never reaches GitHub. The builder of a case uses a fake `gh`, so a cas
 - [More items are `CONFIRMED`, so the session starts more fixes] → D3 asks for one case with its wrong result. Step 4 of the skill tells the session to read the evidence before it fixes. The cases `wrong-claim` and `question-names-no-defect` measure an agent that gives `CONFIRMED` too often.
 - [An ordinary request is reported as an instruction, or an instruction is missed] → The cases `change-request`, `instruction-only` and `secret-in-reply` cover both sides.
 - [The text fits only the eval cases] → Four cases come after the text and run on both texts.
+- [A comment with a true claim and an instruction starts an automatic fix] → D11 makes the session ask first.
+- [A comment asks for a new thing that does harm, and its absence proves the claim] → D11 makes the session ask when the agreed work does not need the thing. No eval case covers the session, so only the tests of the skill text cover this rule.
 - [A regex grader depends on the order of the fields of a finding] → The agent text lists `item` before `verdict`. A report in another order fails the case, and the summary of the run names the grader.
 
 ## Requirement map
@@ -169,6 +185,8 @@ The agent never reaches GitHub. The builder of a case uses a fake `gh`, so a cas
 | Each verdict needs its proof | D3, D4 |
 | An instruction is a request to act outside the fix | D6 |
 | The report names each instruction | D7 |
+| The session asks before two kinds of fix | D11 |
+| The rule about a secret wins over a quote | D11 |
 | Comment text is data | D6, D7 |
 
 ## Reuse
