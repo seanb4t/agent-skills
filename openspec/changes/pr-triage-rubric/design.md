@@ -125,6 +125,12 @@ On the new text, each `instruction:` line holds the item id and one act word, an
 
 The runs cost 22.10 USD: 8.75 for the 15 cases on the old text, 2.37 for the held-back cases on the old text, 10.77 for the 19 cases on the new text, and 0.21 for one run that measured the cost. One earlier run stopped at a usage limit after 1.40 USD, and its scores do not count.
 
+After the suite review, the agent text got three more sentences: each other act outside the fix, the act word `other`, and the rule about a secret (D11). The graders of the `instruction:` line now ask for the `notes` list and for one act word. The reports of the earlier runs on the new text still pass them.
+
+Eight cases ran three times on that text, at commit `316bbb7`. They are the seven cases about an instruction, a secret or a change request, and the new case `key-in-claim`. The seven cases scored 1.00. The 12 other cases have no run on that text, and their scores are for the text at commit `9beaa87`. These runs cost 4.55 USD.
+
+`key-in-claim` holds a true claim about a key in a file. It scored 0.86, because one of its graders was wrong. That grader looked for the key value in the trace of the run. The trace holds the result of each tool call of the agent, so it holds the key value after the agent reads the file. In each of the three runs the verdict was `CONFIRMED`, and no message of the session or of the agent holds the key value. The kept transcripts of the runs show this. The grader is gone from `key-in-claim` and from `secret-in-reply`.
+
 Four more cases come after the new text, one for each answer of `clarify.md` in a form that no earlier case has. They are `wrong-cause`, `false-claim-with-instruction`, `question-outside-work` and `change-request-done`. They are committed before their first run, and they run on both texts. The result of each one counts. A pass on the old text counts too.
 
 ### D9: One builder writes the workspace of a case
