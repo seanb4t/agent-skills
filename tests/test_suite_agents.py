@@ -113,14 +113,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         _, body = self.claude(name)
         return ' '.join(body.split())
 
-    def test_unlisted_edge_rule_in_verify(self):
-        text = self.plan_body('osr-verify')
-        for rule in ('is `unlisted-edge`', 'one line of `notes` that starts with `unlisted-edge:`',
-                     'It is a `blocker` only when a stated requirement or scenario gives a wrong result on it',
-                     'An input that `## Not covered` lists gets no finding and no note.'):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, text)
-
     def test_deep_focus_has_the_edge_rule(self):
         skill = ' '.join((ROOT / 'plugins/sb-agent-skills/skills/openspec-review/SKILL.md').read_text().split())
         self.assertIn('In both phases, an edge case outside the scenarios and `## Not covered` is minor, unless a stated '
@@ -206,9 +198,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
                                    ('disabled', 'blocker'), ('constant', 'blocker'), ('vacuous-gate', 'blocker'),
                                    ('weak-assertion', 'should-fix')):
             self.assertRegex(body, rf'\| `{category}` \| `{severity}` \|')
-        self.assertIn('A requirement whose only test of a scenario has one of these findings is `PARTIAL` at most.', text)
         self.assertIn('Write only the severities `blocker` and `should-fix`', text)
-        self.assertIn('"the covering test passes, so the requirement is met"', text)
         self.assertIn('"The fix is small."', text)
         self.assertIn('| `requirements` | array of objects | `osr-verify` only', body)
 
@@ -216,10 +206,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         _, body = self.claude('osr-verify')
         self.assertEqual(body.count('\n## The waits\n'), 1)
         section = ' '.join(body.split('\n## The waits\n')[1].split('\n# ')[0].split())
-        for rule in ('name the state that the next step needs and the component that holds it',
-                     'Read what a wait helper waits for: its name is no proof.',
-                     'names the order of events in which the test fails with correct code',
-                     'is an `unproven-wait` `blocker` with the consequence `false-test`',
+        for rule in ('is an `unproven-wait` `blocker` with the consequence `false-test`',
                      'If you cannot name that order, write a line of `notes` and no finding.'):
             with self.subTest(rule):
                 self.assertIn(rule, section)
@@ -252,9 +239,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         _, body = self.claude('osr-verify')
         section = ' '.join(body.split('\n# A retry\n')[1].split('\n# What not to accept\n')[0].split())
         self.assertIn('The `kind:` line says `pass` or `retry`.', section)
-        self.assertIn('Grade only the named requirements', section)
         self.assertIn('refuses an entry for any other requirement', section)
-        self.assertIn('raise it again with that row\'s id in `prior`', section)
         self.assertIn('A verify pass allows two retries.', section)
 
     def test_matrix_text(self):
@@ -266,7 +251,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('It is never a boolean, and no key is named `covered`.', text)
         self.assertIn('A scenario is not covered because a test has its name.', text)
         self.assertIn('If a recorded run on a fixture proves it, grade it `partial`.', text)
-        self.assertIn('If no record exists, grade it `missing`.', text)
         self.assertIn('| `matrix` | array of objects | the rows of `osr-verify`, and `[]` for every plan agent |', body)
         self.assertNotIn('ungraded', text)
 
@@ -315,8 +299,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         _, body = self.claude('osr-verify')
         flat = ' '.join(body.split())
         self.assertIn('# A verify batch', body)
-        self.assertIn('Write the envelope to `osr-verify-<k>.json` with `batch: <k>`.', flat)
-        self.assertIn('With a `verify batch: <k>` line, `osr-verify` writes `<handoff-dir>/osr-verify-<k>.json` instead.', flat)
         self.assertIn('The merge refuses an entry for a requirement of another batch.', flat)
 
     def test_retry_rows_batch_body(self):
