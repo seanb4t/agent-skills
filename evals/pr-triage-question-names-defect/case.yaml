@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: pr-triage-question-names-defect
+context:
+  scaffold_script: fixture.sh
