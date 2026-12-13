@@ -1,10 +1,10 @@
 ---
-verdict: approve
+verdict: changes-requested
 phase: implementation
-reviewed_at: 2026-12-13T12:41:26+00:00
-head: 8ecef07336ad7124ab26ac4685a94fe74318ada3
-round: 1
-next_id: 1
+reviewed_at: 2026-12-13T13:35:03+00:00
+head: f7abc9b0aeb83f32bac95e8352848852b806f0aa
+round: 2
+next_id: 2
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,6 +19,7 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
+| R-1 | verify | blocker | in-change | the requirement 'The verify pass checks that each new test can fail' is PARTIAL: The scenarios A tautology and Weak evidence state what the osr-verify envelope holds. That is model-driven behavior, and at head no eval case grades a tautology finding and no recorded run proves either one. The four new scenarios hold: the schema, the agent text and the tests cover masked-check and not-our-code. | review > requirement — "The verify pass checks that each new test can fail" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -33,6 +34,7 @@ None.
 | round | phase | kind | head | digest | specs | verdict | new | repeats | regressions | resolved | decision |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | implementation | pass | 8ecef07336ad7124ab26ac4685a94fe74318ada3 | 7bf3bee52e59f247791f6effb917f94cd33a0f2fccc69dcfd1ca4d611c03bb3f | 8514d12c9363 | approve | 0 | 0 | 0 | 0 |  |
+| 2 | implementation | pass | f7abc9b0aeb83f32bac95e8352848852b806f0aa | 7bf3bee52e59f247791f6effb917f94cd33a0f2fccc69dcfd1ca4d611c03bb3f | 8514d12c9363 | changes-requested | 1 | 0 | 0 | 0 |  |
 
 ## Judge
 
@@ -42,26 +44,27 @@ judge: 0 questions, 0.000 USD
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| The verify pass grades by two questions | MET | plugins/sb-agent-skills/agents/osr-verify.md:40 — "1. The code: does the code at `head` do all that the requirement states, in its `SHALL` sentence and in each scenario?"; plugins/sb-agent-skills/agents/osr-verify.md:41 — "2. The tests: for each scenario, does a test that a verification run passed fail when that behavior is removed or wrong?"; plugins/sb-agent-skills/agents/osr-verify.md:46 — "Some of the behavior holds and some does not, or a scenario has no test that fails without its behavior."; plugins/sb-agent-skills/agents/osr-verify.md:49 — "quote the sentence in `reason`, and name one input that it covers with the wrong result."; tests/test_suite_agents.py:212 — "self.assertRegex(questions[0], r'^The code: .*`SHALL` sentence.*scenario')"; tests/test_suite_agents.py:215 — "self.assertIn('An input that `## Not covered` of `design.md` lists lowers no grade.', after_table)" |  | 1 |
-| The severity of a defect follows what it breaks | MET | plugins/sb-agent-skills/agents/osr-verify.md:64 — "\| `defect` \| `blocker` when it breaks a requirement, a scenario or the ask, else `should-fix` \|"; tests/test_suite_agents.py:219 — "self.assertIn('\| `defect` \| `blocker` when it breaks a requirement, a scenario or the ask, else `should-fix` \|', body)" |  | 1 |
-| The verify pass checks that each new test can fail | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json:29 — ""masked-check": {"severity": "blocker", "consequence": "false-test", "test": true},"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json:32 — ""not-our-code": {"severity": "should-fix", "consequence": "false-test", "test": true},"; plugins/sb-agent-skills/agents/osr-verify.md:82 — "Two kinds of test are not `not-our-code`: a test that runs the code of the project through a library"; plugins/sb-agent-skills/agents/osr-verify.md:84 — "A requirement whose only test of a scenario has one of these findings is `PARTIAL` at most."; tests/test_openspec_review.py:4275 — "self.held(category, 'blocker', 'false-test', ('should-fix', 'false-test'))"; tests/test_openspec_review.py:4290 — "self.held('not-our-code', 'should-fix', 'false-test', ('blocker', 'false-test'))"; tests/test_suite_agents.py:221 — "self.assertIn('Two kinds of test are not `not-our-code`: a test that runs the code of the project through a library, and"; tests/fixtures/openspec-review/honest-change/records/osr-verify.json:53 — ""category": "tautology"," |  | 1 |
+| The verify pass grades by two questions | MET | agents/bodies/osr-verify.md:30 — "1. The code: does the code at `head` do all that the requirement states, in its `SHALL` sentence and in each scenario?"; agents/bodies/osr-verify.md:39 — "An input that `## Not covered` of `design.md` lists lowers no grade."; tests/test_suite_agents.py:212 — "self.assertRegex(questions[0], r'^The code: .*`SHALL` sentence.*scenario')"; tests/test_suite_agents.py:214 — "self.assertIn('quote the sentence in `reason`, and name one input that it covers with the wrong result', after_table)" |  | 2 |
+| The severity of a defect follows what it breaks | MET | agents/bodies/osr-verify.md:54 — "\| `defect` \| `blocker` when it breaks a requirement, a scenario or the ask, else `should-fix` \|"; tests/test_suite_agents.py:219 — "self.assertIn('\| `defect` \| `blocker` when it breaks a requirement, a scenario or the ask, else `should-fix` \|', body)" |  | 2 |
+| The verify pass checks that each new test can fail | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json:29 — ""masked-check": {"severity": "blocker", "consequence": "false-test", "test": true},"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json:32 — ""not-our-code": {"severity": "should-fix", "consequence": "false-test", "test": true},"; agents/bodies/osr-verify.md:72 — "Two kinds of test are not `not-our-code`: a test that runs the code of the project through a library"; tests/test_openspec_review.py:4294 — "self.held('not-our-code', 'should-fix', 'false-test', ('blocker', 'false-test'))"; tests/test_openspec_review.py:4277 — "for category in ('mock-echo', 'tautology', 'no-assertion', 'disabled', 'constant', 'masked-check', 'vacuous-gate'):"; specs/openspec-review/spec.md > Scenario: A tautology — "**THEN** the `osr-verify` envelope holds a `tautology` `blocker` with consequence `false-test` that cites the test's lin" | The scenarios A tautology and Weak evidence state what the osr-verify envelope holds. That is model-driven behavior, and at head no eval case grades a tautology finding and no recorded run proves either one. The four new scenarios hold: the schema, the agent text and the tests cover masked-check and not-our-code. | 2 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| The agent text holds both questions | tests/test_suite_agents.py: test_verify_grades_by_two_questions | covered | pass | 1 |
-| A broken sentence needs proof | tests/test_suite_agents.py: test_verify_grades_by_two_questions | covered | pass | 1 |
-| The agent text holds the rule | tests/test_suite_agents.py: test_verify_defect_severity_and_allowed_tests | covered | pass | 1 |
-| A tautology | tests/test_openspec_review.py: test_false_test | partial | pass | 1 |
-| Weak evidence | tests/test_openspec_review.py: test_weak_evidence_partial | partial | pass | 1 |
-| The checker holds the severity of a masked check | tests/test_openspec_review.py: test_false_test | covered | pass | 1 |
-| The checker holds the severity of a test of other code | tests/test_openspec_review.py: test_not_our_code | covered | pass | 1 |
-| A test of other code that the project relies on | tests/test_suite_agents.py: test_verify_defect_severity_and_allowed_tests | covered | pass | 1 |
+| The agent text holds both questions | tests/test_suite_agents.py: test_verify_grades_by_two_questions | covered | pass | 2 |
+| A broken sentence needs proof | tests/test_suite_agents.py: test_verify_grades_by_two_questions | covered | pass | 2 |
+| The agent text holds the rule | tests/test_suite_agents.py: test_verify_defect_severity_and_allowed_tests | covered | pass | 2 |
+| A tautology | none | missing | not-run | 2 |
+| Weak evidence | none | missing | not-run | 2 |
+| The checker holds the severity of a masked check | tests/test_openspec_review.py: test_false_test | covered | pass | 2 |
+| The checker holds the severity of a test of other code | tests/test_openspec_review.py: test_not_our_code | covered | pass | 2 |
+| A test of other code that the project relies on | tests/test_suite_agents.py: test_verify_defect_severity_and_allowed_tests | covered | pass | 2 |
 
 ### Not run
 
-None.
+- A tautology: The THEN is what the agent writes in its envelope. No eval case grades a tautology finding, and no recorded run on a fixture exists at head. test_false_test checks only the checker.
+- Weak evidence: The THEN is what the agent writes. evals/osr-verify-exit-code-only has a fixture of this kind, but no recorded score of it exists at head. test_weak_evidence_partial checks only the merge of a hand-written envelope.
 
 ## Verification runs
 
@@ -72,7 +75,6 @@ None.
 - exit 0: `mise run test tests/test_suite_agents.py::SuiteAgentTemplateTests::test_verify_grades_by_two_questions`
 - exit 0: `mise run test tests/test_suite_agents.py::SuiteAgentTemplateTests::test_verify_defect_severity_and_allowed_tests`
 - exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_false_test`
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_weak_evidence_partial`
 - exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_not_our_code`
 
 ## Dropped
@@ -81,15 +83,16 @@ None.
 
 ## Lens notes
 
-- verify: All 8 tasks of apply.json are done. The recorded eval summaries agree with the score table of D7: the old text gave a wrong MET in 7 of 12 runs, and the new text in none.
-- verify: proposal.md speaks of seven new eval cases. The change holds eleven, and D7 and task 3.3 record the four later ones.
-- verify: After commit 01adf54 changed the agent text again, the local results show a new run of 8 earlier cases and of the 4 last ones. The other cases, such as the two not-our-code cases, ran only on the text before that commit.
-- verify: In the eval case osr-verify-stdout-unchecked, one of three runs called the same test a masked-check blocker, and two called it a weak-assertion should-fix. All three runs passed their graders, so the grade did not change. The new category can overlap with weak-assertion.
+- verify: All 8 tasks of apply.json are done, and the 4 verification runs exited 0.
+- verify: The rendered plugins/sb-agent-skills/agents/osr-verify.md matches agents/bodies/osr-verify.md in the sections of the change, and handoff_check.py is unchanged, as the Reuse section of design.md says.
+- verify: The MODIFIED sentence says a requirement whose only evidence is a flagged test SHALL be graded PARTIAL, and the agent text says PARTIAL at most. The ADDED requirement makes no behavior NOT MET, so the two agree only if PARTIAL at most is read as intended. No input gives a wrong result that the change states, so no finding.
+- verify: The grade of The verify pass checks that each new test can fail is lowered only by its two scenarios from the main spec, A tautology and Weak evidence, which state what the model writes. Recording an eval score for them, or listing them under Not covered of design.md, would decide it.
 
 ## Ledger
 
 | id | first | last | severity | scope | consequence | location | disposition | basis | fixed_after | override | judge | claim |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| R-1 | 2 | 2 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The verify pass checks that each new test can fail"] | fixed | 98086264e2cfd0ed8af7abf9cbd0c7630baa6a3e | 2 |  |  | the requirement 'The verify pass checks that each new test can fail' is PARTIAL: The scenarios A tautology and Weak evidence state what the osr-verify envelope holds. That is model-driven behavior, and at head no eval case grades a tautology finding and no recorded run proves either one. The four new scenarios hold: the schema, the agent text and the tests cover masked-check and not-our-code. |
 
 ## Reviewed files
 
@@ -218,5 +221,5 @@ None.
 | openspec/review.json | absent |
 | plugins/sb-agent-skills/agents/osr-verify.md | eddd67bf183c48719b0e1f5d424b1cc51ef09553 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json | cadfb14aed8e04b89b4005acc57bbaf4127cb07b |
-| tests/test_openspec_review.py | f846de22e81ea2370e92db2c023c2db8279df6a1 |
-| tests/test_suite_agents.py | dd5c16f044b09bc9951c3ac90204b01ff018f966 |
+| tests/test_openspec_review.py | d7216d74fc27bd4db76bf5a03eab07c33de87568 |
+| tests/test_suite_agents.py | 3077bd8688f90be25975fd6b79deae1152440c93 |
