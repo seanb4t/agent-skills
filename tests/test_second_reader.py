@@ -235,7 +235,7 @@ class ProjectConfigTest(unittest.TestCase):
 
 class CodexArgsTest(unittest.TestCase):
     def setUp(self):
-        self.argv = sr.codex_args(Path('/repo'), sr.codex_overrides(['engram', 'fal']), sr.CODEX_MODEL,
+        self.argv = sr.codex_args(Path('/repo'), sr.codex_overrides(['engram', 'fal']), 'model-x', 'low',
                                   Path('/state/last'), 'Read "the" brief.\nReport.')
 
     def test_every_restriction_is_on_the_command_line(self):
@@ -262,15 +262,13 @@ class CodexArgsTest(unittest.TestCase):
     def test_the_brief_goes_on_stdin(self):
         self.assertEqual(self.argv[-1], '-')
 
-    def test_default_model_and_effort(self):
-        self.assertIn('gpt-6-astra', self.argv)
-        self.assertIn('model_reasoning_effort="xhigh"', self.argv)
+    def test_the_model_and_the_effort_reach_the_command_line(self):
+        self.assertEqual(self.argv[self.argv.index('-m') + 1], 'model-x')
+        self.assertIn('model_reasoning_effort="low"', self.argv)
 
-    def test_large_brief_switches_model(self):
-        model, reason = sr.codex_model('x' * 4 * 1001, large_brief_tokens=1000)
-        self.assertEqual(model, sr.CODEX_LARGE_MODEL)
-        self.assertIn('1000', reason)
-        self.assertEqual(sr.codex_model('x' * 40, large_brief_tokens=1000)[0], sr.CODEX_MODEL)
+    def test_the_default_model_and_effort_are_those_of_the_codex_agent_file(self):
+        agent = sr.tomllib.loads((ROOT / 'plugins/sb-agent-skills/codex-agents/second-reader.toml').read_text())
+        self.assertEqual((sr.CODEX_MODEL, sr.CODEX_EFFORT), (agent['model'], agent['model_reasoning_effort']))
 
 
 class CodexAgentTest(unittest.TestCase):
@@ -570,6 +568,11 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(any('missing refute' in e for e in errors), errors)
         self.assertTrue(any("'critical'" in e for e in errors), errors)
 
+    def test_a_category_is_valid_and_shown(self):
+        tagged = dict(REPORT, findings=[dict(REPORT['findings'][0], category='untestable')])
+        self.assertEqual(sr.parse_report(json.dumps(tagged))[1], [])
+        self.assertIn('CONFIRMED, untestable', sr.render_report(tagged, 1, 'header'))
+
     def test_not_json(self):
         report, errors = sr.parse_report('here is my review')
         self.assertIsNone(report)
@@ -703,6 +706,7 @@ class CodexRunTest(WrapperHarness):
                 self.assertIn(reason, out)
                 self.assertFalse((self.directory / 'ledger.json').exists())
                 raw = (self.directory / 'cycle-1.raw').read_text()
+                self.assertEqual(self.directory.stat().st_mode & 0o777, 0o700)
                 self.assertIn(CODEX_WARNING, raw)
                 self.assertEqual(self.usage()[-1]['status'], 'BLOCKED')
                 if name != 'invalid report':
@@ -1037,7 +1041,7 @@ class ClaudeLaneTest(WrapperHarness):
         [argv] = [json.loads(line) for line in self.argv_log.read_text().splitlines() if '-p' in json.loads(line)]
         joined = ' '.join(argv)
         for flag in ('--restricted', '--agent second-reader', '--tools Read Grep Glob --allowedTools', '--strict-mcp-config',
-                     '--output-format stream-json', '--max-budget-usd 5.0', '--effort xhigh', '--max-turns 60'):
+                     '--output-format stream-json', '--max-budget-usd 5.0', '--effort high', '--max-turns 60'):
             self.assertIn(flag, joined)
         start = argv.index('--allowedTools') + 1
         approved = argv[start:argv.index('--strict-mcp-config')]
@@ -1047,6 +1051,17 @@ class ClaudeLaneTest(WrapperHarness):
         self.assertIn('# Second reader', agents['second-reader']['prompt'])
         self.assertIn('## Output', self.brief_log.read_text())
         self.assertNotIn('## Output', joined)
+
+    def test_the_operator_can_name_a_model_and_an_effort_in_both_lanes(self):
+        code, out = self.run_claude(args=('--model', 'sonnet', '--effort', 'medium'))
+        self.assertEqual(code, sr.OK, out)
+        [argv] = [json.loads(line) for line in self.argv_log.read_text().splitlines() if '-p' in json.loads(line)]
+        self.assertIn('--effort medium', ' '.join(argv))
+        self.assertEqual(json.loads(argv[argv.index('--agents') + 1])['second-reader']['model'], 'sonnet')
+        self.run_wrapper(args=('--model', 'model-x', '--effort', 'high'))
+        [argv] = [json.loads(line) for line in self.argv_log.read_text().splitlines() if json.loads(line)[0] == 'exec']
+        self.assertEqual(argv[argv.index('-m') + 1], 'model-x')
+        self.assertIn('model_reasoning_effort="high"', argv)
 
     def test_mcp_config_is_private_allowlisted_and_removed(self):
         self.run_claude()

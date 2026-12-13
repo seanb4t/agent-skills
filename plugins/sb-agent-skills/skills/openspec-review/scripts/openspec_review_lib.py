@@ -947,7 +947,7 @@ class RoundRefused(ValueError):
 
 
 # The artifacts a plan blocker can quote as what it breaks: a delta spec, the proposal, the clarify record or the goal.
-PLAN_BASIS = re.compile(r'specs/[^/]+/spec\.md|proposal\.md|clarify\.md|\.openspec\.yaml')
+PLAN_BASIS = re.compile(r'specs/(?:[^/]+/)+spec\.md|proposal\.md|clarify\.md|\.openspec\.yaml')
 SMALL_CAP = 3  # the most ADDED and MODIFIED requirements of a small change (design D7)
 BREAKING = re.compile(r'\bBREAKING\b')
 

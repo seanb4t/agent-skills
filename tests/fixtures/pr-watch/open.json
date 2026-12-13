@@ -1,23 +1,23 @@
 {
-  "source": "gh 2.102.0, o/r PR 3108, recorded 2026-10-17, trimmed; state set to OPEN",
+  "source": "made-up values in the form that gh 2.102.0 prints",
   "view": {
     "autoMergeRequest": null,
     "comments": [
       {
-        "id": "IC_kwDOOlFwwc8AAAABcXuiXQ",
+        "id": "IC_example1",
         "author": {
           "login": "example-review"
         },
         "authorAssociation": "NONE",
         "createdAt": "2026-10-15T18:05:35Z",
-        "url": "https://github.com/o/r/pull/3108#issuecomment-6198895197",
-        "body": "Review attempt: 67e95b55-3ff2-410b-9908-efe3d4253808. Head: c66e7094df50764d5fa8643c8615ad8f7b7a25b9."
+        "url": "https://github.com/o/r/pull/42#issuecomment-1001",
+        "body": "Review attempt: 00000000-0000-4000-8000-000000000001. Head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa."
       }
     ],
     "reviewDecision": "REVIEW_REQUIRED",
     "reviews": [
       {
-        "id": "PRR_kwDOOlFwwc8AAAABShVxzw",
+        "id": "PRR_example1",
         "author": {
           "login": "example-review"
         },
@@ -25,12 +25,12 @@
         "submittedAt": "2026-10-15T18:16:36Z",
         "state": "COMMENTED",
         "commit": {
-          "oid": "c66e7094df50764d5fa8643c8615ad8f7b7a25b9"
+          "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
-        "body": "Review scope complete: 20/22 files fully supplied, 0 partial, 0 omitted, 0 unavailable, 2 excluded. 0 findings. (1 resol"
+        "body": "Review scope complete: 2/2 files read. 0 findings."
       },
       {
-        "id": "PRR_kwDOOlFwwc8AAAABShdeHA",
+        "id": "PRR_example2",
         "author": {
           "login": "example-review"
         },
@@ -38,9 +38,9 @@
         "submittedAt": "2026-10-15T18:27:05Z",
         "state": "APPROVED",
         "commit": {
-          "oid": "c66e7094df50764d5fa8643c8615ad8f7b7a25b9"
+          "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
-        "body": "Review scope complete: 20/22 files fully supplied, 0 partial, 0 omitted, 0 unavailable, 2 excluded. 0 findings. (1 resol"
+        "body": "Review scope complete: 2/2 files read. 0 findings."
       }
     ],
     "state": "OPEN",
@@ -49,21 +49,21 @@
         "__typename": "CheckRun",
         "completedAt": "2026-10-15T18:15:54Z",
         "conclusion": "SUCCESS",
-        "detailsUrl": "https://github.com/o/r/actions/runs/38784173312/job/116591769455",
-        "name": "posture",
+        "detailsUrl": "https://github.com/o/r/actions/runs/2001/job/3001",
+        "name": "example-check",
         "startedAt": "2026-10-15T18:15:55Z",
         "status": "COMPLETED",
-        "workflowName": "Image Updater auto-merge"
+        "workflowName": "Example auto-merge"
       },
       {
         "__typename": "CheckRun",
         "completedAt": "2026-10-15T18:16:00Z",
         "conclusion": "SUCCESS",
-        "detailsUrl": "https://github.com/o/r/actions/runs/38784172928/job/116591763110",
+        "detailsUrl": "https://github.com/o/r/actions/runs/2002/job/3002",
         "name": "changes",
         "startedAt": "2026-10-15T18:15:56Z",
         "status": "COMPLETED",
-        "workflowName": "PR Gates"
+        "workflowName": "Example gates"
       },
       {
         "__typename": "StatusContext",
@@ -77,17 +77,17 @@
   "inline": [
     [
       {
-        "id": 4286584772,
-        "node_id": "PRRC_kwDOOlFwwc7_gBfE",
-        "pull_request_review_id": 5537783615,
-        "path": "ansible/roles/nas-otel-collector/templates/otel-config.yaml.j2",
+        "id": 4001,
+        "node_id": "PRRC_example1",
+        "pull_request_review_id": 5001,
+        "path": "src/example.py",
         "line": 52,
         "created_at": "2026-10-15T18:08:10Z",
-        "html_url": "https://github.com/o/r/pull/3108#discussion_r4286584772",
+        "html_url": "https://github.com/o/r/pull/42#discussion_r4001",
         "user": {
           "login": "example-review[bot]"
         },
-        "body": "**\ud83d\udfe0 tls_check receiver type is not registered by otelcol-contrib (should be tlscheck)**"
+        "body": "**The example function returns the wrong value**"
       }
     ]
   ],
@@ -98,11 +98,11 @@
           "reviewThreads": {
             "nodes": [
               {
-                "id": "PRRT_kwDOOlFwwc6s54Iv",
+                "id": "PRRT_example1",
                 "isResolved": false
               },
               {
-                "id": "PRRT_kwDOOlFwwc6s54I6",
+                "id": "PRRT_example2",
                 "isResolved": false
               }
             ]

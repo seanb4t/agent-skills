@@ -10,10 +10,11 @@ and the post. This skill runs the lanes between them. Read `house-rules` and
 `evidence-contract` first, and run the recall check.
 
 ```bash
+R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
 S=${CLAUDE_SKILL_DIR}/scripts/suite_review.py
-uv run $S plan --base <ref> [--security] [--no-judge] [--second-reader] --json
-uv run $S merge <run dir>
-uv run $S post <report.md> --pr <n> [--as-active]
+$R $S plan --base <ref> [--security] [--no-judge] [--second-reader] --json
+$R $S merge <run dir>
+$R $S post <report.md> --pr <n> [--as-active]
 ```
 
 ## 1. Plan
@@ -21,7 +22,7 @@ uv run $S post <report.md> --pr <n> [--as-active]
 ```bash
 base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
 git fetch --quiet origin
-uv run ${CLAUDE_SKILL_DIR}/scripts/suite_review.py plan --base "$base" --json
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py plan --base "$base" --json
 ```
 
 - Pass `--security` when the operator asks for a security review.
@@ -62,10 +63,14 @@ and why. Always show the security reason. Keep the plan's `run` directory as
 - `lint`, `scope`, `impact`: spawn `sb-agent-skills:review-lint`, `sb-agent-skills:review-scope` and
   `sb-agent-skills:review-impact`. Each one's evidence gate runs when it stops.
 - `quality`: spawn each agent the plan lists under `reviewers`, with the diff
-  (`git diff --merge-base <base>`) and the files of its class.
+  (`git diff --merge-base <base>`) and the files of its class. These agents
+  come from the plugin `pr-review-toolkit`, which this plugin does not
+  install. When the session does not have them, review the same files
+  yourself, read-only. Look for wrong behavior, for hidden failures and for
+  changed code that no test covers. Add `quality ran inline` to the notes.
 - `security`: spawn `sb-agent-skills:fable-security-reviewer`. The target is this branch's
   diff before merge. Give it the trigger's reason and the file classes.
-- When the session cannot spawn a suite agent, run that lane inline. Read the
+- When the session cannot spawn another suite agent, run that lane inline. Read the
   body of `${CLAUDE_PLUGIN_ROOT}/agents/<agent>.md`, follow it yourself, and add
   `<lane> ran inline` to the report notes.
 
@@ -111,7 +116,7 @@ Markdown and saves the JSON as `cycle-<n>.json` in the review directory under
 ## 5. Merge
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/suite_review.py merge "$RUN"
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py merge "$RUN"
 ```
 
 It prints the overall status and the paths of the JSON and Markdown reports
@@ -129,7 +134,7 @@ arms a pull request, use it now. Otherwise the operator merges. Then run
 ## 6. Post, only when the operator asks
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/suite_review.py post <report.md> --pr <n>
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py post <report.md> --pr <n>
 ```
 
 - It posts the Markdown report as one PR comment from the account that

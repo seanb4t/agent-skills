@@ -6,7 +6,7 @@ description: Adopt the agent-driven OpenSpec review step in the current reposito
 # OpenSpec review setup
 
 This skill adopts the review step that `sb-agent-skills:openspec-review` runs. The step
-is built once, in the `sb` plugin. A repository needs one schema line and
+is built once, in this plugin. A repository needs one schema line and
 two guidance entries. Everything here is idempotent (safe to run twice).
 
 Never edit the files that `openspec update` writes: the `opsx` commands
@@ -19,7 +19,7 @@ Run `openspec schema which spec-driven-reviewed`. If it prints
 `Source: user`, go to step 2. Otherwise run:
 
 ```bash
-uv run --script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py install-schema
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py install-schema
 ```
 
 It copies the plugin's schema into the OpenSpec user directory

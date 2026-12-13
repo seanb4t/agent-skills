@@ -364,6 +364,17 @@ def stale_reason(root: Path, change: str, review: Path, recorded: object) -> str
             f'{len(changed)} file(s): reviewed {shown}{more}. {again}')
 
 
+def spec_edit_reason(root: Path, review: Path) -> str | None:
+    """A deny reason when a delta spec of the change differs from the current commit, else None: the archive
+    merges the files on disk, and the review covers committed content."""
+    result = git(root, 'status', '--porcelain', '-z', '--untracked-files=all', '--no-renames', '--',
+                 str(review.parent / 'specs'))
+    if result.returncode:
+        return f'the gate cannot read the state of the delta specs: {result.stderr.strip()}'
+    paths = [entry[3:] for entry in result.stdout.split('\0') if entry]
+    return f'The delta specs have edits that are not committed: {", ".join(paths)}. Commit them first.' if paths else None
+
+
 def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str | None, current_sha: str) -> list[tuple]:
     """(path, reviewed content, current content) for each covered file whose content differs, in path order. A file
     with no reviewed content shows `none`. Raises ValueError when git fails or the exempt list does not parse."""
@@ -429,7 +440,7 @@ def review_reason(root: Path, change: str) -> str | None:
         return f'{review} has a table that does not parse: {error}'
     if computed != front.get('verdict'):
         return f'{review} says verdict {front.get("verdict")!r} but its findings table computes {computed!r}.'
-    return stale_reason(root, change, review, front.get('head'))
+    return stale_reason(root, change, review, front.get('head')) or spec_edit_reason(root, review)
 
 
 def main(argv=None) -> int:

@@ -6,7 +6,7 @@
    "tags": [
     "handoff"
    ],
-   "summary": "Handoff 2026-10-17 (main): hooks landed; next: /opsx:apply agent-suite-phase-3",
+   "summary": "Handoff 2026-10-17 (main): hooks landed; next: /opsx:apply example-change",
    "content": "HANDOFF (github.com/o/r, main, 2026-10-17)\nState: done.\nOpen PRs: none.\nOpen items: none.\nNext command: /opsx:apply x.\n",
    "category": "handoff"
   },

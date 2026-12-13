@@ -66,5 +66,5 @@ macOS ships BSD grep as `/usr/bin/grep`. Differences that bite when copying Linu
 If a script must run on both, either install GNU grep (`brew install grep`, exposed as `ggrep`) or
 **just use `rg`** — identical across platforms, no BSD/GNU split.
 
-Note: on this machine `grep` is aliased to **ugrep**, so `grep --version` reports ugrep. The BSD
-caveats above apply to the stock `/usr/bin/grep`, not the alias. See `ugrep.md`.
+Note: `grep` can be an alias of another tool, such as **ugrep**. Run `grep --version` to see which one
+runs. The BSD caveats above apply to the stock `/usr/bin/grep` of macOS. See `ugrep.md`.

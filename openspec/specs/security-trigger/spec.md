@@ -21,11 +21,15 @@ The security trigger SHALL fire when any changed path or added line falls in a s
 - **THEN** the trigger fires with the class `third-party`
 
 ### Requirement: Docs prose alone never fires
-When every changed path is a prose file under `docs/` or `openspec/`, or a README or changelog file, and no sensitive class matched, the trigger SHALL NOT fire, and the decision SHALL say `skip (docs only)`.
+When every changed path is a prose file under `docs/` or `openspec/`, or a README or changelog file, and no sensitive class matched, the trigger SHALL NOT fire, and the decision SHALL say `skip (docs only)`. A `SKILL.md`, an `AGENTS.md` and a `CLAUDE.md` SHALL have the class `agent-instructions` in each directory, also under `docs/` and `openspec/`.
 
 #### Scenario: Plan update
 - **WHEN** the diff changes only `docs/plans/a-plan.md` and `docs/log.md`
 - **THEN** the trigger does not fire and the reason is `skip (docs only)`
+
+#### Scenario: Agent instructions under docs
+- **WHEN** the diff changes only `docs/CLAUDE.md`
+- **THEN** the trigger fires with the class `agent-instructions`
 
 ### Requirement: The judge decides the unclassified remainder
 The judge is the command that `SB_AGENT_SKILLS_JUDGE` names. When no rule above decides, the trigger SHALL ask the judge a `noul` question: could this change alter security-relevant behaviour? It SHALL fire when the probability is 0.3 or more, and it SHALL report the probability in the reason. The judge SHALL receive only the changed paths and the added lines of the unclassified files, with each line that looks like a secret replaced by a marker.

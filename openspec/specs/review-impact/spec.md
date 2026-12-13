@@ -34,7 +34,7 @@ When `codegraph status --json` fails or reports no index, the report SHALL begin
 - **THEN** the report starts with `CODEGRAPH_UNAVAILABLE (no index)` and lists every changed file under its coverage limits
 
 ### Requirement: Impact review runs in both harnesses
-The `review-impact` agent SHALL exist for Claude Code (CLI and desktop) and for Codex (CLI and desktop), from one shared body. It SHALL run at Tier B: Claude `opus` at `high` effort, and Codex `gpt-6.1-sol` at `high` reasoning effort. It SHALL have no file-editing tool in Claude Code.
+The `review-impact` agent SHALL exist for Claude Code (CLI and desktop) and for Codex (CLI and desktop), from one shared body. It SHALL run at Tier B: Claude `opus` at `high` effort, and Codex `gpt-6.2-sol` at `medium` reasoning effort. It SHALL have no file-editing tool in Claude Code.
 
 #### Scenario: Rendered agent files
 - **WHEN** `scripts/render_agents.py` runs

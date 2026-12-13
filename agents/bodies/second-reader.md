@@ -55,6 +55,7 @@ it. Never score your own report and never give a confidence percentage.
 
 ## Finding ids
 
+- Set `category` to `null`, unless a section below names the words for it.
 - Label a finding you raise for the first time `NEW-1`, `NEW-2` and so on.
   The wrapper turns these labels into stable ids.
 - When a finding is one the brief already lists, reuse its id (`SR-3`).

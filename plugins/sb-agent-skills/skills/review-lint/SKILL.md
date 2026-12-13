@@ -15,7 +15,7 @@ From the repository root, against the default branch:
 ```bash
 base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
 git fetch --quiet origin
-uv run ${CLAUDE_SKILL_DIR}/scripts/review_lint.py --base "$base" --json
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_lint.py --base "$base" --json
 ```
 
 `--base` runs `git diff <base>`, so uncommitted changes count. To lint a
@@ -50,20 +50,22 @@ no verdict. Decide each one:
 
 1. When the variable `SB_AGENT_SKILLS_JUDGE` names a judge command, score
    each nomination. The state is the nominated line with about ten lines of
-   context from the file. Start the judge with the directory of its file as
-   the working directory.
+   context from the file. Pipe the lines from the file to the judge, as the
+   example shows. Never write text of the diff into a command, because the
+   shell runs a `$(...)` in it. Start the judge with the directory of its
+   file as the working directory.
    `${CLAUDE_PLUGIN_ROOT}/skills/suite-review/references/judge.md` states
    the command line and the answer of a judge. Use the rubric for its kind:
 
    ```bash
    J="$SB_AGENT_SKILLS_JUDGE"
    # third-party-behaviour
-   (cd "$(dirname "$J")" && "$J" score --state "<excerpt>" --question "How much does this test check a third-party tool instead of our code?" \
+   sed -n '<first>,<last>p' '<path>' | (cd "$(dirname "$J")" && "$J" score --state-file - --question "How much does this test check a third-party tool instead of our code?" \
      --criterion "The asserted result comes from a tool this repository does not own" \
      --criterion "A change to our code would not change the result of the assertion" \
      --criterion "The test needs the tool installed, or a network, to run")
    # prose-not-ste
-   (cd "$(dirname "$J")" && "$J" score --state "<excerpt>" --question "How far is this prose from the simple-english rules?" \
+   sed -n '<first>,<last>p' '<path>' | (cd "$(dirname "$J")" && "$J" score --state-file - --question "How far is this prose from the simple-english rules?" \
      --criterion "It uses a semicolon or an em-dash" \
      --criterion "It uses a modal other than can, will or must" \
      --criterion "It uses the passive voice" \

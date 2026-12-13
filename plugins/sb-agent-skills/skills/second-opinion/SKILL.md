@@ -12,12 +12,13 @@ it and enforces nothing itself. Read `house-rules` and `evidence-contract`
 first.
 
 ```bash
+R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
 W=${CLAUDE_SKILL_DIR}/scripts/second_reader.py
-uv run $W preflight --reader codex|claude
-uv run $W run --reader codex|claude [--base origin/main | --doc PATH ...] --focus-file F [--locked L]
-uv run $W triage SR-3 fixed|refuted|deferred|accepted --evidence TEXT
-uv run $W show      # the ledger of this branch
-uv run $W stats     # dispositions and hold rate across every ledger
+$R $W preflight --reader codex|claude
+$R $W run --reader codex|claude [--base origin/main | --doc PATH ...] --focus-file F [--locked L]
+$R $W triage SR-3 fixed|refuted|deferred|accepted --evidence TEXT
+$R $W show      # the ledger of this branch
+$R $W stats     # dispositions and hold rate across every ledger
 ```
 
 Run every review through the wrapper. Each harness can also spawn the
@@ -32,6 +33,9 @@ operator asks for that, say so and offer the wrapper instead.
 - The target is the diff from the merge base with `origin/main`. Pass
   `--doc PATH` (repeatable) to review documents instead.
 - Run `preflight` for the lane. On a `BLOCKED` line, report it and stop.
+- The script sets the model and the effort. Pass `--model` or `--effort` to
+  `run` only when the operator names the value. A higher effort costs more,
+  and it can use up a usage limit.
 
 ## 2. Brief files
 

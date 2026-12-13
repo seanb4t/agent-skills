@@ -23,6 +23,8 @@ elif args[:1] == ['exec']:
     resumed = args[1] == 'resume'
     bad = mode in ('bad-report', 'leak-verdict', 'diagnostic-bad-report') or (mode == 'bad-then-good' and not resumed)
     report = (here / ('triage-bad.md' if bad else 'triage-good.md')).read_text()
+    if mode == 'blocked':
+        report = report.replace('"status": "DONE"', '"status": "BLOCKED"')
     if mode == 'leak':
         report = report.replace('This repository defines', settings['leak'] + ' This repository defines')
     if mode == 'leak-verdict':

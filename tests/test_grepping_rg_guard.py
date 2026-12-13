@@ -40,6 +40,8 @@ ALLOWED = [
     r"rg -FP 'A\|B'",
     "rg -P 'foo(?=bar)'",
     r"rg '^\| col \|' README.md",
+    "rg -e foo -- -R",
+    "rg -- --include",
 ]
 WARNED = [
     ("rg -h ProcessEvent", "--no-filename"),
@@ -68,6 +70,16 @@ class RgGuardTest(HookTestCase):
         log = Path(self.env["HOME"]) / ".claude/logs/rg-guard.jsonl"
         record = json.loads(log.read_text().splitlines()[0])
         self.assertEqual(record["decision"], "bypass")
+
+    def test_the_log_holds_no_command_text_and_only_the_user_reads_it(self) -> None:
+        log = Path(self.env["HOME"]) / ".claude/logs/rg-guard.jsonl"
+        log.parent.mkdir(parents=True)
+        log.touch(0o644)
+        for command in ("rg -rn private-word", "RG_GUARD_OK=1 rg -rn private-word", "rg private-word"):
+            run_hook("rg-guard", command, env=self.env)
+        self.assertEqual(len(log.read_text().splitlines()), 3)
+        self.assertNotIn("private-word", log.read_text())
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
 
     def test_ambiguous_cases_warn_only(self) -> None:
         for command, expected in WARNED:

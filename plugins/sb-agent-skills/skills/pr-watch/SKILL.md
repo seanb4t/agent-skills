@@ -10,7 +10,7 @@ The session reads the lines and acts. Read `house-rules` and
 `evidence-contract` first.
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/pr_watch.py --repo <owner/name> --pr <n> --deadline 25m
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/pr_watch.py --repo <owner/name> --pr <n> --deadline 25m
 ```
 
 `--repo` and `--pr` default to the current repository and branch.

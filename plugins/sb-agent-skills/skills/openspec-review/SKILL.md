@@ -15,7 +15,7 @@ print any `ENGRAM_UNAVAILABLE` banner. Without it, say that the recall
 step was skipped and go on.
 
 The scripts live under `${CLAUDE_SKILL_DIR}/scripts/`.
-Run each one with `uv run --script <path>`.
+Run each one with `${CLAUDE_PLUGIN_ROOT}/scripts/run-script <path>`.
 
 ## Lifecycle
 
@@ -56,7 +56,7 @@ it. Otherwise ask.
 Use the phase from the arguments. Without one, run:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py phase --base <default-branch> --repo-root <repository root>
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py phase --base <default-branch> --repo-root <repository root>
 ```
 
 If the diff from the default branch touches a path outside `openspec/`,
@@ -94,12 +94,13 @@ round is a retry of `osr-verify`, after the author committed the fixes of
 the round before.
 
 In the implementation phase, run the tests first (step 5, before the
-agent), because the prior step needs `--runs`.
+agent), and add `--runs <handoff-dir>/verification-runs.txt` to the prior
+step.
 
 After the prompt files exist, run the prior step:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py prior --change-root <change root> --handoff <handoff-dir> \
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py prior --change-root <change root> --handoff <handoff-dir> \
   --phase <phase> --head <sha> --repo-root <repository root> --base <default-branch>
 ```
 
@@ -160,7 +161,7 @@ Then write `diff-files.txt` and `diff-hunks.txt` after the prior step, with
 the same arguments:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py files --change-root <change root> \
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py files --change-root <change root> \
   --phase <phase> --head <sha> --repo-root <repository root> --base <default-branch> --handoff <handoff-dir>
 ```
 
@@ -227,11 +228,12 @@ step 4. It is one read-only `sb-agent-skills:second-opinion` cycle on Codex, a m
 family other than the phase agents':
 
 ```bash
+R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
 W=${CLAUDE_PLUGIN_ROOT}/skills/second-opinion/scripts/second_reader.py
-uv run $W preflight --reader codex
-uv run $W run --reader codex --focus-file <handoff-dir>/deep-focus.md \
+$R $W preflight --reader codex
+$R $W run --reader codex --focus-file <handoff-dir>/deep-focus.md \
   --doc <artifact> ...            # the plan phase: each artifact of the change
-uv run $W run --reader codex --focus-file <handoff-dir>/deep-focus.md \
+$R $W run --reader codex --focus-file <handoff-dir>/deep-focus.md \
   --base <default-branch>         # the implementation phase: the diff
 ```
 
@@ -250,7 +252,7 @@ The last line of the run names the cycle directory. Turn its report into
 an envelope:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py deep <cycle dir>/cycle-<n>.json \
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py deep <cycle dir>/cycle-<n>.json \
   --handoff <handoff-dir> --change-root <change root> --phase <phase> --head <sha> --repo-root <repository root>
 ```
 
@@ -268,7 +270,7 @@ For each agent of the round, run the checker on its envelope. A verify
 batch `k` wrote `osr-verify-<k>.json`, so run it on each of those files:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/handoff_check.py <handoff-dir>/osr-<lens>.json --change-root <change root>
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/handoff_check.py <handoff-dir>/osr-<lens>.json --change-root <change root>
 ```
 
 The hand-back gate of the plugin already ran the same checker on each
@@ -333,7 +335,7 @@ You are the only test runner. No agent runs a test.
 ## 6. Merge and report
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py merge <handoff-dir> \
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py merge <handoff-dir> \
   --change-root <change root> --phase <phase> --head <sha> --repo-root <repository root> \
   --base <default-branch> --runs <handoff-dir>/verification-runs.txt
 ```
@@ -373,7 +375,8 @@ The archive gate compares content. Take each file of `## Reviewed files`,
 each file of the change and each file under the change root. If one holds
 other content at the current commit, the review is stale. The exempt paths
 of `openspec/review.json`, the change's `review.md` and the checkbox marks
-of its `tasks.md` do not count. If the review is stale, run it again.
+of its `tasks.md` do not count. If the review is stale, run it again. The gate also
+stops when a delta spec has an edit that is not committed.
 
 Do not fix what the review found. A `changes-requested` verdict sends the
 author to `/opsx:update` for the artifacts or `/opsx:apply` for the code.
@@ -391,7 +394,7 @@ recommended action, fix, log or none. Name the rule that gave the action.
 `decide` prints both for every open row:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py decide --change-root <change root>
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py decide --change-root <change root>
 ```
 
 | severity | recommendation |
@@ -419,7 +422,7 @@ yourself.
 When the operator changes a recommendation, record that row by hand:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage <R-id>... <disposition> --change-root <change root> --repo-root <repository root> \
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage <R-id>... <disposition> --change-root <change root> --repo-root <repository root> \
   [--evidence <R-id>] [--reason <text>] [--ticket gh|beads|none]
 ```
 
@@ -443,7 +446,7 @@ The rows with the action fix wait for their fix commits.
 After the author commits the fix of a row, record it:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage <R-id>... fixed --evidence <commit> --change-root <change root> --repo-root <repository root>
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage <R-id>... fixed --evidence <commit> --change-root <change root> --repo-root <repository root>
 ```
 
 Run it only after the fix commit exists, because `--evidence` must name
@@ -452,7 +455,7 @@ that commit. One command records every row that one commit fixes.
 Then log the rest with one command, with no operator step for each row:
 
 ```bash
-uv run --script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage --defer-open --ticket gh|beads --change-root <change root> --repo-root <repository root> [--reason <text>]
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage --defer-open --ticket gh|beads --change-root <change root> --repo-root <repository root> [--reason <text>]
 ```
 
 `--defer-open` gives `deferred` to every open row that `decide` logs, and

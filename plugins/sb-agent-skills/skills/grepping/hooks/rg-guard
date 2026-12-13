@@ -67,8 +67,8 @@ def main() -> None:
 
     invocations = list(iter_rg_invocations(command))
     if bypassed(command):
-        for invocation in invocations:
-            log_decision(data, decision="bypass", rules=["RG_GUARD_OK"], stage=invocation.stage.text)
+        for _ in invocations:
+            log_decision(data, decision="bypass", rules=["RG_GUARD_OK"])
         return
 
     denied = []
@@ -81,7 +81,6 @@ def main() -> None:
             data,
             decision=decision,
             rules=[issue.rule for issue in issues],
-            stage=invocation.stage.text,
         )
         denied.extend(issues)
         warnings.extend(invocation_warnings)

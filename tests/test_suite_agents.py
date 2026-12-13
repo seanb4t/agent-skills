@@ -12,9 +12,9 @@ ROOT = Path(__file__).parents[1]
 # name: (Claude model, effort, maxTurns, Codex model, Codex effort)
 AGENTS = {
     'review-lint': ('haiku', 'low', 15, 'gpt-6-luna', 'low'),
-    'review-scope': ('opus', 'high', 40, 'gpt-6.1-sol', 'high'),
-    'review-impact': ('opus', 'high', 80, 'gpt-6.1-sol', 'high'),
-    'pr-triage': ('opus', 'high', 40, 'gpt-6.1-sol', 'high'),
+    'review-scope': ('opus', 'high', 40, 'gpt-6.2-sol', 'medium'),
+    'review-impact': ('opus', 'high', 80, 'gpt-6.2-sol', 'medium'),
+    'pr-triage': ('opus', 'high', 40, 'gpt-6.2-sol', 'medium'),
 }
 EDIT_TOOLS = {'Edit', 'Write', 'NotebookEdit', 'Agent'}
 TRIAGE_TOOLS = {'Read', 'Grep', 'Glob',

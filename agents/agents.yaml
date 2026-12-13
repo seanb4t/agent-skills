@@ -4,9 +4,10 @@
 agents:
   devops-code-reviewer:
     body: devops-reviewer.md
-    description: "Use this agent when you need to review infrastructure code, configuration files, or DevOps-related changes with a focus on simplicity, consistency, security, and best practices. Examples: <example>Context: The user has just written a new Ansible playbook for deploying a service. user: 'I've created a new playbook for deploying Redis to our k3s cluster. Here's the playbook...' assistant: 'Let me use the devops-code-reviewer agent to review this Ansible playbook for best practices, security, and consistency with our existing patterns.'</example> <example>Context: The user has modified Terraform configuration for Vault policies. user: 'I've updated the Vault policies in tf/vault/policy-redis.tf to add new permissions for the Redis service' assistant: 'I'll use the devops-code-reviewer agent to review these Vault policy changes to ensure they follow security best practices and maintain consistency with our existing policies.'</example> <example>Context: The user has created new Kubernetes manifests for an application. user: 'Here are the new Kubernetes manifests for our monitoring stack deployment' assistant: 'Let me review these Kubernetes manifests using the devops-code-reviewer agent to check for security configurations, resource management, and adherence to our cluster conventions.'</example>"
+    description: Reviews infrastructure code, configuration files and other DevOps changes for simplicity, consistency, security and best practices. Use it when the user asks for a review of an Ansible playbook, a Terraform configuration or Kubernetes manifests.
     claude:
       model: sonnet
+      tools: [Read, Grep, Glob, Bash]
       color: blue
     codex:
       sandbox_mode: read-only
@@ -16,7 +17,7 @@ agents:
     description: Read-only adversarial security reviewer that runs on Fable. Use it to review third-party code before installing or adopting it (CLI tools, libraries, plugins, MCP servers, skills, forks, GitHub Actions) and changes that handle credentials, auth, or secrets. Prefer the sb-agent-skills:fable-security-review skill, which supplies the procedure and the report format.
     claude:
       model: fable
-      effort: xhigh
+      effort: medium
       omitClaudeMd: true
       tools: [Read, Grep, Glob, Bash, WebFetch, WebSearch]
       color: red
@@ -32,8 +33,8 @@ agents:
       skills: [sb-agent-skills:house-rules, sb-agent-skills:evidence-contract]
       color: red
     codex:
-      model: gpt-6.1-sol
-      model_reasoning_effort: high
+      model: gpt-6.2-sol
+      model_reasoning_effort: medium
       sandbox_mode: read-only
       # No shell: a spawned agent runs under its parent's sandbox, which can write the worktree.
       features:
@@ -51,8 +52,8 @@ agents:
       skills: [sb-agent-skills:house-rules, sb-agent-skills:evidence-contract]
       color: purple
     codex:
-      model: gpt-6.1-sol
-      model_reasoning_effort: high
+      model: gpt-6.2-sol
+      model_reasoning_effort: medium
       sandbox_mode: read-only
 
   review-lint:
@@ -81,8 +82,8 @@ agents:
       skills: [sb-agent-skills:house-rules, sb-agent-skills:evidence-contract]
       color: blue
     codex:
-      model: gpt-6.1-sol
-      model_reasoning_effort: high
+      model: gpt-6.2-sol
+      model_reasoning_effort: medium
       sandbox_mode: read-only
 
   second-reader:
@@ -90,13 +91,13 @@ agents:
     description: Read-only, adversarial second reader for a diff or documents, with stable finding ids across review cycles. Run it through the sb-agent-skills:second-opinion skill, whose wrapper enforces the read-only limit; an in-session spawn is advisory only.
     claude:
       model: opus
-      effort: xhigh
+      effort: high
       maxTurns: 60
       tools: [Read, Grep, Glob, mcp__engram__search_memory, mcp__engram__list_memory, mcp__engram__get_memory, mcp__engram__list_rules, mcp__engram__list_tags, mcp__engram__search_discovery, mcp__engram__related_memories, mcp__engram__list_scheduled, mcp__codegraph__codegraph_explore, mcp__codegraph__codegraph_search, mcp__codegraph__codegraph_node, mcp__codegraph__codegraph_callers, mcp__codegraph__codegraph_callees, mcp__codegraph__codegraph_impact, mcp__codegraph__codegraph_files, mcp__codegraph__codegraph_status, mcp__context7__context7-resolve-library-id, mcp__context7__context7-query-docs, mcp__deepwiki__deepwiki-read_wiki_structure, mcp__deepwiki__deepwiki-read_wiki_contents, mcp__deepwiki__deepwiki-ask_wiki_question, mcp__exa__exa-web_search_exa, mcp__exa__exa-web_search_advanced_exa, mcp__exa__exa-web_fetch_exa]
       color: orange
     codex:
-      model: gpt-6-astra
-      model_reasoning_effort: xhigh
+      model: gpt-6.2-sol
+      model_reasoning_effort: medium
       sandbox_mode: read-only
 
   osr-plan-approach:

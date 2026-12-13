@@ -509,6 +509,9 @@ def _correct_legacy(invocation: RgInvocation) -> str:
             corrected.append(token)
             index += 1
             continue
+        if token == "--":
+            corrected.extend(tokens[index:])
+            break
         if token in {"-R", "--recursive", "--no-pager"}:
             index += 1
             continue
@@ -571,6 +574,11 @@ def _add_pcre(invocation: RgInvocation) -> str:
     return _stage_command(tokens)
 
 
+def _option_args(tokens: tuple[str, ...]) -> tuple[str, ...]:
+    """The tokens before `--`. Each token after it is a pattern or a path."""
+    return tokens[: tokens.index("--")] if "--" in tokens else tokens
+
+
 def guard_issues(invocation: RgInvocation) -> list[GuardIssue]:
     scan = scan_rg(invocation)
     issues: list[GuardIssue] = []
@@ -592,7 +600,7 @@ def guard_issues(invocation: RgInvocation) -> list[GuardIssue]:
         token in {"-R", "--recursive", "--no-pager"}
         or token.startswith(("--include", "--exclude"))
         or (token.startswith("-") and not token.startswith("--") and "R" in token[1:])
-        for token in invocation.args
+        for token in _option_args(invocation.args)
     )
     if has_legacy:
         corrected = _correct_legacy(invocation)
@@ -701,14 +709,13 @@ def log_decision(
     *,
     decision: str,
     rules: list[str],
-    stage: str,
 ) -> None:
-    """Best-effort JSONL telemetry; hook behavior never depends on logging."""
+    """Best-effort JSONL telemetry; hook behavior never depends on logging. The log holds the rule names and
+    never the command, because a command can hold a credential."""
     record = {
         "timestamp": datetime.now(UTC).isoformat(),
         "decision": decision,
         "rules": rules,
-        "stage": stage,
         "cwd": hook_input.get("cwd", ""),
         "session_id": hook_input.get("session_id", ""),
         "agent_id": hook_input.get("agent_id", ""),
@@ -717,6 +724,7 @@ def log_decision(
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o600)
             json.dump(record, handle, sort_keys=True)
             handle.write("\n")
     except OSError:

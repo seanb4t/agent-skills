@@ -684,11 +684,15 @@ Triage SHALL have two steps, Decide and Record. In Decide, the controller SHALL 
 - **THEN** a Lifecycle section names the eleven stages in that order
 
 ### Requirement: The gate compares reviewed content, not paths
-The covered files SHALL be the recorded files, the files of the change and the files under the change root. Exempt paths and the change's `review.md` SHALL not count. A file's reviewed content SHALL be its recorded content, else its content at the reviewed head. The archive gate SHALL compare it with the content at the current commit, and the change's `tasks.md` with task marks cleared. Any difference, or a file with no reviewed content, SHALL make the review stale. BREAKING: no path rule.
+The covered files SHALL be the recorded files, the files of the change and the files under the change root. Exempt paths and the change's `review.md` SHALL not count. A file's reviewed content SHALL be its recorded content, else its content at the reviewed head. The archive gate SHALL compare it with the content at the current commit, and the change's `tasks.md` with task marks cleared. Any difference, or a file with no reviewed content, SHALL make the review stale. A delta spec of the change with an edit that is not committed SHALL stop the archive. BREAKING: no path rule.
 
 #### Scenario: A squash merge with the same content
 - **WHEN** the reviewed head is no ancestor of the current commit, and each recorded file has the same content at the current commit
 - **THEN** the gate does not deny the archive as stale
+
+#### Scenario: A delta spec edit that is not committed
+- **WHEN** the review approves the current commit, and a delta spec of the change differs on disk from that commit
+- **THEN** the gate denies the archive and names the file
 
 #### Scenario: A reviewed head that is no commit
 - **WHEN** the reviewed head is no commit of the repository, and each recorded file has the same content at the current commit

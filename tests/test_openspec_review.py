@@ -1326,6 +1326,10 @@ class CheckerTests(unittest.TestCase):
         verify = finding('ver-1', 'verify', 'blocker', category='defect')
         self.assertNotIn('plan-blocker-basis', self.rules(json.load(self.verify_envelope(findings=[verify]).open()), 'osr-verify.json')[1])
 
+    def test_a_nested_capability_is_a_plan_basis(self):
+        self.assertTrue(LIB.PLAN_BASIS.fullmatch('specs/group/honest/spec.md'))
+        self.assertFalse(LIB.PLAN_BASIS.fullmatch('specs/spec.md'))
+
     def basis_note(self, n):
         return dict(finding(f'pfi-{n}', 'plan-fit', 'note'),
                     evidence=[{'artifact': 'proposal.md', 'heading': 'Why', 'quote': PROPOSAL_WHY}])
@@ -4972,6 +4976,15 @@ class GateTests(unittest.TestCase):
         self.write_review()
         self.assertIsNone(self.decision('openspec archive alpha --yes'))
         self.assertIsNone(self.decision('mv openspec/changes/alpha openspec/changes/archive/2026-11-07-alpha'))
+
+    def test_a_spec_edit_that_is_not_committed_is_denied(self):
+        self.write_review()
+        spec = self.alpha / 'specs/one/spec.md'
+        spec.parent.mkdir(parents=True)
+        (self.alpha / 'tasks.md').write_text('# Tasks\n\n- [x] 1.1 build it\n- [x] 1.2 archive it\n')
+        self.assertIsNone(self.decision('openspec archive alpha --yes'))
+        spec.write_text('## ADDED Requirements\n')
+        self.assertIn('openspec/changes/alpha/specs/one/spec.md', self.decision('openspec archive alpha --yes'))
 
     def test_denied_archive_names_the_condition_and_the_escape(self):
         cases = {

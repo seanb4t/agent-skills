@@ -68,8 +68,8 @@ Every report ends with one status word.
 ## The gate
 
 The suite reviewers `review-scope`, `review-impact`, `review-lint` and
-`pr-triage` run `evidence_gate.py` when they report. The `sb` plugin's hook
-files run it. In Claude Code it runs on the `SubagentHandback` call that
+`pr-triage` run `evidence_gate.py` when they report. The hook files of
+this plugin run it. In Claude Code it runs on the `SubagentHandback` call that
 carries the report, and when the agent stops. In Codex it runs when the agent
 stops.
 
@@ -93,7 +93,7 @@ stops.
 To check a saved report the same way:
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/evidence_gate.py check <file> --agent <name> --json
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/evidence_gate.py check <file> --agent <name> --json
 ```
 
 It exits 0 for a valid report, 1 with the defects, and 2 when it cannot read
