@@ -21,6 +21,7 @@ RESUME = f'{SKILLS}/pickup/scripts/resume_line.py'
 SETUP = f'{SKILLS}/openspec-review/scripts/openspec_review_setup.py'
 REVIEW_GATE = f'{SKILLS}/openspec-review/scripts/openspec_review_gate.py'
 PREPARE = 'hooks/prepare_environments.py'
+LAUNCHER = 'scripts/run-script'
 GATED = 'review-scope|review-impact|review-lint|pr-triage'
 # (event, matcher, [script and arguments of each command, in order]) for each hook group of a hook file.
 EXPECTED = {
@@ -142,6 +143,13 @@ class ScriptTests(unittest.TestCase):
                 self.assertTrue((PLUGIN / script).is_file())
                 self.assertIn(METADATA, (PLUGIN / script).read_text().splitlines()[:8])
 
+    def test_each_text_starts_a_script_through_the_launcher(self):
+        for text_file in [*PLUGIN.glob('skills/**/*.md'), *PLUGIN.glob('agents/*.md'), *PLUGIN.glob('codex-agents/*.toml')]:
+            with self.subTest(text=str(text_file.relative_to(PLUGIN))):
+                self.assertNotRegex(text_file.read_text(), r'uv run (--script )?["$]')
+                # A line that starts with the path of a script starts it through its `uv run` shebang.
+                self.assertNotRegex(text_file.read_text(), r'(?m)^"?\$\{CLAUDE_(SKILL_DIR|PLUGIN_ROOT)\}/[\w/-]+\.py')
+
     def test_the_prepare_hook_finds_each_script_that_a_hook_or_a_text_starts(self):
         prepare = load('prepare_environments', PLUGIN / PREPARE)
         found = {str(path.relative_to(PLUGIN)) for path in prepare.scripts(PLUGIN)}
@@ -201,6 +209,17 @@ class ScriptTests(unittest.TestCase):
         (argv, env), = calls
         self.assertEqual(argv, ['uv', 'sync', '--quiet', '--directory', str(PLUGIN), '--script', str(PLUGIN / RESUME)])
         self.assertFalse(set(names) & set(env))
+
+    def test_each_script_with_a_dependency_has_a_lock_file_and_the_prepare_hook_holds_it_to_that(self):
+        prepare = load('prepare_environments', PLUGIN / PREPARE)
+        scripts = {path: Path(f'{path}.lock').is_file() for path in prepare.scripts(PLUGIN)}
+        for path, locked in scripts.items():
+            with self.subTest(script=path.name):
+                self.assertEqual(locked, bool(re.search(r'(?m)^# dependencies = \[(?!\])', path.read_text())))
+        calls = []
+        prepare.prepare(next(path for path, locked in scripts.items() if locked), PLUGIN,
+                        run=lambda argv, **more: calls.append(argv) or subprocess.CompletedProcess(argv, 0, '', ''))
+        self.assertIn('--locked', calls[0])
 
 
 @unittest.skipUnless(shutil.which('uv'), 'uv is required')
@@ -287,6 +306,23 @@ class InterpreterTests(unittest.TestCase):
                                 cwd=project, timeout=300, env=self.env)
         self.assertEqual((result.returncode, result.stdout), (0, 'x ran\n'), result.stderr)
         self.assertFalse(self.marker.exists(), 'the prepared script started the interpreter of the session directory')
+
+    def test_the_launcher_starts_no_interpreter_that_the_session_directory_or_a_variable_names(self):
+        plugin = self.tmp / 'plugin'
+        (plugin / 'scripts').mkdir(parents=True)
+        shutil.copy(PLUGIN / LAUNCHER, plugin / LAUNCHER)
+        script = plugin / 'x.py'
+        script.write_text('# /// script\n# requires-python = ">=3.11"\n# dependencies = []\n# ///\n'
+                          'import os, sys\nprint(os.getcwd(), sys.argv[1:], sys.stdin.read())\nsys.exit(3)\n')
+        project = self.project()
+        named = {'VIRTUAL_ENV': str(project / '.venv'), 'UV_PYTHON': str(project / '.venv/bin/python')}
+        result = subprocess.run([str(plugin / LAUNCHER), str(script), 'a b', '--quiet'], capture_output=True, text=True,
+                                input='in', cwd=project, timeout=300, env={**self.env, **named})
+        self.assertFalse(self.marker.exists(), 'the launcher started the interpreter of the session directory')
+        self.assertEqual((result.returncode, result.stdout), (3, f"{project} ['a b', '--quiet'] in\n"), result.stderr)
+        missing = subprocess.run([str(plugin / LAUNCHER)], capture_output=True, text=True, env=self.env)
+        self.assertEqual((missing.returncode, missing.stdout), (2, ''))
+        self.assertIn('usage', missing.stderr)
 
 
 if __name__ == '__main__':

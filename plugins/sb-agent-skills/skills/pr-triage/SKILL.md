@@ -12,15 +12,16 @@ write. This skill runs them in order. Read `house-rules` and
 (verify a review comment before acting on it, and reply after a fix).
 
 ```bash
+R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
 T=${CLAUDE_SKILL_DIR}/scripts/pr_triage.py
-uv run $T fetch --pr <n> [--ids <id>,<id>] [--out <file>]
-uv run $T judge --items <items file> --brief <file> [--root <worktree>]
-uv run $T check-citations --body-file <file> [--require]
-uv run $T reply --pr <n> --item <id> --body-file <file> [--fix]
-uv run $T resolve --thread <thread id>
-uv run $T issue --title <title> --body-file <file> [--label <label>]...
-uv run $T worktree --pr <n>
-uv run $T cleanup --pr <n> --path <worktree> --start <start commit> [--published <branch>]
+$R $T fetch --pr <n> [--ids <id>,<id>] [--out <file>]
+$R $T judge --items <items file> --brief <file> [--root <worktree>]
+$R $T check-citations --body-file <file> [--require]
+$R $T reply --pr <n> --item <id> --body-file <file> [--fix]
+$R $T resolve --thread <thread id>
+$R $T issue --title <title> --body-file <file> [--label <label>]...
+$R $T worktree --pr <n>
+$R $T cleanup --pr <n> --path <worktree> --start <start commit> [--published <branch>]
 ```
 
 `--repo owner/name` goes before the subcommand when the pull request is not
@@ -67,7 +68,7 @@ then make the worktree:
 
 ```bash
 head=<headRefName>
-uv run $T worktree --pr <n>
+$R $T worktree --pr <n>
 ```
 
 It fetches the head from `origin`. While the pull request is open, it reads
@@ -239,7 +240,7 @@ Replies post as the active gh account.
 
 ## Codex
 
-Codex's sandbox blocks the network, so each `uv run $T` call asks for
+Codex's sandbox blocks the network, so each `$R $T` call asks for
 approval. Approve `fetch` and `check-citations` as reads. Run `judge` with
 escalated sandbox permissions: it starts its own read-only `codex exec`.
 `reply`, `resolve`, `issue` and `git push` write to GitHub: approve each one

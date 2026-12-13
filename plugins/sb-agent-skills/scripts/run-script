@@ -1,0 +1,23 @@
+#!/bin/sh
+# Start a Python script of the plugin in the directory of the caller.
+#
+#   run-script <script> [argument ...]
+#
+# `uv run` reads the working directory, so a repository with its own `.venv` or `uv.toml` can choose the
+# interpreter and the package index. Here uv runs in the plugin root. Then the interpreter of the script's
+# own environment starts the script. The exit status is that of the script, or 125 when uv cannot prepare
+# the environment.
+set -eu
+if [ $# -eq 0 ]; then
+  echo 'usage: run-script <script> [argument ...]' >&2
+  exit 2
+fi
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+script=$(CDPATH='' cd -- "$(dirname -- "$1")" && pwd -P)/$(basename -- "$1")
+shift
+locked=
+if [ -f "$script.lock" ]; then locked=--locked; fi
+uv_in_root() { env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv "$@" --directory "$root" --script "$script"; }
+uv_in_root sync --quiet $locked || exit 125
+python=$(uv_in_root python find) || exit 125
+exec "$python" "$script" "$@"

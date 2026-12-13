@@ -10,10 +10,11 @@ and the post. This skill runs the lanes between them. Read `house-rules` and
 `evidence-contract` first, and run the recall check.
 
 ```bash
+R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
 S=${CLAUDE_SKILL_DIR}/scripts/suite_review.py
-uv run $S plan --base <ref> [--security] [--no-judge] [--second-reader] --json
-uv run $S merge <run dir>
-uv run $S post <report.md> --pr <n> [--as-active]
+$R $S plan --base <ref> [--security] [--no-judge] [--second-reader] --json
+$R $S merge <run dir>
+$R $S post <report.md> --pr <n> [--as-active]
 ```
 
 ## 1. Plan
@@ -21,7 +22,7 @@ uv run $S post <report.md> --pr <n> [--as-active]
 ```bash
 base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
 git fetch --quiet origin
-uv run ${CLAUDE_SKILL_DIR}/scripts/suite_review.py plan --base "$base" --json
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py plan --base "$base" --json
 ```
 
 - Pass `--security` when the operator asks for a security review.
@@ -111,7 +112,7 @@ Markdown and saves the JSON as `cycle-<n>.json` in the review directory under
 ## 5. Merge
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/suite_review.py merge "$RUN"
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py merge "$RUN"
 ```
 
 It prints the overall status and the paths of the JSON and Markdown reports
@@ -129,7 +130,7 @@ arms a pull request, use it now. Otherwise the operator merges. Then run
 ## 6. Post, only when the operator asks
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/suite_review.py post <report.md> --pr <n>
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py post <report.md> --pr <n>
 ```
 
 - It posts the Markdown report as one PR comment from the account that

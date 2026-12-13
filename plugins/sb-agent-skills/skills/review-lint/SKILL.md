@@ -15,7 +15,7 @@ From the repository root, against the default branch:
 ```bash
 base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
 git fetch --quiet origin
-uv run ${CLAUDE_SKILL_DIR}/scripts/review_lint.py --base "$base" --json
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_lint.py --base "$base" --json
 ```
 
 `--base` runs `git diff <base>`, so uncommitted changes count. To lint a

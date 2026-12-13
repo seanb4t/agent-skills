@@ -84,7 +84,7 @@ memory.
   pr-triage. It makes a bead in a repository with `.beads/`, and a GitHub
   issue in any other. A GitHub issue gets the `needs-triage` label when the
   repository has it:
-  `uv run ${CLAUDE_PLUGIN_ROOT}/skills/pr-triage/scripts/pr_triage.py issue --title "..." --body-file <file>`
+  `${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/pr-triage/scripts/pr_triage.py issue --title "..." --body-file <file>`
 - Ask once for the whole list, then create only the accepted ones and print
   their links.
 

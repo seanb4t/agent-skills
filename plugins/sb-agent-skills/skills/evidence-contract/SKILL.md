@@ -93,7 +93,7 @@ stops.
 To check a saved report the same way:
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/evidence_gate.py check <file> --agent <name> --json
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/evidence_gate.py check <file> --agent <name> --json
 ```
 
 It exits 0 for a valid report, 1 with the defects, and 2 when it cannot read

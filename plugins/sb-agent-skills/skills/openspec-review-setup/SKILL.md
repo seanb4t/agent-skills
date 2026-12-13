@@ -19,7 +19,7 @@ Run `openspec schema which spec-driven-reviewed`. If it prints
 `Source: user`, go to step 2. Otherwise run:
 
 ```bash
-uv run --script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py install-schema
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py install-schema
 ```
 
 It copies the plugin's schema into the OpenSpec user directory
