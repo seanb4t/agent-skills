@@ -63,10 +63,14 @@ and why. Always show the security reason. Keep the plan's `run` directory as
 - `lint`, `scope`, `impact`: spawn `sb-agent-skills:review-lint`, `sb-agent-skills:review-scope` and
   `sb-agent-skills:review-impact`. Each one's evidence gate runs when it stops.
 - `quality`: spawn each agent the plan lists under `reviewers`, with the diff
-  (`git diff --merge-base <base>`) and the files of its class.
+  (`git diff --merge-base <base>`) and the files of its class. These agents
+  come from the plugin `pr-review-toolkit`, which this plugin does not
+  install. When the session does not have them, review the same files
+  yourself, read-only. Look for wrong behavior, for hidden failures and for
+  changed code that no test covers. Add `quality ran inline` to the notes.
 - `security`: spawn `sb-agent-skills:fable-security-reviewer`. The target is this branch's
   diff before merge. Give it the trigger's reason and the file classes.
-- When the session cannot spawn a suite agent, run that lane inline. Read the
+- When the session cannot spawn another suite agent, run that lane inline. Read the
   body of `${CLAUDE_PLUGIN_ROOT}/agents/<agent>.md`, follow it yourself, and add
   `<lane> ran inline` to the report notes.
 
