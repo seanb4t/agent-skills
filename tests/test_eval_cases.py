@@ -14,7 +14,7 @@ OSR = ['osr-verify-base', 'osr-verify-other', 'osr-verify-twin']
 
 @pytest.fixture
 def evals(tmp_path):
-    for name in (*OSR, 'pickup-one', 'review-scope-one', 'unknown-one'):
+    for name in (*OSR, 'pickup-one', 'pr-triage-one', 'review-scope-one', 'unknown-one'):
         (tmp_path / name).mkdir()
         (tmp_path / name / 'prompt.md').touch()
     (tmp_path / 'osr-verify-twin/fixture.py').write_text("LIKE = 'osr-verify-base'\n")
@@ -26,9 +26,14 @@ def evals(tmp_path):
     (f'{PLUGIN}agents/osr-verify.md', [*OSR, 'unknown-one']),
     (f'{PLUGIN}skills/openspec-review/scripts/review_merge.py', [*OSR, 'unknown-one']),
     (f'{PLUGIN}skills/pickup/SKILL.md', ['pickup-one', 'unknown-one']),
-    (f'{PLUGIN}skills/house-rules/SKILL.md', ['review-scope-one', 'unknown-one']),
+    (f'{PLUGIN}skills/house-rules/SKILL.md', ['pr-triage-one', 'review-scope-one', 'unknown-one']),
+    (f'{PLUGIN}skills/evidence-contract/SKILL.md', ['pr-triage-one', 'review-scope-one', 'unknown-one']),
+    (f'{PLUGIN}agents/pr-triage.md', ['pr-triage-one', 'unknown-one']),
+    (f'{PLUGIN}skills/pr-triage/scripts/pr_triage.py', ['pr-triage-one', 'unknown-one']),
     (f'{PLUGIN}skills/terraform/SKILL.md', ['unknown-one']),
-    ('tests/fixtures/evals/bin/osr_verify_fixture.py', OSR),
+    ('tests/fixtures/evals/bin/osr_verify_fixture.py', [*OSR, 'pr-triage-one']),
+    ('tests/fixtures/evals/bin/pr_triage_fixture.py', ['pr-triage-one']),
+    ('tests/fixtures/pr-triage/bin/gh', ['pr-triage-one']),
     ('evals/osr-verify-other/prompt.md', ['osr-verify-other']),
     ('evals/osr-verify-base/fixture.py', ['osr-verify-base', 'osr-verify-twin']),
     ('evals/osr-verify-twin/fixture.py', ['osr-verify-twin']),
