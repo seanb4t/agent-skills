@@ -68,8 +68,8 @@ Every report ends with one status word.
 ## The gate
 
 The suite reviewers `review-scope`, `review-impact`, `review-lint` and
-`pr-triage` run `evidence_gate.py` when they report. The `sb` plugin's hook
-files run it. In Claude Code it runs on the `SubagentHandback` call that
+`pr-triage` run `evidence_gate.py` when they report. The hook files of
+this plugin run it. In Claude Code it runs on the `SubagentHandback` call that
 carries the report, and when the agent stops. In Codex it runs when the agent
 stops.
 

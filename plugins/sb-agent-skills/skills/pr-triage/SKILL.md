@@ -8,8 +8,9 @@ description: Triage the open review comments of a pull request - from a review b
 `scripts/pr_triage.py` fetches the items and does every write. The
 `pr-triage` agent judges the items, and it never runs in a context that can
 write. This skill runs them in order. Read `house-rules` and
-`evidence-contract` first, run the recall check, and fetch rule `zycn90w2kq`
-(verify a review comment before acting on it, and reply after a fix).
+`evidence-contract` first, run the recall check, and read each rule
+of the repository about review comments. Make sure that a comment is right
+before you act on it, and reply after a fix.
 
 ```bash
 R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script

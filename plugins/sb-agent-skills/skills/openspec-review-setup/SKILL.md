@@ -6,7 +6,7 @@ description: Adopt the agent-driven OpenSpec review step in the current reposito
 # OpenSpec review setup
 
 This skill adopts the review step that `sb-agent-skills:openspec-review` runs. The step
-is built once, in the `sb` plugin. A repository needs one schema line and
+is built once, in this plugin. A repository needs one schema line and
 two guidance entries. Everything here is idempotent (safe to run twice).
 
 Never edit the files that `openspec update` writes: the `opsx` commands
