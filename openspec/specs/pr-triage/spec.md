@@ -127,7 +127,7 @@ When a bot's `CHANGES_REQUESTED` review still stands after each of its threads i
 - **THEN** the skill reports that `reviewDecision` is still `CHANGES_REQUESTED` and that the review needs a dismissal or a bypass merge by the operator
 
 ### Requirement: Triage runs in both harnesses
-The `pr-triage` skill and agent SHALL exist for Claude Code (CLI and desktop) and for Codex (CLI and desktop), from one shared agent body. The agent SHALL run at Tier B: Claude `opus` at `high` effort, and Codex `gpt-6.1-sol` at `high` reasoning effort. On Codex the skill SHALL say that each `gh` call needs sandbox approval.
+The `pr-triage` skill and agent SHALL exist for Claude Code (CLI and desktop) and for Codex (CLI and desktop), from one shared agent body. The agent SHALL run at Tier B: Claude `opus` at `high` effort, and Codex `gpt-6.2-sol` at `medium` reasoning effort. On Codex the skill SHALL say that each `gh` call needs sandbox approval.
 
 #### Scenario: Codex CLI triage
 - **WHEN** the operator runs `$pr-triage 42` in Codex CLI

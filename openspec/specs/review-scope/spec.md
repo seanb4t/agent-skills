@@ -31,7 +31,7 @@ The agent SHALL report a `SCOPE-<n>` finding for each changed file or hunk that 
 - **THEN** the report holds a `minor` `SCOPE-<n>` finding that names the file and the hunk
 
 ### Requirement: Scope review runs in both harnesses
-The `review-scope` agent SHALL exist for Claude Code (CLI and desktop) and for Codex (CLI and desktop), from one shared body. It SHALL run at Tier B: Claude `opus` at `high` effort, and Codex `gpt-6.1-sol` at `high` reasoning effort. It SHALL have no file-editing tool in Claude Code.
+The `review-scope` agent SHALL exist for Claude Code (CLI and desktop) and for Codex (CLI and desktop), from one shared body. It SHALL run at Tier B: Claude `opus` at `high` effort, and Codex `gpt-6.2-sol` at `medium` reasoning effort. It SHALL have no file-editing tool in Claude Code.
 
 #### Scenario: Rendered agent files
 - **WHEN** `scripts/render_agents.py` runs

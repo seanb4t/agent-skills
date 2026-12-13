@@ -152,16 +152,16 @@ The wrapper SHALL pass the brief to either reader through standard input or a fi
 - **WHEN** the brief is 300 KB
 - **THEN** the run starts normally, and no argument of the reader process holds the brief text
 
-### Requirement: The Codex reader model
-The Codex lane SHALL use `gpt-6-astra` at `xhigh` effort. It SHALL switch to `gpt-6.1-sol` only when the brief is larger than the size limit set in the wrapper.
+### Requirement: The reader model and effort
+The Codex lane SHALL use `gpt-6.2-sol` at `medium` effort for each brief size. The Claude lane SHALL use the model and the effort of the `second-reader` agent file. `--model` and `--effort` SHALL replace the value for one run in each lane. The skill SHALL pass them only when the operator names the value.
 
-#### Scenario: Normal brief
-- **WHEN** the brief is under the size limit
-- **THEN** the dry run shows `gpt-6-astra` with `model_reasoning_effort="xhigh"`
+#### Scenario: Default run on Codex
+- **WHEN** the operator names no model and no effort
+- **THEN** the dry run shows `gpt-6.2-sol` with `model_reasoning_effort="medium"`
 
-#### Scenario: Large brief
-- **WHEN** the brief is over the size limit
-- **THEN** the dry run shows `gpt-6.1-sol` and prints the reason
+#### Scenario: The operator names an effort
+- **WHEN** the run gets `--effort high`
+- **THEN** the dry run shows `high`, and the model does not change
 
 ### Requirement: Preflight without a model run
 `second_reader.py preflight --reader codex|claude` SHALL check that the reader's binary exists, check the effective MCP server set, and check the daily budget. It SHALL make no model call.

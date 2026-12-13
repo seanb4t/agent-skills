@@ -55,10 +55,9 @@ WEB = {'exa': ('exa-web_search_exa', 'exa-web_search_advanced_exa', 'exa-web_fet
 
 def allowlist(web=False):
     return {**ALLOWLIST, **WEB} if web else dict(ALLOWLIST)
-CODEX_MODEL = 'gpt-6-astra'
-CODEX_LARGE_MODEL = 'gpt-6.1-sol'
-CODEX_EFFORT = 'xhigh'
-LARGE_BRIEF_TOKENS = 150_000
+CODEX_MODEL = 'gpt-6.2-sol'
+CODEX_EFFORT = 'medium'
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 CODEX_TIMEOUT = 1800
 CODEX_DAILY_TOKENS = 4_000_000
 MAX_CYCLES = 4
@@ -191,16 +190,6 @@ def project_config_changes(root, base, run=subprocess.run):
     return sorted(set(committed + pending))
 
 
-def brief_tokens(brief):
-    return len(brief) // 4
-
-
-def codex_model(brief, large_brief_tokens):
-    if brief_tokens(brief) > large_brief_tokens:
-        return CODEX_LARGE_MODEL, f'brief is about {brief_tokens(brief)} tokens, over {large_brief_tokens}'
-    return CODEX_MODEL, ''
-
-
 def codex_agent(path=None):
     """The instructions of the reader, read from the Codex agent file of this plugin. The run names no
     profile of the site, so the instructions travel on the command line."""
@@ -214,13 +203,13 @@ def codex_agent(path=None):
     return instructions
 
 
-def codex_args(root, overrides, model, last_message, instructions):
+def codex_args(root, overrides, model, effort, last_message, instructions):
     return ['codex', 'exec', '--sandbox', 'read-only',
             '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
             '-c', 'memories.generate_memories=false',
             '-c', f'developer_instructions={json.dumps(instructions, ensure_ascii=False)}',
             '--disable', 'plugins', '--disable', 'hooks', '--ephemeral',
-            '-m', model, '-c', f'model_reasoning_effort="{CODEX_EFFORT}"',
+            '-m', model, '-c', f'model_reasoning_effort="{effort}"',
             '--output-schema', str(SCHEMA), '--json', '-o', str(last_message), '-C', str(root),
             *overrides, '-']
 
@@ -904,27 +893,25 @@ def run_cycle(args, root, repo, branch, directory, run, popen, out):
     mode = 'open' if cycle == 1 else 'ratify' if cycle == MAX_CYCLES or args.ratify else 'recheck'
     brief = build_brief(args, root, ledger, cycle, mode, run)
     last = directory / f'cycle-{cycle}.last'
-    reason = ''
     if args.reader == 'codex':
         changed = project_config_changes(root, args.base, run)
         if changed and not args.trust_project_config:
             raise ReaderError(f'the branch changes the Codex project config ({", ".join(changed)}); '
                               'rerun with --trust-project-config only after the operator agrees')
         overrides = check_codex_servers(root, run, web=args.allow_web)
-        model, reason = codex_model(brief, args.large_brief_tokens)
-        argv = codex_args(root, overrides, model, last, codex_agent())
+        model = args.model or CODEX_MODEL
+        argv = codex_args(root, overrides, model, args.effort or CODEX_EFFORT, last, codex_agent())
         lane_limit = args.daily_tokens
     else:
         brief += claude_output_section()
         agents, effort = claude_agent(web=args.allow_web)
-        model = agents['second-reader']['model']
+        effort = args.effort or effort
+        model = agents['second-reader']['model'] = args.model or agents['second-reader']['model']
         mcp = claude_mcp_config(web=args.allow_web)
         argv = claude_args('<mcp-config>', agents, effort, args.max_usd, args.allow_web)
         lane_limit = args.daily_usd
     if args.dry_run:
         out(json.dumps(shown_args(argv), indent=1))
-        if reason:
-            out(f'model: {model} ({reason})')
         if args.reader == 'claude':
             out(f'mcp servers: {sorted(mcp["mcpServers"])}')
         out(f'brief: {len(brief)} characters on stdin')
@@ -1057,8 +1044,8 @@ def main(argv=None, run=subprocess.run, popen=subprocess.Popen):
                             help='stop a run after this many seconds (default %(default)s)')
     run_parser.add_argument('--max-usd', type=float, default=CLAUDE_MAX_USD,
                             help='Claude dollar cap per run, passed as --max-budget-usd (default %(default)s)')
-    run_parser.add_argument('--large-brief-tokens', type=int, default=LARGE_BRIEF_TOKENS,
-                            help='switch Codex to %s above this many brief tokens' % CODEX_LARGE_MODEL)
+    run_parser.add_argument('--model', help='another model for this run (only when the operator names it)')
+    run_parser.add_argument('--effort', choices=EFFORTS, help='another effort for this run (only when the operator names it)')
     commands.add_parser('preflight', parents=[shared], help='check binary, MCP servers and budget without a model call')
     state_only = argparse.ArgumentParser(add_help=False)
     state_only.add_argument('--state-dir', default=str(STATE), help='cycle files and the usage ledger (default %(default)s)')

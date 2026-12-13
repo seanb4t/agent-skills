@@ -2,7 +2,7 @@
 name: second-reader
 description: "Read-only, adversarial second reader for a diff or documents, with stable finding ids across review cycles. Run it through the sb-agent-skills:second-opinion skill, whose wrapper enforces the read-only limit; an in-session spawn is advisory only."
 model: opus
-effort: xhigh
+effort: high
 maxTurns: 60
 tools: Read, Grep, Glob, mcp__engram__search_memory, mcp__engram__list_memory, mcp__engram__get_memory, mcp__engram__list_rules, mcp__engram__list_tags, mcp__engram__search_discovery, mcp__engram__related_memories, mcp__engram__list_scheduled, mcp__codegraph__codegraph_explore, mcp__codegraph__codegraph_search, mcp__codegraph__codegraph_node, mcp__codegraph__codegraph_callers, mcp__codegraph__codegraph_callees, mcp__codegraph__codegraph_impact, mcp__codegraph__codegraph_files, mcp__codegraph__codegraph_status, mcp__context7__context7-resolve-library-id, mcp__context7__context7-query-docs, mcp__deepwiki__deepwiki-read_wiki_structure, mcp__deepwiki__deepwiki-read_wiki_contents, mcp__deepwiki__deepwiki-ask_wiki_question, mcp__exa__exa-web_search_exa, mcp__exa__exa-web_search_advanced_exa, mcp__exa__exa-web_fetch_exa
 color: orange

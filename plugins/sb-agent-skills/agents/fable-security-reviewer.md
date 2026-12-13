@@ -2,7 +2,7 @@
 name: fable-security-reviewer
 description: "Read-only adversarial security reviewer that runs on Fable. Use it to review third-party code before installing or adopting it (CLI tools, libraries, plugins, MCP servers, skills, forks, GitHub Actions) and changes that handle credentials, auth, or secrets. Prefer the sb-agent-skills:fable-security-review skill, which supplies the procedure and the report format."
 model: fable
-effort: xhigh
+effort: medium
 omitClaudeMd: true
 tools: Read, Grep, Glob, Bash, WebFetch, WebSearch
 color: red

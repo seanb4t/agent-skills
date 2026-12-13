@@ -32,6 +32,9 @@ operator asks for that, say so and offer the wrapper instead.
 - The target is the diff from the merge base with `origin/main`. Pass
   `--doc PATH` (repeatable) to review documents instead.
 - Run `preflight` for the lane. On a `BLOCKED` line, report it and stop.
+- The script sets the model and the effort. Pass `--model` or `--effort` to
+  `run` only when the operator names the value. A higher effort costs more,
+  and it can use up a usage limit.
 
 ## 2. Brief files
 
