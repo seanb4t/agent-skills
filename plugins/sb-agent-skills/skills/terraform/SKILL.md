@@ -227,8 +227,7 @@ This command:
 
 - MUST target a run in `applied` state
 - Returns all output values defined in your Terraform configuration
-- Shows sensitive outputs as `<sensitive>` (actual values not
-  retrieved)
+- Shows the value of an output that is marked sensitive as `<sensitive>`
 - Returns empty result if no outputs defined
 
 Expected output:

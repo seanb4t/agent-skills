@@ -5,12 +5,16 @@
 # ///
 """Tests for terraform_mcp.py using real MCP response fixtures."""
 
+import contextlib
+import io
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 import unittest
+import unittest.mock
 
 import yaml
 
@@ -238,6 +242,67 @@ class TestExtractRunsFromApiResponse(unittest.TestCase):
         data = {"data": {"type": ""}}
         runs = _extract_runs_from_api_response(data)
         assert runs == []
+
+
+class FakeServer:
+    """An MCP server process that answers only a request with an id, and gives `answers` by method."""
+
+    def __init__(self, **answers):
+        self.answers = answers
+        self.sent = []
+        self.replies = []
+        self.stdin = self.stdout = self
+        self.stderr = None
+
+    def poll(self):
+        return None
+
+    def write(self, data):
+        message = json.loads(data)
+        self.sent.append(message)
+        if "id" in message:
+            result = self.answers.get(message["method"].replace("/", "_"), {})
+            self.replies.append(json.dumps({"id": message["id"], "result": result}))
+
+    def flush(self):
+        pass
+
+    def readline(self):
+        if not self.replies:
+            raise AssertionError("the client waits for an answer that does not come")
+        return self.replies.pop(0).encode()
+
+
+class TestMcpClient(unittest.TestCase):
+    def test_the_initialized_message_is_a_notification(self):
+        server = FakeServer()
+        _module.MCPStdioClient(server).initialize()
+        self.assertEqual([m["method"] for m in server.sent], ["initialize", "notifications/initialized"])
+        self.assertNotIn("id", server.sent[1])
+
+    def test_a_failed_tool_call_is_an_error(self):
+        server = FakeServer(tools_call={"isError": True, "content": [{"type": "text", "text": "run not found"}]})
+        result = _module.MCPStdioClient(server).call_tool("get_run_details", {"run_id": "run-1"})
+        self.assertEqual(result, {"success": False, "error": "run not found"})
+
+
+class TestRunOutputs(unittest.TestCase):
+    def test_sensitive_values_are_not_printed(self):
+        named = {"url": {"value": "https://a.example", "sensitive": False},
+                 "password": {"value": "made-up-secret", "sensitive": True, "type": "string"}}
+        listed = [{"name": "password", "value": "made-up-secret", "sensitive": True},
+                  {"attributes": {"name": "key", "value": "made-up-secret", "sensitive": True}}]
+        for outputs in (named, listed):
+            with self.subTest(outputs=type(outputs).__name__):
+                text = json.dumps({"outputs": outputs})
+                server = FakeServer(tools_call={"content": [{"type": "text", "text": text}]})
+                args = types.SimpleNamespace(run_id="run-1", workspace=None)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"TFE_ORG": "org"}):
+                    status = _module.workflow_run_outputs(_module.MCPStdioClient(server), args, "json")
+                self.assertEqual(status, 0)
+                self.assertIn("<sensitive>", out.getvalue())
+                self.assertNotIn("made-up-secret", out.getvalue())
 
 
 class TestSkillGrants(unittest.TestCase):

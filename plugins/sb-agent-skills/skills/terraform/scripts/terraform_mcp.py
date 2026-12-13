@@ -96,6 +96,15 @@ class MCPStdioClient:
         except json.JSONDecodeError as e:
             return {"error": {"message": f"Invalid JSON response from MCP server: {e}"}}
 
+    def _notify(self, method: str) -> None:
+        """Send a JSON-RPC notification: it has no id, and the server sends no answer."""
+        line = json.dumps({"jsonrpc": "2.0", "method": method}) + "\n"
+        try:
+            self._proc.stdin.write(line.encode())
+            self._proc.stdin.flush()
+        except BrokenPipeError:
+            pass  # the next request reports the stopped server
+
     def initialize(self) -> dict[str, Any]:
         """Initialize the MCP session."""
         if self._initialized:
@@ -112,8 +121,7 @@ class MCPStdioClient:
 
         if "error" not in result:
             self._initialized = True
-            # Send initialized notification
-            self._send("notifications/initialized", {})
+            self._notify("notifications/initialized")
 
         return result
 
@@ -178,6 +186,9 @@ class MCPStdioClient:
             }
 
         if "result" in result:
+            if result["result"].get("isError"):
+                texts = [item.get("text", "") for item in result["result"].get("content", [])]
+                return {"success": False, "error": "\n".join(texts) or "the tool call failed"}
             return {"success": True, "result": result["result"]}
 
         return {"success": False, "error": f"Unexpected response: {result}"}
@@ -1048,6 +1059,18 @@ def workflow_provider_docs(
     return 0
 
 
+def hide_sensitive(value: Any) -> Any:
+    """A copy of VALUE in which each object marked `sensitive: true` has `<sensitive>` as its value."""
+    if isinstance(value, list):
+        return [hide_sensitive(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    hidden = {key: hide_sensitive(item) for key, item in value.items()}
+    if value.get("sensitive") is True and "value" in value:
+        hidden["value"] = "<sensitive>"
+    return hidden
+
+
 def workflow_run_outputs(
     client: MCPStdioClient, args: argparse.Namespace, fmt: str
 ) -> int:
@@ -1149,7 +1172,7 @@ def workflow_run_outputs(
 
     output = {
         "run_id": run_id,
-        "outputs": outputs,
+        "outputs": hide_sensitive(outputs),
     }
 
     print(format_output(output, fmt))
