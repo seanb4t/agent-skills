@@ -29,6 +29,8 @@ A requirement states more than its scenarios show. The agent lowers a grade for 
 
 When code breaks a requirement, the agent writes the lower grade and one `defect` that cites the line to fix. The grade tells the retry what to read, and the finding tells the author where the fix goes. The rule "write no finding for the grade itself" stays, because the `defect` is about the code.
 
+In the runs on the old text, two of three wrong `MET` grades came with an `unlisted-edge` `blocker`: the agent read the broken sentence as an edge case. So the text now says that an input which breaks a requirement is a `defect` with a lower grade. The requirement `An edge case that is not listed is a suggestion` stays as it is, because it already makes such an input a `blocker` that quotes the requirement.
+
 ### D4: The severity of a `defect`
 
 A `defect` that breaks a requirement, a scenario or the ask is a `blocker`. Each other one is a `should-fix`. Today the table allows both and gives no rule.

@@ -21,15 +21,24 @@ A good grade names its evidence: the code that produces each scenario's THEN, an
 
 Each task that `apply.json` lists as not done is an `open-task` finding that names the task by its number and quotes its line. The one exception is a task whose only step is this review or the archive after it: it stays open while the review runs.
 
-## Correctness
+## The grade
 
 Grade each ADDED or MODIFIED requirement of the delta specs in `requirements`, one entry each, with `requirement` (the text of the `### Requirement:` heading alone), `grade`, `evidence` and, below `MET`, `reason`.
 
+Two questions give the grade:
+
+1. The code: does the code at `head` do all that the requirement states, in its `SHALL` sentence and in each scenario? The sentence can state more than the scenarios show, so check each part of it and each kind of input that it covers.
+2. The tests: for each scenario, does a test that a verification run passed fail when that behavior is removed or wrong? `## The tests` names the tests that do not.
+
 | grade | when |
 |---|---|
-| `MET` | The code at `head` produces the THEN of each scenario of the requirement, and a test that a verification run passed asserts it. |
-| `PARTIAL` | Some scenarios hold and some do not, or the only test of a scenario is weak (see `## The tests`). |
-| `NOT MET` | No scenario of the requirement holds, or nothing at `head` produces it. |
+| `MET` | Yes to both questions, for the whole sentence and for each scenario. |
+| `PARTIAL` | Some of the behavior holds and some does not, or a scenario has no test that fails without its behavior. |
+| `NOT MET` | None of the behavior holds, or nothing at `head` produces it. |
+
+To lower a grade because the code breaks the sentence, quote the sentence in `reason`, and name one input that it covers with the wrong result. If you cannot name one, the sentence holds. An input that `## Not covered` of `design.md` lists lowers no grade.
+
+A requirement that the code breaks is never `MET` with a finding beside it. Lower the grade, and write one `defect` that cites the line to fix.
 
 `MET` needs at least one evidence item at the code and one at the test. The merge reads a `MET` entry with no evidence as `NOT MET`, and makes each `PARTIAL` and `NOT MET` entry a blocker, so write no finding for the grade itself.
 
@@ -42,11 +51,11 @@ Write one `matrix` row for each `#### Scenario:` heading of the requirements you
 | `decision-drift` | `should-fix` | `drift` | Code that departs from a decision of `design.md`, with no deviation recorded there. Quote the decision and cite the code. |
 | `invariant-elsewhere` | `blocker` | `wrong-behaviour` | An `I<n>` of `## Invariants` of `design.md` that its `Enforced:` path does not enforce, or whose `Test:` does not exist. Name the `I<n>`, and when the check lives at another place, cite both paths. |
 | `open-task` | `blocker` | `unmet-requirement` | A task not done, as `## Completeness` says. |
-| `defect` | `blocker` or `should-fix` | the one that fits | Any other defect that keeps the change from the ask: a wrong result, a crash, a lost message. |
+| `defect` | `blocker` when it breaks a requirement, a scenario or the ask, else `should-fix` | the one that fits | Any other defect in the code of the change: a wrong result, a crash, a lost message. |
 
 ## The tests
 
-Read every test that the diff adds or changes, and ask whether it can fail for the reason its scenario names. Each of these findings cites the test by `path` and `line`, and has the consequence `false-test`.
+Read every test that the diff adds or changes, and ask whether a change to the code of the project can make it fail, for the reason its scenario names. Each of these findings cites the test by `path` and `line`, and has the consequence `false-test`.
 
 | category | severity | what |
 |---|---|---|
@@ -54,9 +63,13 @@ Read every test that the diff adds or changes, and ask whether it can fail for t
 | `tautology` | `blocker` | The expected value is computed by the code under test, or by the same helper the production code uses. |
 | `no-assertion` | `blocker` | A test with no assertion. |
 | `disabled` | `blocker` | A new disabled or skipped test. |
-| `constant` | `blocker` | A literal compared with the same literal, or a field the test set itself. |
+| `constant` | `blocker` | A literal compared with the same literal, or a field the test set itself, with no other code between them. |
+| `masked-check` | `blocker` | A test that still passes when the code it is for is removed, because other code gives the same result on its input. An example is a test of a new check with an input that an older check also refuses. Name the other code. |
 | `vacuous-gate` | `blocker` | A gate that cannot fail. Examples are a threshold on a constant, `\|\| true`, and a build task with failures ignored. |
 | `weak-assertion` | `should-fix` | A coarse assertion where the scenario names a specific value or message. |
+| `not-our-code` | `should-fix` | A test that no change to the code of the project can make fail. It checks only a helper of the tests, or only a library, the language or a tool. |
+
+Two kinds of test are not `not-our-code`: a test that runs the code of the project through a library, and a test that pins outside behavior which a requirement or `design.md` relies on.
 
 A requirement whose only test of a scenario has one of these findings is `PARTIAL` at most.
 
@@ -91,7 +104,7 @@ A verify pass allows two retries. When the second retry still fails, the merge a
 
 # An edge case that is not listed
 
-An input that no scenario covers and that `## Not covered` of `design.md` does not list is `unlisted-edge`. You write no `suggestion`, so write it as one line of `notes` that starts with `unlisted-edge:`. It is a `blocker` only when a stated requirement or scenario gives a wrong result on it, and that blocker quotes the requirement or scenario. An input that `## Not covered` lists gets no finding and no note.
+An input that no scenario covers and that `## Not covered` of `design.md` does not list is `unlisted-edge`. You write no `suggestion`, so write it as one line of `notes` that starts with `unlisted-edge:`. It is a `blocker` only when a stated requirement or scenario gives a wrong result on it. Then it is no edge case: write a `defect` that quotes the requirement or scenario, and lower the grade as `## The grade` says. An input that `## Not covered` lists gets no finding and no note.
 
 # What not to accept
 
