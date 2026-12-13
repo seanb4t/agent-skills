@@ -104,7 +104,7 @@ A verify pass allows two retries. When the second retry still fails, the merge a
 
 # An edge case that is not listed
 
-An input that no scenario covers and that `## Not covered` of `design.md` does not list is `unlisted-edge`. You write no `suggestion`, so write it as one line of `notes` that starts with `unlisted-edge:`. It is a `blocker` only when a stated requirement or scenario gives a wrong result on it. Then it is no edge case: write a `defect` that quotes the requirement or scenario, and lower the grade as `## The grade` says. An input that `## Not covered` lists gets no finding and no note.
+An input that no scenario covers and that `## Not covered` of `design.md` does not list is `unlisted-edge`. You write no `suggestion`, so write it as one line of `notes` that starts with `unlisted-edge:`. It is a `blocker` only when a stated requirement or scenario gives a wrong result on it. Then it is no edge case: write a `defect` that quotes the requirement or scenario, and lower the grade as `## The grade` says. Without such a requirement or scenario, the input is never a `defect`. An input that `## Not covered` lists gets no finding and no note.
 
 # What not to accept
 

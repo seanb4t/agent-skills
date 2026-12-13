@@ -35,6 +35,8 @@ In the runs on the old text, two of three wrong `MET` grades came with an `unlis
 
 A `defect` that breaks a requirement, a scenario or the ask is a `blocker`. Each other one is a `should-fix`. Today the table allows both and gives no rule.
 
+An input that no scenario covers is not a `should-fix` `defect`. It stays a note, as the requirement `An edge case that is not listed is a suggestion` says. In a run on the first new text, the agent wrote such an input as a `defect`, so the text now states this.
+
 ### D5: `masked-check` is a `blocker`
 
 The test passes with the code it is for removed, because other code gives the same result on the input of the test. It proves as little as a `tautology`, so it has the same severity. The finding names the other code. An alternative was `weak-assertion`, but the assertion of such a test is exact, and its input is what is wrong.
