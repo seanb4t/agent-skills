@@ -715,7 +715,7 @@ def log_decision(
     path = Path(os.path.expanduser("~/.claude/logs/rg-guard.jsonl"))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)) as handle:
+        with path.open("a", encoding="utf-8") as handle:
             os.fchmod(handle.fileno(), 0o600)
             json.dump(record, handle, sort_keys=True)
             handle.write("\n")
