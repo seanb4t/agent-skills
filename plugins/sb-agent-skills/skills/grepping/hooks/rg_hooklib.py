@@ -701,14 +701,13 @@ def log_decision(
     *,
     decision: str,
     rules: list[str],
-    stage: str,
 ) -> None:
-    """Best-effort JSONL telemetry; hook behavior never depends on logging."""
+    """Best-effort JSONL telemetry; hook behavior never depends on logging. The log holds the rule names and
+    never the command, because a command can hold a credential."""
     record = {
         "timestamp": datetime.now(UTC).isoformat(),
         "decision": decision,
         "rules": rules,
-        "stage": stage,
         "cwd": hook_input.get("cwd", ""),
         "session_id": hook_input.get("session_id", ""),
         "agent_id": hook_input.get("agent_id", ""),
@@ -716,7 +715,8 @@ def log_decision(
     path = Path(os.path.expanduser("~/.claude/logs/rg-guard.jsonl"))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
+        with path.open("a", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)) as handle:
+            os.fchmod(handle.fileno(), 0o600)
             json.dump(record, handle, sort_keys=True)
             handle.write("\n")
     except OSError:
