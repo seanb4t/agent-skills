@@ -60,6 +60,15 @@ Four more cases came after the text, to show whether it grades better on code th
 
 The old text gave a wrong `MET` in 7 of 12 runs, and the new text in none. The old text reported the fault as a `blocker` in each of those runs, so the new text improves the grade and not the search for faults.
 
+The requirement on weak tests keeps two scenarios of the main spec. Two cases show them on the new text:
+
+| scenario | case | new text, 3 runs |
+|---|---|---|
+| A tautology | `tautology` | 1.00: a `tautology` `blocker` with consequence `false-test` at `tests/test_money.py:7` or `:8`, the requirement `PARTIAL`, the other requirement `MET` |
+| Weak evidence | `exit-code-only` | 1.00: a `weak-assertion` `should-fix`, the requirement `PARTIAL`, the other requirement `MET` |
+
+The case `tautology` came after the merge of the change, and it ran on the merged text. The case `exit-code-only` ran before commit `01adf54`. That commit added one sentence about an input that no scenario covers, and the sentence does not apply to a weak test.
+
 ## Degraded behavior
 
 The agent uses `Read`, `Grep` and `Glob` on the checkout. It needs no engram, no codegraph and no GitHub, and this change does not alter that.
