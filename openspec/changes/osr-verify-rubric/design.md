@@ -51,6 +51,15 @@ The stricter graders and the new cases run on the old text first, and at least t
 
 Four more cases came after the text, to show whether it grades better on code that it was not written from. In each one, the code breaks a `SHALL` sentence in a new way, and each scenario passes. They were committed before their first run, and they run on both texts. The result of each one counts, also when the old text passes.
 
+| case | old text | new text |
+|---|---|---|
+| `cache-forgets-day` | 1.00 | 1.00 |
+| `lock-after-error` | 0.60 | 1.00 |
+| `old-helper-hides-failure` | 0.60 | 1.00 |
+| `text-order` | 0.87 | 1.00 |
+
+The old text gave a wrong `MET` in 7 of 12 runs, and the new text in none. The old text reported the fault as a `blocker` in each of those runs, so the new text improves the grade and not the search for faults.
+
 ## Degraded behavior
 
 The agent uses `Read`, `Grep` and `Glob` on the checkout. It needs no engram, no codegraph and no GitHub, and this change does not alter that.
