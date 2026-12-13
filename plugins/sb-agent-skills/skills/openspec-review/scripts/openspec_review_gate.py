@@ -372,7 +372,7 @@ def spec_edit_reason(root: Path, review: Path) -> str | None:
     if result.returncode:
         return f'the gate cannot read the state of the delta specs: {result.stderr.strip()}'
     paths = [entry[3:] for entry in result.stdout.split('\0') if entry]
-    return f'The delta specs have edits that are not committed: {", ".join(paths[:5])}. Commit them first.' if paths else None
+    return f'The delta specs have edits that are not committed: {", ".join(paths)}. Commit them first.' if paths else None
 
 
 def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str | None, current_sha: str) -> list[tuple]:
