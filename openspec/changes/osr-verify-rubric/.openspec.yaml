@@ -1,0 +1,6 @@
+schema: spec-driven-reviewed
+created: 2026-12-12
+goal: >-
+  let's work on #36, we need a rule and the whole thing probably needs a
+  rubric. should we also verify that each test is not a test of a test, and
+  that is not a test of something the project does not own?
