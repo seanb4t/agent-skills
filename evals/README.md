@@ -11,8 +11,21 @@ gives the format. The existing cases show the layout.
   three times.
 - `python3 scripts/eval_cases.py origin/main` names the cases that the commits
   of your branch affect.
-- An eval run deletes its transcript. To keep it, add `--keep-temp` to the
-  command of the `eval` task.
+- The `eval` workflow runs the same task on GitHub, and only a person starts it.
+
+## Read the results
+
+A run writes the directory `evals/results/<time>/`. On GitHub, the same files are
+in the artifact `eval-results`. Read them in this order:
+
+1. `summary.md` names each case, its failed graders, and what the agents wrote in
+   a failed run.
+2. `reports/<case>.<run>.md` holds the answers and the written files of each
+   agent. Read it for a case that passed too: a pass can hide a weak reason.
+3. `transcripts/<case>.<run>/` shows what each agent read and did in a failed run.
+
+`report.html` shows the scores in a browser, and `aggregate-result.json` holds
+them for a program.
 
 ## Write a case
 
