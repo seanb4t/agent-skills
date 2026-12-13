@@ -4274,7 +4274,7 @@ class VerifyTests(RoundsBase):
         self.held('invariant-elsewhere', 'blocker', 'wrong-behaviour', ('should-fix', 'wrong-behaviour'))
 
     def test_false_test(self):
-        for category in ('mock-echo', 'tautology', 'no-assertion', 'disabled', 'constant', 'vacuous-gate'):
+        for category in ('mock-echo', 'tautology', 'no-assertion', 'disabled', 'constant', 'masked-check', 'vacuous-gate'):
             with self.subTest(category):
                 self.held(category, 'blocker', 'false-test', ('should-fix', 'false-test'))
         # a false-test finding cites the test by path and line
@@ -4286,6 +4286,13 @@ class VerifyTests(RoundsBase):
     def test_unproven_wait(self):
         self.held('unproven-wait', 'blocker', 'false-test', ('should-fix', 'false-test'))
         code, out = self.check(self.category('unproven-wait', 'blocker', 'false-test', artifact='design.md',
+                                             heading='Decisions', quote='Each error path prints and exits on its own.'))
+        self.assertEqual(code, 1, out)
+        self.assertIn('must cite the test by path and line', out)
+
+    def test_not_our_code(self):
+        self.held('not-our-code', 'should-fix', 'false-test', ('blocker', 'false-test'))
+        code, out = self.check(self.category('not-our-code', 'should-fix', 'false-test', artifact='design.md',
                                              heading='Decisions', quote='Each error path prints and exits on its own.'))
         self.assertEqual(code, 1, out)
         self.assertIn('must cite the test by path and line', out)

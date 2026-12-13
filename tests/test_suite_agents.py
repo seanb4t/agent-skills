@@ -195,12 +195,31 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('`MET` needs at least one evidence item at the code and one at the test.', text)
         for category, severity in (('decision-drift', 'should-fix'), ('invariant-elsewhere', 'blocker'), ('open-task', 'blocker'),
                                    ('mock-echo', 'blocker'), ('tautology', 'blocker'), ('no-assertion', 'blocker'),
-                                   ('disabled', 'blocker'), ('constant', 'blocker'), ('vacuous-gate', 'blocker'),
-                                   ('weak-assertion', 'should-fix')):
+                                   ('disabled', 'blocker'), ('constant', 'blocker'), ('masked-check', 'blocker'),
+                                   ('vacuous-gate', 'blocker'), ('weak-assertion', 'should-fix'), ('not-our-code', 'should-fix')):
             self.assertRegex(body, rf'\| `{category}` \| `{severity}` \|')
         self.assertIn('Write only the severities `blocker` and `should-fix`', text)
         self.assertIn('"The fix is small."', text)
         self.assertIn('| `requirements` | array of objects | `osr-verify` only', body)
+
+    def test_verify_grades_by_two_questions(self):
+        _, body = self.claude('osr-verify')
+        self.assertEqual(body.count('\n## The grade\n'), 1)
+        section = body.split('\n## The grade\n')[1].split('\n## ')[0]
+        before_table, _, after_table = section.partition('| grade | when |')
+        questions = re.findall(r'^\d\. (.+)$', before_table, re.M)
+        self.assertEqual(len(questions), 2)
+        self.assertRegex(questions[0], r'^The code: .*`SHALL` sentence.*scenario')
+        self.assertRegex(questions[1], r'^The tests: .*each scenario')
+        self.assertIn('quote the sentence in `reason`, and name one input that it covers with the wrong result', after_table)
+        self.assertIn('An input that `## Not covered` of `design.md` lists lowers no grade.', after_table)
+
+    def test_verify_defect_severity_and_allowed_tests(self):
+        _, body = self.claude('osr-verify')
+        self.assertIn('| `defect` | `blocker` when it breaks a requirement, a scenario or the ask, else `should-fix` |', body)
+        self.assertIn('Without such a requirement or scenario, the input is never a `defect`.', body)
+        self.assertIn('Two kinds of test are not `not-our-code`: a test that runs the code of the project through a library, and a '
+                      'test that pins outside behavior which a requirement or `design.md` relies on.', body)
 
     def test_verify_names_what_a_wait_proves(self):
         _, body = self.claude('osr-verify')
