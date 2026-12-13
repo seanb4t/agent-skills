@@ -39,17 +39,19 @@ skip steps 2 and 5 and say why.
 
 4. **Write-time hints.** When the variable `SB_AGENT_SKILLS_JUDGE` names
    a judge command, ask the judge two questions per proposal, with the
-   proposal's content as the state. Start the judge with the directory of
-   its file as the working directory.
+   proposal's content as the state. Write the content to a file in the
+   session scratchpad with the file tool, and never into a command. Start the
+   judge with the directory of its file as the working directory, and give
+   the content file as an absolute path.
    `${CLAUDE_PLUGIN_ROOT}/skills/suite-review/references/judge.md` states
    the command line and the answer of a judge:
 
    ```bash
    J="$SB_AGENT_SKILLS_JUDGE"
-   (cd "$(dirname "$J")" && "$J" noul --state "<content>" --question "Is this a durable fact that outlives the session?" \
+   (cd "$(dirname "$J")" && "$J" noul --state-file '<content file>' --question "Is this a durable fact that outlives the session?" \
      --when-true "A decision, preference, convention or gotcha that stays true in later sessions." \
      --when-false "Progress, current activity, tool output, a task to do, or something trivially re-derived.")
-   (cd "$(dirname "$J")" && "$J" choice --state "<content>" --question "Which kind of durable fact is this?" \
+   (cd "$(dirname "$J")" && "$J" choice --state-file '<content file>' --question "Which kind of durable fact is this?" \
      --label "decision=a choice that was made" --label "gotcha=a trap that cost time" \
      --label "convention=how things are done here" --label "preference=what the operator likes")
    ```
