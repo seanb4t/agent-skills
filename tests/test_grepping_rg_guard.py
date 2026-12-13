@@ -40,6 +40,8 @@ ALLOWED = [
     r"rg -FP 'A\|B'",
     "rg -P 'foo(?=bar)'",
     r"rg '^\| col \|' README.md",
+    "rg -e foo -- -R",
+    "rg -- --include",
 ]
 WARNED = [
     ("rg -h ProcessEvent", "--no-filename"),

@@ -509,6 +509,9 @@ def _correct_legacy(invocation: RgInvocation) -> str:
             corrected.append(token)
             index += 1
             continue
+        if token == "--":
+            corrected.extend(tokens[index:])
+            break
         if token in {"-R", "--recursive", "--no-pager"}:
             index += 1
             continue
@@ -571,6 +574,11 @@ def _add_pcre(invocation: RgInvocation) -> str:
     return _stage_command(tokens)
 
 
+def _option_args(tokens: tuple[str, ...]) -> tuple[str, ...]:
+    """The tokens before `--`. Each token after it is a pattern or a path."""
+    return tokens[: tokens.index("--")] if "--" in tokens else tokens
+
+
 def guard_issues(invocation: RgInvocation) -> list[GuardIssue]:
     scan = scan_rg(invocation)
     issues: list[GuardIssue] = []
@@ -592,7 +600,7 @@ def guard_issues(invocation: RgInvocation) -> list[GuardIssue]:
         token in {"-R", "--recursive", "--no-pager"}
         or token.startswith(("--include", "--exclude"))
         or (token.startswith("-") and not token.startswith("--") and "R" in token[1:])
-        for token in invocation.args
+        for token in _option_args(invocation.args)
     )
     if has_legacy:
         corrected = _correct_legacy(invocation)
