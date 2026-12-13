@@ -5,9 +5,10 @@
 # repository holds no API key. The four ANTHROPIC_* repository secrets name the rule and its
 # account. They are secrets so that a log does not show them.
 #
-# The weekly run starts only when the plugin, the cases or their fixtures changed after the last full
-# run that passed, or when that run is more than 28 days old. A new version of Claude Code alone
-# starts no run, because it has a release on most days. The age limit covers it.
+# The weekly run starts only the cases that a change affected since the last run that passed, and
+# `scripts/eval_cases.py` names them. It starts each case when the last full run that passed is more
+# than 28 days old. A new version of Claude Code alone starts no run, because it has a release on most
+# days. The age limit covers it.
 ---
 name: eval
 
@@ -35,34 +36,39 @@ jobs:
       # The job reads the list of artifacts.
       actions: read
     outputs:
-      run: ${{ steps.changes.outputs.run }}
+      cases: ${{ steps.changes.outputs.cases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      # A full run that passed leaves the artifact `eval-full-pass`. If there is none, or if git does
-      # not know its commit, the cases run.
-      - name: Look for changes after the last full run that passed
+      # A run that passed leaves the artifact `eval-pass`, and a full run also `eval-full-pass`. With
+      # no full run in the last 28 days, the output is `*`, which stands for each case.
+      - name: Find the cases that a change affected
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=true
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=eval-full-pass&per_page=100" --jq '
+          last_commit() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq '
               [.artifacts[] | select(.workflow_run.head_branch == "main")] | max_by(.created_at)
-              | select(. != null and now - (.created_at | fromdate) < 28 * 86400) | .workflow_run.head_sha')
-            if [ -n "$last" ] && git diff --quiet "$last" HEAD -- plugins/sb-agent-skills evals tests/fixtures/evals; then
-              run=false
+              | select(. != null and now - (.created_at | fromdate) < 28 * 86400) | .workflow_run.head_sha'
+          }
+          cases='*'
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            full=$(last_commit eval-full-pass)
+            if [ -n "$full" ]; then
+              last=$(last_commit eval-pass)
+              cases=$(python3 scripts/eval_cases.py "${last:-$full}")
+              cases=${cases//$'\n'/ }
             fi
           fi
-          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+          echo "cases=$cases" | tee -a "$GITHUB_OUTPUT"
 
   eval:
     needs: changes
-    if: needs.changes.outputs.run == 'true'
+    if: needs.changes.outputs.cases != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -107,10 +113,22 @@ jobs:
       #
       # Each case runs three times. Its score is the mean part of its graders that passed. The
       # threshold lets one run of a case miss one grader, and not all three.
+      #
+      # The `--case` option takes only one pattern. So the step removes the cases that do not run from
+      # this checkout. Their fixtures stay, because another case can start from them.
       - name: Run the eval cases
         env:
           CASE: ${{ inputs.case || '*' }}
+          AFFECTED: ${{ needs.changes.outputs.cases }}
         run: |
+          if [ "$AFFECTED" != '*' ]; then
+            for directory in evals/*/; do
+              case " $AFFECTED " in
+                *" $(basename "$directory") "*) ;;
+                *) rm -f "$directory/case.yaml" "$directory/prompt.md" ;;
+              esac
+            done
+          fi
           export ANTHROPIC_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/anthropic-identity-token"
           write_token() (
             umask 077
@@ -135,8 +153,15 @@ jobs:
           path: evals/results/
           if-no-files-found: warn
 
-      - name: Mark a full run that passed
+      - name: Mark a run that passed
         if: ${{ success() && (inputs.case || '*') == '*' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-pass
+          path: evals/results/
+
+      - name: Mark a full run that passed
+        if: ${{ success() && (inputs.case || '*') == '*' && needs.changes.outputs.cases == '*' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eval-full-pass
