@@ -43,7 +43,9 @@ codex plugin add sb-agent-skills@seanb4t
 Codex loads no agent from a plugin. To use the review agents, copy the files
 of `codex-agents/` in the installed plugin to `~/.codex/agents/`. In Codex,
 the script paths in the skill texts do not work yet. See
-[issue 8](https://github.com/seanb4t/agent-skills/issues/8).
+[issue 8](https://github.com/seanb4t/agent-skills/issues/8). The skill
+`openspec-review` works in Claude Code only, because its review agents have no
+Codex version.
 
 ### claude.ai
 
@@ -64,7 +66,7 @@ besides that. "Optional" means that the skill works without it.
 | `grepping` | yes | `rg`. Optional: `ast-grep` |
 | `handoff` | no | engram |
 | `house-rules` | yes | Optional: engram, codegraph |
-| `openspec-review` | no | `openspec`, `git`. Optional: `gh` or `bd` for the follow-up issue, `codex` for a deep review |
+| `openspec-review` | no | Claude Code, `openspec`, `git`. Optional: `gh` or `bd` for the follow-up issue, `codex` for a deep review |
 | `openspec-review-setup` | no | `openspec` |
 | `pickup` | no | engram, `gh` |
 | `pr-triage` | no | `gh`, `wt` ([worktrunk](https://worktrunk.dev)). In Codex, `codex` |
@@ -88,7 +90,7 @@ Each setting is an environment variable. The plugin works with none of them.
 
 | Variable | Value |
 |---|---|
-| `SB_AGENT_SKILLS_JUDGE` | The path of a judge command, which scores a text. `skills/suite-review/references/judge.md` describes it |
+| `SB_AGENT_SKILLS_JUDGE` | The path of a judge command, which scores a text. `skills/suite-review/references/judge.md` describes it. A judge can cost money in each review |
 | `SB_AGENT_SKILLS_REVIEW_BOT` | The name of the GitHub App that reviews your pull requests |
 | `SB_AGENT_SKILLS_AGENT_ACCOUNT` | The `gh` account that posts a review report |
 | `ENGRAM_SERVER_URL` | The address of your engram server |
