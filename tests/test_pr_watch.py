@@ -118,10 +118,10 @@ class WatcherTests(unittest.TestCase):
     def test_new_inline_comment_is_printed_once(self):
         snap = snapshot()
         snap['inline'][0].append({'id': 4290000001, 'node_id': 'PRRC_kwDOtest9fE1',
-                                  'html_url': 'https://github.com/o/r/pull/3108#discussion_r4290000001',
+                                  'html_url': 'https://github.com/o/r/pull/42#discussion_r4290000001',
                                   'path': 'a.py', 'line': 3, 'user': {'login': 'reviewer'}, 'body': 'nit'})
         self.assertEqual(self.watcher.events(snap),
-                         ['comment PRRC_kwDOtest9fE1 https://github.com/o/r/pull/3108#discussion_r4290000001'])
+                         ['comment PRRC_kwDOtest9fE1 https://github.com/o/r/pull/42#discussion_r4290000001'])
         self.assertEqual(self.watcher.events(snap), [])
 
     def test_inline_comment_on_a_second_page_is_seen(self):
