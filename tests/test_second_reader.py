@@ -568,6 +568,11 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(any('missing refute' in e for e in errors), errors)
         self.assertTrue(any("'critical'" in e for e in errors), errors)
 
+    def test_a_category_is_valid_and_shown(self):
+        tagged = dict(REPORT, findings=[dict(REPORT['findings'][0], category='untestable')])
+        self.assertEqual(sr.parse_report(json.dumps(tagged))[1], [])
+        self.assertIn('CONFIRMED, untestable', sr.render_report(tagged, 1, 'header'))
+
     def test_not_json(self):
         report, errors = sr.parse_report('here is my review')
         self.assertIsNone(report)
@@ -701,6 +706,7 @@ class CodexRunTest(WrapperHarness):
                 self.assertIn(reason, out)
                 self.assertFalse((self.directory / 'ledger.json').exists())
                 raw = (self.directory / 'cycle-1.raw').read_text()
+                self.assertEqual(self.directory.stat().st_mode & 0o777, 0o700)
                 self.assertIn(CODEX_WARNING, raw)
                 self.assertEqual(self.usage()[-1]['status'], 'BLOCKED')
                 if name != 'invalid report':

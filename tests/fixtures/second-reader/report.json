@@ -13,7 +13,8 @@
    "claim": "x changed from 1 to 2 without a test.",
    "evidence": "a.py:1 `x = 2`",
    "refute": "Show a test that asserts x.",
-   "fix": ""
+   "fix": "",
+   "category": null
   }
  ],
  "ratification": []

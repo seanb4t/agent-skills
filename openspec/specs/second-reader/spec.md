@@ -127,7 +127,7 @@ The wrapper SHALL record `git status --porcelain` and `HEAD` before each run and
 - **THEN** the report status is `BLOCKED`, the wrapper names the changed paths, and it exits non-zero
 
 ### Requirement: The report follows the evidence contract
-Each reader SHALL return one JSON object that the wrapper validates against the report schema. The object holds a status word, a verdict (`READY`, `READY_WITH_NOTES` or `NEEDS_REVISION`) and findings. Each finding has the evidence-contract fields: id, severity, confidence, path, line, claim, evidence and refute, plus an optional fix.
+Each reader SHALL return one JSON object that the wrapper validates against the report schema. The object holds a status word, a verdict (`READY`, `READY_WITH_NOTES` or `NEEDS_REVISION`) and findings. Each finding has the evidence-contract fields: id, severity, confidence, path, line, claim, evidence and refute, plus a fix that can be empty and a category that can be null.
 
 #### Scenario: Invalid report
 - **WHEN** the reader's final message does not validate against the schema

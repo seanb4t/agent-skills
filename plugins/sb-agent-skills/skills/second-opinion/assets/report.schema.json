@@ -24,7 +24,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "severity", "confidence", "path", "line", "claim", "evidence", "refute", "fix"],
+        "required": ["id", "severity", "confidence", "path", "line", "claim", "evidence", "refute", "fix", "category"],
         "properties": {
           "id": {"type": "string"},
           "severity": {"type": "string", "enum": ["blocker", "major", "minor", "nit"]},
@@ -34,7 +34,8 @@
           "claim": {"type": "string"},
           "evidence": {"type": "string"},
           "refute": {"type": "string"},
-          "fix": {"type": "string"}
+          "fix": {"type": "string"},
+          "category": {"type": ["string", "null"]}
         }
       }
     },

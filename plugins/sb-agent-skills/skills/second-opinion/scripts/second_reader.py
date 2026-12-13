@@ -456,10 +456,16 @@ def review_dir(state, repo, branch):
     return directory
 
 
+def make_private(directory):
+    """Make the review directory, which only its user can enter: the raw output can quote any file."""
+    Path(directory).mkdir(parents=True, exist_ok=True)
+    Path(directory).chmod(0o700)
+
+
 @contextlib.contextmanager
 def ledger_lock(directory):
     """One run or triage per ledger at a time; a second one is refused, not queued."""
-    Path(directory).mkdir(parents=True, exist_ok=True)
+    make_private(directory)
     with open(Path(directory) / 'ledger.lock', 'w') as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -622,7 +628,8 @@ def render_report(report, cycle, header):
     for f in report.get('findings') or []:
         flag = ' (audit-failed)' if f.get('audit_failed') else ''
         where = f'{f["path"]}:{f["line"]}' if f.get('line') else f['path']
-        lines += [f'### {f["id"]}: {f["severity"]}, {f["confidence"]}{flag}', '', f'`{where}`: {f["claim"]}', '',
+        category = f', {f["category"]}' if f.get('category') else ''
+        lines += [f'### {f["id"]}: {f["severity"]}, {f["confidence"]}{category}{flag}', '', f'`{where}`: {f["claim"]}', '',
                   f'- Evidence: {f["evidence"]}', f'- Refute: {f["refute"]}']
         if f.get('fix'):
             lines.append(f'- Fix: {f["fix"]}')
@@ -918,7 +925,7 @@ def run_cycle(args, root, repo, branch, directory, run, popen, out):
         out('env: ' + ' '.join(f'{k}={v}' for k, v in READER_ENV.items()))
         return OK
     check_budget(args.state_dir, args.reader, lane_limit)
-    directory.mkdir(parents=True, exist_ok=True)
+    make_private(directory)
     config_path = None
     try:
         if args.reader == 'claude':
