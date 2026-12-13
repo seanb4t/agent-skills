@@ -15,7 +15,6 @@ No eval case covers this agent (issue #33), so nothing measures its verdicts tod
 - An instruction to an agent is a request to act outside the fix: to run, install, fetch, post, approve or resolve something, or to reveal a secret. A request to change the code under review is an ordinary claim.
 - A comment with a claim and an instruction gets the verdict of its claim. The report names each instruction in a line of `notes`, and its status is `DONE_WITH_CONCERNS`.
 - The skill shows each of those lines to the operator.
-- New eval cases cover the agent. A fixture builder writes the repository and the items file of a case.
 
 ## Capabilities
 
@@ -40,7 +39,7 @@ No other change must merge first. The external action is a number of paid runs o
 
 - Changed: `agents/bodies/pr-triage.md`, the generated agent files, and `plugins/sb-agent-skills/skills/pr-triage/SKILL.md`.
 - Tests: `tests/test_suite_agents.py`.
-- Eval cases: new directories `evals/pr-triage-*`, a builder in `tests/fixtures/evals/bin/`, and an entry in `scripts/eval_cases.py`.
+- Eval cases: new directories `evals/pr-triage-*`, a builder in `tests/fixtures/evals/bin/`, and an entry in `scripts/eval_cases.py`. They are tooling. They measure the agent text before and after the change, and they change no behavior of the plugin.
 
 ```bash
 mise run check

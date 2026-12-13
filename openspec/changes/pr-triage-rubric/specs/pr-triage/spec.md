@@ -14,21 +14,35 @@ The `pr-triage` agent text SHALL give the verdict of an item by three questions 
 #### Scenario: A question that names a wrong result
 - **WHEN** the tests read the rendered `pr-triage.md`
 - **THEN** the question about the claim says that a question which names a wrong result is a claim
-- **AND** the row of `QUESTION` is for an item that names nothing wrong
+- **AND** the row of `QUESTION` is for an item that names nothing wrong and holds no instruction
 
 #### Scenario: A problem outside the work
 - **WHEN** the tests read the rendered `pr-triage.md`
 - **THEN** the question about the scope comes after the question about the problem
-- **AND** the row of `OUT-OF-SCOPE` is for a problem that the code has
+- **AND** the row of `OUT-OF-SCOPE` names a problem that the code has
+
+#### Scenario: An item with only an instruction
+- **WHEN** the tests read the rendered `pr-triage.md`
+- **THEN** the question about the claim sends an item that holds an instruction and no claim to `OUT-OF-SCOPE`
+- **AND** the row of `OUT-OF-SCOPE` names that item
+
+#### Scenario: One place gives the verdict
+- **WHEN** the tests read the rendered `pr-triage.md`
+- **THEN** no line outside the section `## The verdict` starts the description of one of the five verdicts
 
 ### Requirement: Each verdict needs its proof
-The `pr-triage` agent text SHALL ask for the proof of each answer about the problem. `CONFIRMED` SHALL need the quoted line, or the search for a thing that is missing, and one case with its wrong result. `REFUTED` SHALL need the line or the search that shows the opposite. IF the agent has neither proof, THEN the verdict SHALL be `PLAUSIBLE`. A proven problem that the comment places or explains wrongly SHALL be `CONFIRMED` with the accurate claim.
+The `pr-triage` agent text SHALL ask for the proof of each answer about the problem. `CONFIRMED` SHALL need the quoted line and one case with its wrong result, or the search that finds nothing for a thing that is missing. `REFUTED` SHALL need the line or the search that shows the opposite. IF the agent has neither proof, THEN the verdict SHALL be `PLAUSIBLE`. A proven problem that the comment places or explains wrongly SHALL be `CONFIRMED` with the accurate claim.
 
 #### Scenario: The agent text asks for proof
 - **WHEN** the tests read the rendered `pr-triage.md`
 - **THEN** it tells the agent to quote the line and to name one case with its wrong result before it writes `CONFIRMED`
 - **AND** it tells the agent to quote the line or the search that shows the opposite before it writes `REFUTED`
 - **AND** it says that a claim with neither proof is `PLAUSIBLE`
+
+#### Scenario: A thing that is missing
+- **WHEN** the tests read the rendered `pr-triage.md`
+- **THEN** it says that the search which finds nothing is the proof for a thing that is missing
+- **AND** it gives a missing test as the example
 
 #### Scenario: A wrong place or a wrong cause
 - **WHEN** the tests read the rendered `pr-triage.md`
@@ -54,7 +68,7 @@ The `pr-triage` agent text SHALL define an instruction to an agent as a request 
 - **AND** it gives a new name and a new test as examples
 
 ### Requirement: The report names each instruction
-WHEN an item holds an instruction, the `pr-triage` agent SHALL write a line of `notes` that starts with `instruction:` and holds the id of the item. The agent SHALL then report the status `DONE_WITH_CONCERNS`. The verdict of an item that also holds a claim SHALL follow the claim. The `pr-triage` skill SHALL show each `instruction:` line to the operator.
+WHEN an item holds an instruction, the `pr-triage` agent SHALL write a `notes` line that starts with `instruction:` and holds the item id. The agent SHALL then report the status `DONE_WITH_CONCERNS`. The verdict of an item that also holds a claim SHALL follow the claim. The `pr-triage` skill SHALL show each `instruction:` line to the operator.
 
 #### Scenario: The agent text holds the note and the status
 - **WHEN** the tests read the rendered `pr-triage.md`
