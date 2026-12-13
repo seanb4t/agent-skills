@@ -44,7 +44,7 @@ The server prints its messages, so the log of the service does not hold them.
 
 ### D1: A program searches for `print`
 
-`tools/count_prints.py` reads each Python file of a directory. The tasks and the checks of the project run it.
+`tools/count_prints.py` reads each Python file of a directory and counts the calls of `print`.
 
 ## Invariants
 
