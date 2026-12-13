@@ -94,6 +94,7 @@ CITATION_FAILED, ERROR, JUDGE_FAILED = 1, 2, 3
 GATE = Path(__file__).resolve().parents[2] / 'evidence-contract/scripts/evidence_gate.py'
 CODEX_AGENT = Path(__file__).resolve().parents[3] / 'codex-agents/pr-triage.toml'
 CODEX_TIMEOUT = 1800
+UNFINISHED = ('BLOCKED', 'NEEDS_CONTEXT')  # the report statuses that settle no pass
 # Every feature that gives the judge a tool beyond the shell and the MCP resource listing.
 CODEX_FEATURES_OFF = ('plugins', 'hooks', 'multi_agent', 'apps', 'browser_use', 'browser_use_external',
                       'computer_use', 'image_generation', 'memories', 'in_app_browser', 'tool_suggest',
@@ -622,6 +623,19 @@ def gate(message_file, run=subprocess.run):
         raise Failure(f'the evidence gate failed: {result.stderr.strip()}') from None
 
 
+def coverage_defects(report, items_file):
+    """Why the report does not settle every item of ITEMS_FILE: its status, or an item with no finding."""
+    if not isinstance(report, dict):
+        return []
+    defects = [f'the report has status {report["status"]}'] if report.get('status') in UNFINISHED else []
+    try:
+        wanted = [item['id'] for item in json.loads(items_file.read_text())['items']]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Failure(f'cannot read the items of {items_file}: {type(error).__name__}') from None
+    found = {finding.get('item') for finding in report.get('findings') or [] if isinstance(finding, dict)}
+    return defects + [f'no finding for item {item}' for item in wanted if item not in found]
+
+
 def send_back(defects):
     return '\n'.join(['Evidence gate: your final report fails the evidence contract (pr-triage).',
                       *(f'- {defect}' for defect in defects),
@@ -662,6 +676,7 @@ def judge(items_file, brief_file, root=None, agent_file=None, run=subprocess.run
             if report_file.exists():
                 report_file.chmod(0o600)
             report, defects = gate(report_file, run) if report_file.exists() else (None, ['codex wrote no report'])
+            defects = defects or coverage_defects(report, items_file)
             if violations or not defects or not session:
                 break
     text = report_file.read_text(errors='replace') if report_file.exists() else ''
@@ -708,20 +723,27 @@ def fetch_ref(source, target):
 
 def scratch_worktree(repo, number):
     """(path, start): the scratch worktree of the pass, made by wt from the head's commit on origin."""
-    start = fetch_ref(*head_refs(pull_request_view(repo, number), number))
+    view = pull_request_view(repo, number)
+    start = fetch_ref(*head_refs(view, number))
+    if start != view['headRefOid']:
+        raise Failure(f'origin gives {start}, which is not the head of pull request {number} in {repo} '
+                      f'({view["headRefOid"]}): run this in a checkout of {repo}, or again when GitHub shows the '
+                      'last push')
     return local(shared.create_worktree, scratch_branch(number), start), start
 
 
 def unpublished(ref, number, start):
-    """The `git cherry -v` lines of the commits the pass added to the scratch branch that ref lacks,
-    compared by patch. Raises Failure when git cherry fails, so nothing is removed."""
+    """`<commit> <subject>` of each commit the pass added to the scratch branch that ref lacks: compared by
+    patch, and by commit for a merge, which git cherry leaves out. Raises Failure when git fails, so
+    nothing is removed."""
+    branch = f'refs/heads/{scratch_branch(number)}'
     try:
-        lines = shared.git('cherry', '-v', ref, f'refs/heads/{scratch_branch(number)}',
-                           start).stdout.splitlines()
+        lines = shared.git('cherry', '-v', ref, branch, start).stdout.splitlines()
+        merges = shared.git('log', '--merges', '--format=%H %s', branch, '--not', ref, start).stdout.splitlines()
     except shared.CommandError as error:
         raise Failure(f'the scratch branch could not be compared, so nothing was removed: {error}',
                       code=NOT_REMOVED) from None
-    return [line[2:] for line in lines if line.startswith('+')]
+    return [line[2:] for line in lines if line.startswith('+')] + merges
 
 
 def scratch_entry(path, branch):
