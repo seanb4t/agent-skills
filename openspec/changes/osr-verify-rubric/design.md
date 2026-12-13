@@ -47,7 +47,9 @@ A test of a test helper and a test of a library fail the same question: can a ch
 
 ### D7: The eval cases come first
 
-The stricter graders and the new cases run on the old text first, and at least the cases of issue #36 must fail there in some runs. The same cases then run on the new text. Seven cases are new. Three of them were not used to write the rubric, so they show whether it holds for more than its examples. Four cover `not-our-code`: two tests that the agent must report, and the two kinds that it must allow.
+The stricter graders and the new cases run on the old text first, and at least the cases of issue #36 must fail there in some runs. The same cases then run on the new text. Seven cases are new. Three of them were not used to write the rubric. The old text already gave the correct grades in these three, so they show only that nothing got worse. Four cover `not-our-code`: two tests that the agent must report, and the two kinds that it must allow.
+
+Four more cases came after the text, to show whether it grades better on code that it was not written from. In each one, the code breaks a `SHALL` sentence in a new way, and each scenario passes. They were committed before their first run, and they run on both texts. The result of each one counts, also when the old text passes.
 
 ## Degraded behavior
 
@@ -57,7 +59,7 @@ The agent uses `Read`, `Grep` and `Glob` on the checkout. It needs no engram, no
 
 - [More requirements are `PARTIAL`, so a change needs more retries] → D2 asks for an input and its wrong result. The eval cases where the agent must not raise a finding show when it is too strict.
 - [The agent reports a useful test of outside behavior] → The text allows a test that a requirement or `design.md` relies on, and two eval cases cover the allowed kinds.
-- [The text fits only the eval cases] → Three new cases were not used to write it.
+- [The text fits only the eval cases] → Four cases were written after the text and run on both texts.
 
 ## Requirement map
 

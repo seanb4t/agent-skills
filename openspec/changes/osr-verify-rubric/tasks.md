@@ -15,6 +15,7 @@
 
 - [x] 3.1 Make sure that all checks of the repository pass. Verify with `mise run check`. Covers: none
 - [ ] 3.2 After the operator approves the cost, run each `osr-verify` case three times on the new agent text. Make sure that no case scores lower than on the old text, and report each case below 1.0 with its cause. Verify with `mise run eval 'osr-verify-*' --max-cost 30`. Covers: none
+- [ ] 3.3 Add four cases where the code breaks a `SHALL` sentence in a way that no earlier case has, and where each scenario passes. Commit them before their first run. After the operator approves the cost, run each one three times on the old and on the new agent text, and record all scores. Verify with `mise run eval 'osr-verify-*'`. Covers: none
 
 ## Workflow follow-up
 
