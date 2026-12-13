@@ -6,10 +6,13 @@
 """Tests for terraform_mcp.py using real MCP response fixtures."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
 import unittest
+
+import yaml
 
 import importlib.util
 import types
@@ -235,6 +238,16 @@ class TestExtractRunsFromApiResponse(unittest.TestCase):
         data = {"data": {"type": ""}}
         runs = _extract_runs_from_api_response(data)
         assert runs == []
+
+
+class TestSkillGrants(unittest.TestCase):
+    def test_the_skill_allows_each_command_but_the_one_that_calls_any_tool(self):
+        front = yaml.safe_load((SCRIPT.parents[1] / "SKILL.md").read_text().split("---\n")[1])
+        start = "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py "
+        granted = [tool for tool in front["allowed-tools"] if tool.startswith("Bash")]
+        assert all(tool.startswith(start) for tool in granted), granted
+        commands = set(re.findall(r'add_parser\(\s*"([\w-]+)"', SCRIPT.read_text()))
+        assert {tool.removeprefix(start).removesuffix(":*)") for tool in granted} == commands - {"tool"}
 
 
 if __name__ == "__main__":

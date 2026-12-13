@@ -36,7 +36,11 @@ import yaml
 
 # Configuration
 DEFAULT_TFE_ADDRESS = "https://app.terraform.io"
-DOCKER_IMAGE = "hashicorp/terraform-mcp-server:1.4.1"
+# The digest is that of the image index, which covers each platform.
+DOCKER_IMAGE = (
+    "hashicorp/terraform-mcp-server:1.4.1"
+    "@sha256:11dd418bba6003dd5777e9d0979b68de59929a155b355f338f407947e00e9d80"
+)
 POLL_INTERVAL = 5  # seconds
 
 
