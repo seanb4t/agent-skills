@@ -69,6 +69,12 @@ it.
   cannot read the home directory. Write a fake command for a case as a POSIX
   shell script in `tests/fixtures/evals/bin/`. A command of a run cannot
   write in `.git/`.
+- The `fixture.py` of an `osr-verify-*` case gives the files and the recorded
+  test runs of a small project. `osr_verify_fixture.py` in
+  `tests/fixtures/evals/bin/` builds the project from it, and its docstring
+  gives the format. This program runs before the eval run and outside the
+  sandbox, so it can be Python. Make sure that the defect of a new fixture is
+  real, and that each recorded run has the same exit code when you run it.
 - The `eval` workflow runs the eval cases each week and on demand. It signs
   in to the Claude API with workload identity federation, so the repository
   holds no API key. The four `ANTHROPIC_*` repository secrets name the
