@@ -65,6 +65,10 @@ jobs:
       # for each sign-in. The loop keeps the file current for the full run. Only the loop gets the
       # two variables that can ask GitHub for a token. The eval run does not get them. After a
       # refresh that fails, the file keeps the last token and the loop tries again.
+      #
+      # Each case runs one time, to limit the cost of a week. The score of a run is the part of its
+      # graders that passed, so a lower threshold than 1.0 hides a failed grader. After a failure,
+      # run the case again with the three runs of the `eval` task before you change anything.
       - name: Run the eval cases
         env:
           CASE: ${{ inputs.case || '*' }}
@@ -83,7 +87,7 @@ jobs:
           done &
           trap 'kill $!' EXIT
           env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
-            mise run eval --threshold 0.66 "$CASE"
+            mise run eval --runs 1 --threshold 1.0 --max-cost 10 "$CASE"
 
       - name: Keep the results
         if: ${{ !cancelled() }}

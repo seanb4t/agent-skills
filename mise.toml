@@ -45,11 +45,12 @@ usage = '''
 arg "[case]" help="A glob of case names" default="*"
 flag "--threshold <threshold>" help="The lowest score that lets a case pass" default="1.0"
 flag "--runs <runs>" help="How many times each case runs" default="3"
+flag "--max-cost <usd>" help="Start no more runs after this cost in US dollars" default="5"
 '''
 # `mise which` finds the pinned Claude Code when another one is first on the path. The fixtures of the osr-verify cases
 # need Python and jsonschema, and a scaffold script gets only the path of this task, so uv puts both on it. The
 # osr-verify agent writes its report with Write.
-run = 'PATH="$(pwd -P)/tests/fixtures/evals/bin:$PATH" uv run --no-project --python 3.14 --with jsonschema "$(mise which claude)" plugin eval . --case "${usage_case}" --threshold "${usage_threshold}" --runs "${usage_runs}" --ablation none --model sonnet -j 4 --scaffold --allow-tools Bash Write --trust-plugin --no-publish --max-cost-usd 5'
+run = 'PATH="$(pwd -P)/tests/fixtures/evals/bin:$PATH" uv run --no-project --python 3.14 --with jsonschema "$(mise which claude)" plugin eval . --case "${usage_case}" --threshold "${usage_threshold}" --runs "${usage_runs}" --ablation none --model sonnet -j 4 --scaffold --allow-tools Bash Write --trust-plugin --no-publish --max-cost-usd "${usage_max_cost}"'
 
 [tasks.check]
 description = "Run each check of the repository. CI runs this task"
