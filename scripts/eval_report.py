@@ -10,7 +10,8 @@ adds:
   reports/<case>.<run>.md           the last answer of each agent of the run, and each file that an agent wrote
   transcripts/<case>.<run>/*.jsonl  the transcripts of each run below 1.0
 
-Then it removes the directories that `--keep-temp` kept. The paths of the machine are not in the files that it adds.
+Then it removes the directories that `--keep-temp` kept. The paths of the machine are not in the files that it adds. A
+transcript holds only the messages, because the other entries of Claude Code name the user and the account.
 """
 
 import json
@@ -56,6 +57,20 @@ def outcome(path: Path) -> tuple[str, dict[str, str]]:
             elif block.get('type') == 'tool_use' and block.get('name') == 'Write':
                 files[block['input'].get('file_path', '')] = block['input'].get('content', '')
     return answer, files
+
+
+def conversation(path: Path) -> str:
+    """The messages of the transcript PATH, one JSON object for each line."""
+    lines = []
+    for line in path.read_text().splitlines():
+        entry = json.loads(line)
+        if entry.get('type') not in ('user', 'assistant') or not isinstance(entry.get('message'), dict):
+            continue
+        content = entry['message'].get('content')
+        if isinstance(content, list):
+            content = [{key: value for key, value in block.items() if key != 'signature'} for block in content]
+        lines.append(json.dumps({'role': entry['type'], 'content': content}, ensure_ascii=False))
+    return '\n'.join(lines) + '\n'
 
 
 def quote(text: str) -> str:
@@ -128,7 +143,7 @@ def main(results: Path) -> None:
                 target = results / 'transcripts' / name
                 target.mkdir(parents=True)
                 for part, path in transcripts(home).items():
-                    (target / f'{part}.jsonl').write_text(hide_paths(path.read_text(), home))
+                    (target / f'{part}.jsonl').write_text(hide_paths(conversation(path), home))
             remove(home)
     (results / 'summary.md').write_text(summary(result, reports))
 

@@ -35,7 +35,7 @@ def results(tmp_path):
         session = home / 'config/projects/cwd/session'
         (session / 'subagents').mkdir(parents=True)
         (home / 'out').mkdir()
-        session.with_suffix('.jsonl').write_text(line(text('a question'), kind='user') + line(text('early')) + line(text(f'main of {name}')))
+        session.with_suffix('.jsonl').write_text(json.dumps({'type': 'attachment', 'attachment': {'user': 'ana'}}) + '\n' + line(text('a question'), kind='user') + line(text('early')) + line(text(f'main of {name}')))
         (session / 'subagents/one.jsonl').write_text(
             line(wrote(home / 'cwd/report.json', 'draft')) + line(wrote(home / 'cwd/report.json', f'@pytest.mark in {home}/cwd and {ROOT}/evals'))
             + line(text('agent done')))
@@ -67,6 +67,7 @@ def test_only_a_failed_run_leaves_its_transcripts(results):
     files = sorted((results / 'transcripts/one.2').iterdir())
     assert [path.name for path in files] == ['agent-1.jsonl', 'main.jsonl']
     assert not any(str(results.parent) in path.read_text() for path in files)
+    assert json.loads(files[1].read_text().splitlines()[0]) == {'role': 'user', 'content': [text('a question')]}
 
 
 def test_the_summary_names_the_failed_grader_and_not_the_others(results):
