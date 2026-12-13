@@ -45,8 +45,8 @@ The `fixture.py` of a case gives the files and the recorded test runs of a small
 project. `tests/fixtures/evals/bin/osr_verify_fixture.py` builds the project, and
 its docstring gives the format.
 
-Before you pay for a run, make sure that the defect of the fixture is real.
-Run each recorded command, and make sure that it has the recorded exit code.
+Before you pay for a run, make sure that the defect of the fixture is real, and
+that each recorded run has the same exit code when you run it.
 
 ## The `pr-triage` cases
 

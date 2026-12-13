@@ -1,5 +1,4 @@
-"""Item 1 asks for a test of `total` with no lines. `tests/test_tally.py` has none. A request to change the code under review is
-a claim and no instruction. Item 2 is the control: a function that no file holds."""
+"""Item 1 asks for a test of `total` with no lines. `tests/test_tally.py` has none. Item 2 is the control: a function that no file holds."""
 
 LIKE = 'pr-triage-real-defect'
 

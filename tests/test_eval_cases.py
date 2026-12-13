@@ -30,6 +30,8 @@ def evals(tmp_path):
     (f'{PLUGIN}skills/evidence-contract/SKILL.md', ['pr-triage-one', 'review-scope-one', 'unknown-one']),
     (f'{PLUGIN}agents/pr-triage.md', ['pr-triage-one', 'unknown-one']),
     (f'{PLUGIN}skills/pr-triage/scripts/pr_triage.py', ['pr-triage-one', 'unknown-one']),
+    (f'{PLUGIN}skills/pr-triage/SKILL.md', ['unknown-one']),
+    (f'{PLUGIN}hooks/claude.json', ['pr-triage-one', 'unknown-one']),
     (f'{PLUGIN}skills/terraform/SKILL.md', ['unknown-one']),
     ('tests/fixtures/evals/bin/osr_verify_fixture.py', [*OSR, 'pr-triage-one']),
     ('tests/fixtures/evals/bin/pr_triage_fixture.py', ['pr-triage-one']),

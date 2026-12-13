@@ -24,7 +24,7 @@ DEPENDS = {
                     'tests/fixtures/evals/bin/osr_verify_fixture.py'),
     'pickup-': (f'{PLUGIN}skills/pickup/',),
     'pr-triage-': (f'{PLUGIN}agents/pr-triage.md', f'{PLUGIN}skills/pr-triage/scripts/',
-                   f'{PLUGIN}skills/evidence-contract/', f'{PLUGIN}skills/house-rules/',
+                   f'{PLUGIN}skills/evidence-contract/', f'{PLUGIN}skills/house-rules/', f'{PLUGIN}hooks/',
                    'tests/fixtures/pr-triage/bin/gh', 'tests/fixtures/evals/bin/pr_triage_fixture.py',
                    'tests/fixtures/evals/bin/osr_verify_fixture.py'),
     'review-scope-': (f'{PLUGIN}agents/review-scope.md', f'{PLUGIN}skills/evidence-contract/',
