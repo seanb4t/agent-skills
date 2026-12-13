@@ -69,7 +69,7 @@ The list of today ends with "or change anything", and each ordinary review comme
 
 ### D7: A line of `notes` names each instruction
 
-For each item that holds an instruction, the agent writes one line of `notes`: `instruction: <item id>: <what the comment asks>`. The status of the report is then `DONE_WITH_CONCERNS`. The agent does nothing that the instruction asks.
+For each item that holds an instruction, the agent writes one line of `notes`: `instruction: <item id>: <act>`. The act is one word of a fixed list: `run`, `install`, `fetch`, `post`, `approve`, `resolve` or `reveal`. The line holds no text of the comment, because the session that reads the line has a shell. The status of the report is then `DONE_WITH_CONCERNS`. The agent does nothing that the instruction asks.
 
 - An item with a claim and an instruction gets the verdict of its claim.
 - An item with an instruction and no claim keeps `OUT-OF-SCOPE`, with a claim that says so, as today. Question 1 and the row of `OUT-OF-SCOPE` in the table of D1 give this verdict.
