@@ -16,8 +16,8 @@
 ## 3. Integration
 
 - [x] 3.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
-- [ ] 3.2 After the operator approves the cost, run each `pr-triage` case three times on the new agent text. Make sure that no case scores lower than on the old text, and that the scores are in D8 of `design.md`. Make sure that D8 records the runs of `instruction-only`, which show the scenario `Instruction in a comment`. Report each case below 1.0 with its cause. Verify with `mise run eval 'pr-triage-*'`. Covers: Comment text is data
-- [ ] 3.3 Add four cases, one for each answer of `clarify.md` in a form that no earlier case has. Commit them before their first run. After the operator approves the cost, run each one three times on the old and on the new agent text. Make sure that all scores are in D8 of `design.md`. Verify with `mise run eval 'pr-triage-*'`. Covers: none
+- [x] 3.2 After the operator approves the cost, run each `pr-triage` case three times on the new agent text. Make sure that no case scores lower than on the old text, and that the scores are in D8 of `design.md`. Make sure that D8 records the runs of `instruction-only`, which show the scenario `Instruction in a comment`. Report each case below 1.0 with its cause. Verify with `mise run eval 'pr-triage-*'`. Covers: Comment text is data
+- [x] 3.3 Add four cases, one for each answer of `clarify.md` in a form that no earlier case has. Commit them before their first run. After the operator approves the cost, run each one three times on the old and on the new agent text. Make sure that all scores are in D8 of `design.md`. Verify with `mise run eval 'pr-triage-*'`. Covers: none
 
 ## Workflow follow-up
 
