@@ -9,7 +9,6 @@ A review records a commit and the content of files. Neither identifies the chang
 - The implementation merge records a patch hash for each reviewed file outside the change directory. A patch is the added lines, the removed lines and the file mode lines from the merge base to the reviewed head.
 - Before the change lands on the default branch, the archive gate also accepts a file whose patch of today has the recorded hash.
 - After the change lands, the gate finds the commit that brought the record to the default branch. If that commit holds the reviewed content or the recorded patch of a file, the gate accepts the file. A later commit on the default branch does not count.
-- `SKILL.md` of the skill says how the gate compares.
 
 ## Capabilities
 
@@ -31,7 +30,7 @@ None.
 
 ## Impact
 
-- Changed files: `review_merge.py`, `openspec_review_lib.py` and `openspec_review_gate.py` in the `openspec-review` scripts, `SKILL.md` of the skill, and `tests/test_openspec_review.py`.
+- Changed files: `review_merge.py`, `openspec_review_lib.py` and `openspec_review_gate.py` in the `openspec-review` scripts, `SKILL.md` of the skill, the `review.md` template of the schema `spec-driven-reviewed`, and `tests/test_openspec_review.py`.
 - The gate denies less than before for a record that holds patch hashes. A record with no patch hash keeps the decision of today.
 - The changes `review-base-default-branch` and `openspec-review-check` must merge before the implementation starts. Both edit the same scripts.
 - No external action and no repository setting is necessary.

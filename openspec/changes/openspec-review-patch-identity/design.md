@@ -19,19 +19,19 @@
 
 ### D1: the record holds a hash of the lines of the change
 
-`## Reviewed files` gets a third column, `patch`. An earlier reader of the table ignores it. A blob id of the file before and after is not enough, because a base edit changes both. `git patch-id` is not used, because it strips whitespace unless `--verbatim` is given (source: `git help patch-id`), and indentation can change what code does.
+`## Reviewed files` gets a third column, `patch`. `REVIEWED_COLUMNS` and `reviewed_files_table()` stay the only writer of the table. A plan row writes an empty `patch` cell through it. An earlier reader of the table ignores the column. A blob id of the file before and after is not enough, because a base edit changes both. `git patch-id --verbatim` also ignores line numbers. The script does not use it, because `git help patch-id` does not say that the ID covers file mode lines.
 
-### D2: the script pins the diff
+### D2: one list of pinned diff arguments
 
-The script runs `git diff` with `-U0`, `--no-renames`, `--no-ext-diff`, `--no-textconv`, `--no-color` and `--diff-algorithm=myers` (source: `git help diff`). It hashes the added lines, the removed lines, the line about a missing last newline and the file mode lines. A binary file has no lines, so it gets no hash and compares by content.
+`openspec_review_lib.py` gets one tuple of arguments for `git diff`, and `changed_text()` and the patch function both use it. It holds `--literal-pathspecs`, `core.quotePath=false`, `-U0`, `--no-renames`, `--no-color`, `--no-ext-diff`, `--indent-heuristic`, `--src-prefix=a/` and `--dst-prefix=b/`. The patch function adds `--no-textconv` and `--diff-algorithm=myers` (source: `git help diff`). It hashes the added lines, the removed lines, the line about a missing last newline and the file mode lines. A binary file has no lines, so it gets no hash and compares by content.
 
 ### D3: the record itself names the landing commit
 
-The gate runs `git log --first-parent -S'head: <sha>'` on `default_branch()` for the change's `review.md`. `-S` lists the commits that change the number of copies of the text, and `--first-parent` compares a merge commit with its first parent (source: `git help log`). The gate takes the newest of those commits whose `review.md` holds the line. A rebase merge puts the record in its own commit, so only the content rule passes there.
+The gate runs `git log --first-parent -S'head: <sha>'` on `default_branch()` for the change's `review.md`. `-S` lists the commits that change the number of copies of the text, and `--first-parent` compares a merge commit with its first parent (source: `git help log`). The gate reads `review.md` of each of those commits with `git show`. It takes the newest commit whose `read_frontmatter()` result has the recorded `head`. A rebase merge puts the record in its own commit, so only the content rule passes there.
 
 ### D4: after the landing commit, only the branch of the operator counts
 
-A later commit on the default branch is a separate change. An edit on the current branch has no review, so it still makes the review stale.
+A later commit on the default branch is a separate change. An edit on the current branch has no review, so it still makes the review stale. A checkout that does not descend from the landing commit does not hold the change. The gate tests that with `git merge-base --is-ancestor`.
 
 ### D5: the change directory keeps the content rule
 
@@ -58,7 +58,7 @@ The change calls only `git` on local refs. With engram, codegraph or GitHub unre
 
 ## Reuse
 
-`changed_text()`, `diff_names()`, `merge_base()`, `resolve_commit()`, `default_branch()` and `reviewed_files()` in `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`. The gate calls them through `content_changes()` in `openspec_review_gate.py`.
+In `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`: `diff_names()`, `merge_base()`, `resolve_commit()`, `default_branch()`, `read_frontmatter()`, `reviewed_files()`, `REVIEWED_COLUMNS` and `reviewed_files_table()`. The gate compares in `content_changes()` of `openspec_review_gate.py`, and `review_merge.py` writes the record. `changed_text()` keeps only the new side of a diff, so it cannot make a patch. The patch function reads the diff text itself.
 
 ## Invariants
 

@@ -108,7 +108,7 @@ A change lands with the commit that brings the `head:` line of its record to the
 - **THEN** the gate denies the archive, and the reason names that file
 
 ### Requirement: A patch keeps a file current after the change lands
-WHILE the default branch holds the landing commit, the gate SHALL accept a covered file outside the change root by patch in one case only. The current commit adds no patch to the file against its merge base. The landing commit also holds the reviewed content or the recorded patch. The landing commit is the newest first-parent commit of the default branch that added the `head:` line. Its patch is against its first parent.
+WHILE the default branch holds the landing commit, the gate SHALL accept a covered file outside the change root by patch in one case only. The current commit descends from the landing commit and adds no patch to the file against its merge base. The landing commit holds the reviewed content or the recorded patch. The landing commit is the newest first-parent commit of the default branch that added the `head:` line. Its patch is against its first parent.
 
 #### Scenario: A squash merge after the base moved
 - **WHEN** the default branch edits another line of a recorded file, and the change then lands as one squash commit
@@ -129,3 +129,7 @@ WHILE the default branch holds the landing commit, the gate SHALL accept a cover
 #### Scenario: An edit on the archive branch
 - **WHEN** a branch off the default branch edits a recorded file after the landing commit
 - **THEN** the gate denies the archive, and the reason names that file
+
+#### Scenario: A checkout older than the landing commit
+- **WHEN** the default branch holds the landing commit, and the current commit is the commit before it
+- **THEN** the gate denies the archive, and the reason names a recorded file
