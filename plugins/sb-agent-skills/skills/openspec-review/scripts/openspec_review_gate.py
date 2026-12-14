@@ -28,6 +28,9 @@ from covered_files() of the lib, less the exempt paths. A file's reviewed conten
 `## Reviewed files`, else its content at the recorded `head`. With no table and a `head` that is no
 commit, it denies. Uncommitted edits are not looked at.
 Every exception inside the decision denies with the error text. Standard library only.
+
+openspec_review_check.py calls review_reason() with `check`, for a caller outside a session. The rules
+that differ are in the docstring of that function. With the default, each function decides as the hook does.
 """
 
 from __future__ import annotations
@@ -43,7 +46,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 try:
     from openspec_review_lib import (  # noqa: E402
-        HEREDOC, SCHEMA_NAME, active_changes, change_paths, change_schema, content_id, covered_files, default_branch,
+        HEREDOC, SCHEMA_NAME, active_changes, change_dir_files, change_paths, change_schema, content_id, covered_files,
+        default_branch,
         exempt_paths, find_root, findings_table, git, handoff_schema, load_module, reviewed_file_rows,
         read_frontmatter, resolve_commit, review_verdict, scope_words, strip_heredocs,
     )
@@ -328,13 +332,15 @@ def decide(command: str, cwd: str, env: dict) -> str | None:
     return ' '.join(reasons) + f' Set {ESCAPE} to bypass the gate on purpose.'
 
 
-def stale_reason(root: Path, change: str, review: Path, recorded: object) -> str | None:
+def stale_reason(root: Path, change: str, review: Path, recorded: object, phase: str = 'implementation',
+                 check: bool = False) -> str | None:
     """A deny reason when the reviewed content of a covered file differs at the current commit, else None.
 
     The covered files are covered_files() at the current commit with the files of `## Reviewed files` and the files
-    under the change root at the recorded `head`, less the exempt paths. A file's reviewed content is its
-    recorded content, else its content at the recorded `head`. The change's tasks.md compares with its marks cleared."""
-    again = f'Run /sb-agent-skills:openspec-review {change} implementation again.'
+    under the change root at the recorded `head`, less the exempt paths. With CHECK they are the files of
+    content_changes(). A file's reviewed content is its recorded content, else its content at the recorded `head`.
+    The change's tasks.md compares with its marks cleared. PHASE is the phase that the reason says to run again."""
+    again = f'Run /sb-agent-skills:openspec-review {change} {phase} again.'
     if not isinstance(recorded, str) or not COMMIT_REF.fullmatch(recorded):
         return f'{review} records no usable head ({recorded!r}). {again}'
     current = git(root, 'rev-parse', '--verify', 'HEAD')
@@ -352,7 +358,7 @@ def stale_reason(root: Path, change: str, review: Path, recorded: object) -> str
         return None
     try:
         changed = content_changes(root, review, {row.get('path', ''): row.get('content', '') for row in rows},
-                                  reviewed_sha, current_sha)
+                                  reviewed_sha, current_sha, check)
     except ValueError as error:
         return (f'{review} records head {recorded}, but the gate cannot compare the reviewed content with the current '
                 f'commit {current_sha}: {error}. {again}')
@@ -375,16 +381,22 @@ def spec_edit_reason(root: Path, review: Path) -> str | None:
     return f'The delta specs have edits that are not committed: {", ".join(paths)}. Commit them first.' if paths else None
 
 
-def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str | None, current_sha: str) -> list[tuple]:
+def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str | None, current_sha: str,
+                    check: bool = False) -> list[tuple]:
     """(path, reviewed content, current content) for each covered file whose content differs, in path order. A file
-    with no reviewed content shows `none`. Raises ValueError when git fails or the exempt list does not parse."""
+    with no reviewed content shows `none`. With CHECK the covered files are the files under the change root at both
+    commits and the recorded paths under it, and no path is exempt. Raises ValueError when git fails or the exempt
+    list does not parse."""
     _, tasks_path = change_paths(root, review.parent)
-    exempt = exempt_paths(root, current_sha, review.parent, 'implementation')
+    roots = (reviewed_sha,) if reviewed_sha else ()
+    if check:
+        paths = change_dir_files(root, review.parent, (current_sha, *roots), also=recorded)
+    else:
+        exempt = exempt_paths(root, current_sha, review.parent, 'implementation')
+        paths = [path for path in covered_files(root, review.parent, current_sha, default_branch(root), also=recorded,
+                                                roots=roots) if not exempt(path)]
     changed = []
-    for path in covered_files(root, review.parent, current_sha, default_branch(root), also=recorded,
-                              roots=(reviewed_sha,) if reviewed_sha else ()):
-        if exempt(path):
-            continue
+    for path in paths:
         marks = path == tasks_path
         before = recorded.get(path) or (content_id(root, reviewed_sha, path, marks=marks) if reviewed_sha else 'none')
         now = content_id(root, current_sha, path, marks=marks)
@@ -393,17 +405,27 @@ def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str 
     return changed
 
 
-def review_reason(root: Path, change: str) -> str | None:
+def review_reason(root: Path, change: str, check: bool = False) -> str | None:
+    """Why the review record of CHANGE does not allow an archive, else None.
+
+    With CHECK, the rules of openspec_review_check.py: the record can name each phase of the schema, its lens map
+    must hold the lenses of that phase (a plan lens can be not-applicable), the covered files are the files of the
+    change directory with no exempt path, and an edit on disk is not looked at."""
     review = root / 'openspec' / 'changes' / change / 'review.md'
     spec = handoff_schema()
     lenses = spec['lenses']
     statuses = set(spec['$defs']['status']['enum'])
     severities = set(spec['$defs']['severity']['enum'])
     if not review.is_file():
+        if check:
+            return f'{review} is missing: run /sb-agent-skills:openspec-review {change} plan first.'
         return f'{review} is missing: run /sb-agent-skills:openspec-review <change> implementation first.'
     text = review.read_text()
     front = read_frontmatter(text)
-    if front.get('phase') != 'implementation':
+    phase = front.get('phase')
+    if check and (not isinstance(phase, str) or phase not in spec['phases']):
+        return f'{review} has phase {phase!r}, which is no phase of the review.'
+    if not check and phase != 'implementation':
         return f'{review} has phase {front.get("phase")!r}, not implementation.'
     if front.get('verdict') == 'changes-requested':
         return f'{review} has verdict changes-requested.'
@@ -411,21 +433,21 @@ def review_reason(root: Path, change: str) -> str | None:
     if not isinstance(lens_map, dict):
         return f'{review} has no lenses map.'
     # A review written before a lens existed lacks it: the plan-only lenses, and osr-verify in a record of the retired
-    # implementation lenses, which stands for it when it lists each of them.
-    implementation = set(spec['phases']['implementation'])
+    # implementation lenses, which stands for it when it lists each of them. A plan record needs the plan lenses.
+    required = set(spec['phases'][phase])
     retired = spec['retired_lenses']
     old_record = all(lens in lens_map for lens in retired)
     for lens in [*lenses, *(lens for lens in retired if lens in lens_map)]:
         status = lens_map.get(lens)
-        if status is None and (lens not in implementation or old_record):
+        if status is None and (lens not in required or old_record):
             continue
         if status not in statuses:
             return f'{review} lists lens {lens} as {status!r}, which is not a known status.'
         if status == 'blocked':
             return f'{review} lists lens {lens} as blocked.'
         # In an old record, verify ran only in follow-up rounds and wrote not-applicable in a full round; the retired lenses
-        # were the implementation lenses then.
-        if status == 'not-applicable' and ((lens in implementation and not old_record) or lens in retired):
+        # were the implementation lenses then. A skipped plan pass writes not-applicable for each plan lens.
+        if phase == 'implementation' and status == 'not-applicable' and ((lens in required and not old_record) or lens in retired):
             return f'{review} lists the implementation lens {lens} as not-applicable.'
     rows = findings_table(text)
     scopes = scope_words()
@@ -440,7 +462,7 @@ def review_reason(root: Path, change: str) -> str | None:
         return f'{review} has a table that does not parse: {error}'
     if computed != front.get('verdict'):
         return f'{review} says verdict {front.get("verdict")!r} but its findings table computes {computed!r}.'
-    return stale_reason(root, change, review, front.get('head')) or spec_edit_reason(root, review)
+    return stale_reason(root, change, review, front.get('head'), phase, check) or (None if check else spec_edit_reason(root, review))
 
 
 def main(argv=None) -> int:
