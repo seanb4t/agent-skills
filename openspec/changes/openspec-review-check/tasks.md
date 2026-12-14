@@ -2,7 +2,7 @@
 
 ## 1. The command
 
-- [ ] 1.1 Add the parameter `check` to `review_reason` and `stale_reason` of `openspec_review_gate.py`, as D1 and D2 of `design.md` say. Write `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_check.py`, as D3 says. Add the class `CheckTests` to `tests/test_openspec_review.py`, with one test for each scenario of the requirement. Make sure that each test of `GateTests` passes with no edit to a test. Verify with `mise run test tests/test_openspec_review.py::CheckTests tests/test_openspec_review.py::GateTests`. Covers: A command reports whether a review record is current
+- [ ] 1.1 Add the parameter `check` to `review_reason` and `stale_reason` of `openspec_review_gate.py`, as D1 and D2 of `design.md` say. Write `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_check.py`, as D3 says. Add the class `CheckTests` to `tests/test_openspec_review.py`, with one test for each scenario of the requirement. Make sure that each test of `GateTests` passes with no edit to a test. Verify with `mise run test tests/test_openspec_review.py::GateTests`, and then with `mise run test tests/test_openspec_review.py::CheckTests`. Covers: A command reports whether a review record is current
 - [ ] 1.2 Add `change_dir_files` to `openspec_review_lib.py`, and the parameter `check` to `content_changes` of `openspec_review_gate.py`, for the covered files of D2. Add to `CheckTests` one test for each scenario of the requirement. Apply `exempt_paths` with `check` for one run, and make sure that the test of the exempt path then fails. Verify with `mise run test tests/test_openspec_review.py::CheckTests`. Covers: The command covers each file of the change directory
 
 ## 2. The plan record
