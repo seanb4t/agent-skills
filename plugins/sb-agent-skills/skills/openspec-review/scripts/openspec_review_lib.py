@@ -760,6 +760,17 @@ def default_branch(repo_root: Path) -> str:
     return 'main'
 
 
+def current_base(repo_root: Path, base: str) -> str:
+    """BASE, or `origin/BASE` when BASE is a local branch that is behind it: each commit of the local branch is in
+    the remote one, which holds more. A branch that is ahead or divergent stays, as does any other name of a commit."""
+    local = resolve_commit(repo_root, f'refs/heads/{base}')
+    remote = resolve_commit(repo_root, f'refs/remotes/origin/{base}')
+    if not local or not remote or local == remote:
+        return base
+    behind = git(repo_root, 'merge-base', '--is-ancestor', local, remote).returncode == 0
+    return f'origin/{base}' if behind else base
+
+
 def merge_base(repo_root: Path, head: str, default_branch: str) -> str:
     """The merge base of HEAD and DEFAULT_BRANCH. Raises ValueError when git fails."""
     base = git(repo_root, 'merge-base', head, default_branch)

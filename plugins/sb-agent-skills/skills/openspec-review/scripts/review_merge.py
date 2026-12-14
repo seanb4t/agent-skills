@@ -115,7 +115,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
-    CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_files, changed_text, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
+    CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, PASS, RETRY, RETRY_CAP, change_size, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
     scope_words, task_verify_commands, uncommitted, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
@@ -1459,8 +1459,13 @@ def full_reason(args) -> str:
 
 
 def base_of(args, repo_root: Path) -> str:
-    """The default branch: --base, else default_branch() of the lib."""
-    return args.base or default_branch(repo_root)
+    """The base of the diff: --base, or its remote branch when --base is behind it, else default_branch()."""
+    if not args.base:
+        return default_branch(repo_root)
+    base = current_base(repo_root, args.base)
+    if base != args.base:
+        print(f'--base {args.base} is behind {base}, so {base} is the base', file=sys.stderr)
+    return base
 
 
 def plan_skipped(rounds: list[dict]) -> bool:
@@ -2051,7 +2056,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == 'phase':
-            print(review_phase(args.base, Path(args.repo_root)))
+            print(review_phase(base_of(args, Path(args.repo_root)), Path(args.repo_root)))
             return 0
         return {'merge': merge, 'prior': prior, 'files': files, 'triage': triage, 'decide': decide, 'deep': deep}[args.command](args)
     except Refusal as refusal:
