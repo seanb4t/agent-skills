@@ -5741,11 +5741,22 @@ class CheckTests(unittest.TestCase):
         self.assertIn('needs no review record', self.passes())
 
     def test_a_name_that_is_no_change_fails(self):
+        for folder in ('archive', '.stash'):  # directories under openspec/changes/ that are no change
+            (self.repo / 'openspec/changes' / folder).mkdir()
         for schema in ('spec-driven-reviewed', 'spec-driven'):  # a name is refused before its schema is read
             (self.repo / 'openspec/config.yaml').write_text(f'schema: {schema}\n')
-            for name in ('beta', '../alpha', 'archive', '', '.', '..'):
+            for name in ('beta', '../alpha', 'archive', '.stash', 'alpha/', '', '.', '..'):
                 with self.subTest(schema=schema, name=name):
                     self.fails('is no change under openspec/changes/', change=name)
+
+    def test_a_name_that_is_not_printable_gives_one_line(self):
+        for name, shown in (('a\nb', 'a\\nb'), ('a\r\nb', 'a\\r\\nb'), ('a\u2028b', 'a\\u2028b'), ('\n', '\\n'),
+                            (b'a\xffb', 'a\\udcffb')):
+            with self.subTest(name=name):
+                result = run_record_check(name, self.repo)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, f'openspec review check: {shown}: is no change under openspec/changes/.\n')
+                self.assertEqual(len(result.stdout.splitlines()), 1)
 
     def test_a_directory_with_no_openspec_root_fails(self):
         code, line = self.check('alpha', cwd=self.tmp)

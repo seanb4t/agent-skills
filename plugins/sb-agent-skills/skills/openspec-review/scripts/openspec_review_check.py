@@ -6,7 +6,8 @@
 
     openspec_review_check.py <change> [--repo-root <dir>]
 
-Prints one line, `openspec review check: <change>: <text>`. Exit 0: the record is current, or the change's
+Prints one line, `openspec review check: <change>: <text>`, with each character that is not printable as its
+escape. Exit 0: the record is current, or the change's
 schema (from its .openspec.yaml, else openspec/config.yaml) is not spec-driven-reviewed. Exit 1: every other
 case, with the reason in the line. Exit 2: a usage error. A caller treats each exit code other than 0 as a
 failure.
@@ -36,18 +37,23 @@ def decide(change: str, repo_root: str | None) -> tuple[bool, str]:
     import openspec_review_gate as gate
     if gate.IMPORT_ERROR is not None:
         raise gate.IMPORT_ERROR
-    from openspec_review_lib import SCHEMA_NAME, change_schema, find_root
+    from openspec_review_lib import SCHEMA_NAME, active_changes, change_schema, find_root
     root = Path(repo_root).resolve() if repo_root else find_root(Path.cwd())
     if root is None or not (root / 'openspec' / 'config.yaml').is_file():
         where = f'in {Path(repo_root).resolve()}' if repo_root else f'at or above {Path.cwd()}'
         return False, f'no openspec/config.yaml {where}.'
-    if '/' in change or change in ('', '.', '..', 'archive') or not (root / 'openspec' / 'changes' / change).is_dir():
+    if change not in active_changes(root):
         return False, 'is no change under openspec/changes/.'
     schema = change_schema(root, change)
     if schema != SCHEMA_NAME:
         return True, f'the schema {schema!r} needs no review record.'
     reason = gate.review_reason(root, change, check=True)
     return (False, reason) if reason else (True, 'the review record is current.')
+
+
+def printable(text: str) -> str:
+    """TEXT with each character that is not printable as its escape, so that it stays on one line."""
+    return ''.join(char if char.isprintable() else char.encode('unicode_escape').decode() for char in text)
 
 
 def main(argv=None) -> int:
@@ -59,7 +65,7 @@ def main(argv=None) -> int:
         current, text = decide(args.change, args.repo_root)
     except Exception as error:  # fail closed: an error inside the decision is a failure
         current, text = False, f'failed closed: {type(error).__name__}: {error}'
-    print(f'openspec review check: {args.change}: {" ".join(text.split())}')
+    print(printable(f'openspec review check: {args.change}: {" ".join(text.split())}'))
     return 0 if current else 1
 
 
