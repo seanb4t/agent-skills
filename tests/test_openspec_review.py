@@ -5626,6 +5626,278 @@ class GateTests(unittest.TestCase):
         self.assertEqual(lib.strip_heredocs(command), "cat <<'EOF' > notes.txt\ngrep x <<< 'openspec archive beta'\ncat <<-END\necho done")
 
 
+RECORD_CHECK = SCRIPTS / 'openspec_review_check.py'
+PLAN_RECORD = OLD_PLAN_REVIEW.replace(
+    '  approach: ok\n  fit: ok\n  test-coverage: ok\n  test-honesty: not-applicable\n  invariants: ok\n',
+    '  plan-approach: ok\n  plan-fit: ok\n  plan-edges: ok\n  verify: not-applicable\n  second-opinion: not-applicable\n')
+BLOCKER_ROW = '| pfi-1 | plan-fit | blocker | in-change | a claim | design.md > Decisions — "quote" | act |\n'
+
+
+def run_record_check(change, cwd, *args):
+    return subprocess.run([sys.executable, str(RECORD_CHECK), change, *args], capture_output=True, text=True, cwd=str(cwd),
+                          timeout=30)
+
+
+class CheckTests(unittest.TestCase):
+    """openspec_review_check.py: the state of the review record of one change, for a caller outside a session."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = self.tmp / 'repo'
+        self.alpha = self.repo / 'openspec/changes/alpha'
+        (self.alpha / 'specs/one').mkdir(parents=True)
+        (self.repo / 'openspec/config.yaml').write_text('schema: spec-driven-reviewed\n')
+        (self.alpha / '.openspec.yaml').write_text('schema: spec-driven-reviewed\ncreated: 2026-11-07\n')
+        for name, text in (('proposal.md', '# Proposal\n\nWhy.\n'), ('clarify.md', '# Clarify\n\nNone.\n'),
+                           ('design.md', '# Design\n\nOne sentence.\n'), ('specs/one/spec.md', '## ADDED Requirements\n'),
+                           ('tasks.md', '# Tasks\n\n- [ ] 1.1 build it\n- [ ] 1.2 test it\n')):
+            (self.alpha / name).write_text(text)
+        (self.repo / 'tool').mkdir()
+        (self.repo / 'tool/a.py').write_text('A = 1\n')
+        git_run(self.repo, 'init', '-q', '-b', 'main')
+        self.head = git_commit(self.repo, 'plan')
+
+    def record(self, text=PLAN_RECORD, head=None):
+        """Write review.md with HEAD as its recorded head, and commit it."""
+        (self.alpha / 'review.md').write_text(text.replace(HEAD, head or self.head))
+        return git_commit(self.repo, 'review')
+
+    def edit(self, name, text):
+        (self.alpha / name).write_text(text)
+        return git_commit(self.repo, f'edit {name}')
+
+    def check(self, change='alpha', *args, cwd=None):
+        """(exit code, the one line of stdout)."""
+        result = run_record_check(change, cwd or self.repo, *args)
+        self.assertIn(result.returncode, (0, 1), result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 1, result.stdout)
+        self.assertTrue(lines[0].startswith(f'openspec review check: {change}: '), lines[0])
+        return result.returncode, lines[0]
+
+    def passes(self, *args, **kwargs):
+        code, line = self.check(*args, **kwargs)
+        self.assertEqual(code, 0, line)
+        return line
+
+    def fails(self, *words, change='alpha'):
+        code, line = self.check(change)
+        self.assertEqual(code, 1, line)
+        for word in words:
+            self.assertIn(word, line)
+        return line
+
+    # ---- the record rules
+
+    def test_a_current_plan_record_passes(self):
+        self.record()
+        self.assertIn('the review record is current', self.passes())
+        self.passes('alpha', '--repo-root', str(self.repo), cwd=self.tmp)
+
+    def test_a_current_implementation_record_passes(self):
+        self.record(GOOD_REVIEW)
+        self.passes()
+
+    def test_a_missing_record_names_the_change_and_the_plan_review(self):
+        self.fails('review.md is missing', '/sb-agent-skills:openspec-review alpha plan')
+
+    def test_a_record_that_asks_for_changes_fails(self):
+        self.record(PLAN_RECORD.replace('verdict: approve', 'verdict: changes-requested'))
+        self.fails('has verdict changes-requested')
+
+    def test_an_approval_over_an_open_blocker_fails(self):
+        divider = '|---|---|---|---|---|---|---|\n'
+        self.record(PLAN_RECORD.replace(divider, divider + BLOCKER_ROW, 1))
+        self.fails("says verdict 'approve'", "computes 'changes-requested'")
+
+    def test_a_skipped_plan_pass_passes(self):
+        skipped = PLAN_RECORD.replace('phase: plan\n', 'phase: plan\nplan: skipped\n')
+        for lens in ('plan-approach', 'plan-fit', 'plan-edges'):
+            skipped = skipped.replace(f'  {lens}: ok', f'  {lens}: not-applicable')
+        self.record(skipped)
+        self.passes()
+
+    def test_a_plan_record_without_a_plan_lens_fails(self):
+        self.record(PLAN_RECORD.replace('  plan-edges: ok\n', ''))
+        self.fails('lists lens plan-edges as None')
+
+    def test_a_blocked_plan_lens_fails(self):
+        self.record(PLAN_RECORD.replace('  plan-fit: ok', '  plan-fit: blocked'))
+        self.fails('lists lens plan-fit as blocked')
+
+    def test_a_change_of_another_schema_needs_no_record(self):
+        (self.alpha / '.openspec.yaml').write_text('schema: spec-driven\ncreated: 2026-11-07\n')
+        git_commit(self.repo, 'schema')
+        self.assertIn("the schema 'spec-driven' needs no review record", self.passes())
+
+    def test_the_schema_falls_back_to_the_project_configuration(self):
+        metadata = self.alpha / '.openspec.yaml'
+        metadata.write_text('created: 2026-11-07\n')
+        self.fails('review.md is missing')  # no `schema:` key: the project says spec-driven-reviewed
+        metadata.unlink()
+        self.fails('review.md is missing')  # no .openspec.yaml
+        (self.repo / 'openspec/config.yaml').write_text('schema: spec-driven\n')
+        self.assertIn('needs no review record', self.passes())
+
+    def test_a_name_that_is_no_change_fails(self):
+        for name in ('beta', '../alpha', 'archive'):
+            with self.subTest(name=name):
+                self.fails('is no change under openspec/changes/', change=name)
+
+    def test_a_directory_with_no_openspec_root_fails(self):
+        code, line = self.check('alpha', cwd=self.tmp)
+        self.assertEqual(code, 1, line)
+        self.assertIn('no openspec/config.yaml', line)
+
+    def test_a_record_that_does_not_parse_fails(self):
+        self.record(PLAN_RECORD + '\n## Ledger\n\n| id | nope |\n|---|---|\n| R-1 | x |\n')
+        self.fails('has a table that does not parse')
+        self.record(PLAN_RECORD.replace('---\n# Review', '# Review'))  # the frontmatter block is not closed
+        self.fails('failed closed: ValueError')
+
+    # ---- the covered files
+
+    def test_a_design_edit_after_a_plan_review_fails(self):
+        self.record()
+        self.edit('design.md', '# Design\n\nAnother sentence.\n')
+        self.fails('openspec/changes/alpha/design.md', '/sb-agent-skills:openspec-review alpha plan again')
+
+    def test_a_design_edit_after_an_implementation_review_fails(self):
+        self.record(GOOD_REVIEW)
+        self.edit('design.md', '# Design\n\nAnother sentence.\n')
+        self.fails('openspec/changes/alpha/design.md', '/sb-agent-skills:openspec-review alpha implementation again')
+        gate = run_gate('openspec archive alpha --yes', self.repo)  # the archive gate exempts design.md here
+        self.assertEqual((gate.returncode, gate.stdout.strip()), (0, ''), gate.stderr)
+
+    def test_task_marks_keep_the_record_current(self):
+        self.record()
+        self.edit('tasks.md', '# Tasks\n\n- [x] 1.1 build it\n- [X] 1.2 test it\n')
+        self.passes()
+
+    def test_a_new_task_line_fails(self):
+        self.record()
+        self.edit('tasks.md', '# Tasks\n\n- [ ] 1.1 build it\n- [ ] 1.2 test it\n- [ ] 1.3 ship it\n')
+        self.fails('openspec/changes/alpha/tasks.md')
+
+    def test_a_swap_of_two_task_lines_fails(self):
+        self.record()
+        self.edit('tasks.md', '# Tasks\n\n- [ ] 1.2 test it\n- [ ] 1.1 build it\n')
+        self.fails('openspec/changes/alpha/tasks.md')
+
+    def test_a_new_file_in_the_change_directory_fails(self):
+        self.record()
+        (self.alpha / 'specs/two').mkdir()
+        self.edit('specs/two/spec.md', '## ADDED Requirements\n')
+        self.fails('openspec/changes/alpha/specs/two/spec.md')
+
+    def test_a_file_that_leaves_the_change_directory_fails(self):
+        self.record()
+        (self.alpha / 'clarify.md').unlink()
+        git_commit(self.repo, 'drop clarify')
+        self.fails('openspec/changes/alpha/clarify.md')
+
+    def test_an_exempt_path_does_not_hide_a_plan_file(self):
+        (self.repo / 'openspec/review.json').write_text(json.dumps({'exempt': ['openspec/**']}))
+        self.head = git_commit(self.repo, 'exempt')
+        for text in (PLAN_RECORD, GOOD_REVIEW):
+            with self.subTest(phase=LIB.read_frontmatter(text)['phase']):
+                self.record(text, head=git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip())
+                self.passes()
+                self.edit('proposal.md', f'# Proposal\n\nAnother reason, after {len(text)} characters.\n')
+                self.fails('openspec/changes/alpha/proposal.md')
+
+    def test_a_code_edit_after_an_implementation_review_passes(self):
+        rows = [*LIB.change_dir_rows(self.repo, self.alpha, self.head),
+                {'path': 'tool/a.py', 'content': LIB.content_id(self.repo, self.head, 'tool/a.py')}]
+        self.record(GOOD_REVIEW + '\n## Reviewed files\n\n' + '\n'.join(LIB.reviewed_files_table(rows)) + '\n')
+        (self.repo / 'tool/a.py').write_text('A = 2\n')
+        git_commit(self.repo, 'code')
+        self.passes()
+        gate = run_gate('openspec archive alpha --yes', self.repo)  # the archive gate covers the code file
+        self.assertIn('tool/a.py', gate.stdout)
+
+    def test_a_record_with_no_table_and_a_lost_head_fails(self):
+        self.record(head='f' * 40)
+        self.fails('which is no commit in this repository')
+
+
+@unittest.skipUnless(shutil.which('uv'), 'uv is required')
+class PlanRecordTests(RoundsBase):
+    """The plan merge writes `## Reviewed files`, and openspec_review_check.py reads it."""
+
+    FOLDER = 'openspec/changes/honest-change'
+
+    def setUp(self):
+        super().setUp()
+        self.head = self.commit()
+
+    def plan_merge(self, head=None):
+        """One plan pass at HEAD, with an ok envelope of each plan reviewer."""
+        head = head or self.head
+        self.write(*self.full('plan', head=head))
+        return self.cli(*self.merge_args('plan', head=head))
+
+    def committed_record(self):
+        """A plan merge at the head, then one commit of review.md and of the project configuration."""
+        self.ok(self.plan_merge())
+        (self.repo / 'openspec/config.yaml').write_text('schema: spec-driven-reviewed\n')
+        return self.commit()
+
+    def check(self):
+        result = run_record_check('honest-change', self.repo)
+        return result.returncode, result.stdout
+
+    def test_the_plan_merge_records_the_files_of_the_change(self):
+        self.ok(self.plan_merge())
+        rows = {row['path']: row['content'] for row in LIB.reviewed_file_rows(self.review())}
+        tracked = git_run(self.repo, 'ls-files', '-z', self.FOLDER).stdout.split('\0')
+        self.assertEqual(set(rows), {path for path in tracked if path})
+        for name in ('proposal.md', 'design.md', 'tasks.md', 'specs/honest/spec.md'):
+            self.assertIn(f'{self.FOLDER}/{name}', rows)
+        self.assertNotIn(f'{self.FOLDER}/review.md', rows)
+        self.assertEqual(rows[f'{self.FOLDER}/design.md'], LIB.content_id(self.repo, self.head, f'{self.FOLDER}/design.md'))
+        self.assertTrue(rows[f'{self.FOLDER}/tasks.md'].startswith('sha256:'), rows)
+        self.assertNotIn(LIB.ABSENT, rows.values())
+
+    def test_a_file_that_is_not_committed_gives_no_record(self):
+        self.edit()
+        result = self.ok(self.plan_merge())
+        self.assertIsNone(LIB.reviewed_file_rows(self.review()))
+        self.assertIn('no Reviewed files record: files of the change are not committed', result.stderr)
+
+    def test_a_head_that_is_no_commit_gives_no_record(self):
+        result = self.ok(self.plan_merge(head=HEAD))
+        self.assertIsNone(LIB.reviewed_file_rows(self.review()))
+        self.assertIn('no Reviewed files record', result.stderr)
+
+    def test_a_rebase_with_no_edit_keeps_the_record_current(self):
+        self.committed_record()
+        git_run(self.repo, 'checkout', '-q', '--orphan', 'rebased')
+        git_commit(self.repo, 'the same files on a new history')
+        git_run(self.repo, 'branch', '-q', '-D', 'main')
+        git_run(self.repo, 'reflog', 'expire', '--expire=now', '--all')
+        git_run(self.repo, 'gc', '-q', '--prune=now')
+        self.assertIsNone(LIB.resolve_commit(self.repo, self.head))  # the recorded head is gone
+        self.assertEqual(self.check()[0], 0, self.check()[1])
+        # without the table, the same record has nothing to compare with
+        review = self.change / 'review.md'
+        review.write_text(review.read_text().split('\n## Reviewed files')[0] + '\n')
+        self.commit()
+        code, line = self.check()
+        self.assertEqual(code, 1, line)
+        self.assertIn('which is no commit in this repository', line)
+
+    def test_a_rebase_that_edits_the_proposal_fails(self):
+        self.committed_record()
+        with (self.change / 'proposal.md').open('a') as handle:
+            handle.write('\nOne more reason.\n')
+        self.commit()
+        code, line = self.check()
+        self.assertEqual(code, 1, line)
+        self.assertIn(f'{self.FOLDER}/proposal.md', line)
+
+
 if __name__ == '__main__':
     unittest.main()
 

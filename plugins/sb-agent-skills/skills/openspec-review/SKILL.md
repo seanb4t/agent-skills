@@ -341,9 +341,13 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merg
 ```
 
 Omit `--runs` in the plan phase. If the prior step had `--full --reason
-<why>`, add it here too. In the implementation phase, the merge also
-writes `## Reviewed files`. That record lets the archive gate
-accept the review after a squash merge. The script writes `review.md` into
+<why>`, add it here too. The merge also writes `## Reviewed files`, a table
+of each reviewed file with a hash of its content. In the plan phase, the
+table holds the files of the change directory at the head. If a file of the
+change is not committed, the plan merge writes no table. In the
+implementation phase, the table holds the files of the change. That record
+lets a reader accept the review after a rebase or a squash merge. The script
+writes `review.md` into
 the change directory, or refuses with exit 2 and writes nothing. Show the
 operator these parts, and say where the file is:
 
@@ -377,6 +381,30 @@ other content at the current commit, the review is stale. The exempt paths
 of `openspec/review.json`, the change's `review.md` and the checkbox marks
 of its `tasks.md` do not count. If the review is stale, run it again. The gate also
 stops when a delta spec has an edit that is not committed.
+
+### The record command
+
+A CI job or a person can ask whether the review record of one change is
+current, outside a session:
+
+```bash
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/openspec_review_check.py <change> [--repo-root <repository root>]
+```
+
+It prints one line. Exit 0 means that the record is current, or that the
+schema of the change is not `spec-driven-reviewed`. Each other exit code is a
+failure, and the line gives the reason. The command applies the rules of the
+archive gate, with three differences:
+
+- It accepts a record of the plan phase and a record of the implementation
+  phase.
+- It covers each file of the change directory, and no other file. No exempt
+  path applies, so an edit of `proposal.md` or `design.md` makes the record
+  stale in both phases.
+- It reads commits only. It does not look at an edit that is not committed.
+
+The command reads the file `review.md`. It cannot tell that review agents
+wrote it.
 
 Do not fix what the review found. A `changes-requested` verdict sends the
 author to `/opsx:update` for the artifacts or `/opsx:apply` for the code.

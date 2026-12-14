@@ -37,7 +37,9 @@ Commands:
         runs of the commands it reruns, and keeps the rest. When the last retry, RETRY_CAP of
         them, still asks for a change, the merge writes `## Escalation`. In the implementation
         phase with --base it writes `## Reviewed files`: each file of the change at the head with
-        its content id, the change's review.md left out, `absent` for a removed file. A round is
+        its content id, the change's review.md left out, `absent` for a removed file. In the plan
+        phase it writes the same table with each file under the change root at the head, and no
+        table when a file of the change is not committed or git cannot list the head. A round is
         its phase, head and artifact digest: a merge with those of the latest round replaces
         it. Then ask the judge, at most JUDGE_CAP questions, whether each lens row's scope and
         severity fit and whether an untagged row repeats a closed row at its place. An answer
@@ -115,7 +117,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
-    CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_files, changed_text, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
+    CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, PASS, RETRY, RETRY_CAP, change_size, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
     scope_words, task_verify_commands, uncommitted, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
@@ -1413,6 +1415,14 @@ def merge(args) -> int:
             if args.base:
                 raise Refusal(f'the reviewed files cannot be listed: {error}') from None
             print(f'no Reviewed files record: {error}', file=sys.stderr)  # no default branch, so no files of the change
+    else:
+        try:
+            pending = uncommitted(repo_root, change_root)
+            if pending:
+                raise ValueError(pending)  # the head does not hold what the reviewers read
+            reviewed = change_dir_rows(repo_root, change_root, args.head)
+        except ValueError as error:
+            print(f'no Reviewed files record: {error}', file=sys.stderr)
     state = {'reviewed': reviewed, 'ledger': ledger, 'round': round_no, 'next_id': next_id, 'repeats': repeats,
              'rounds': rounds, 'judge': judged, 'requirements': requirements, 'escalation': escalation,
              'plan_skipped': plan_skipped(rounds)}

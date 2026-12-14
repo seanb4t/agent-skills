@@ -902,6 +902,23 @@ def covered_files(repo_root: Path, change_root: Path, rev: str, default_branch: 
     return sorted({*change, *under, EXEMPT_FILE, *also} - {review})
 
 
+def change_dir_files(repo_root: Path, change_root: Path, revs, also=()) -> list[str]:
+    """The files under the change root at each commit of REVS, and the paths of ALSO under it, in path order, the
+    change's review.md left out. Raises ValueError when git fails."""
+    review, _ = change_paths(repo_root, change_root)
+    folder = review.rsplit('/', 1)[0]
+    under = [path for commit in revs for path in tracked_files(repo_root, commit, folder)]
+    return sorted({*under, *(path for path in also if path.startswith(f'{folder}/'))} - {review})
+
+
+def change_dir_rows(repo_root: Path, change_root: Path, head: str) -> list[dict]:
+    """One row for each file of change_dir_files() at HEAD, with its content_id(): the tasks.md of the change by its
+    text with the marks cleared. Raises ValueError when git fails."""
+    _, tasks = change_paths(repo_root, change_root)
+    return [{'path': path, 'content': content_id(repo_root, head, path, marks=path == tasks)}
+            for path in change_dir_files(repo_root, change_root, (head,))]
+
+
 def reviewed_files_table(rows: list[dict]) -> list[str]:
     return table_lines(REVIEWED_COLUMNS, rows)
 
