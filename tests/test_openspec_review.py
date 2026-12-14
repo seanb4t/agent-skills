@@ -5855,10 +5855,19 @@ class PlanRecordTests(RoundsBase):
         self.assertEqual(set(rows), {path for path in tracked if path})
         for name in ('proposal.md', 'design.md', 'tasks.md', 'specs/honest/spec.md'):
             self.assertIn(f'{self.FOLDER}/{name}', rows)
-        self.assertNotIn(f'{self.FOLDER}/review.md', rows)
         self.assertEqual(rows[f'{self.FOLDER}/design.md'], LIB.content_id(self.repo, self.head, f'{self.FOLDER}/design.md'))
         self.assertTrue(rows[f'{self.FOLDER}/tasks.md'].startswith('sha256:'), rows)
         self.assertNotIn(LIB.ABSENT, rows.values())
+        # a later round, at a head that holds review.md
+        head = self.commit()
+        self.assertIn(f'{self.FOLDER}/review.md', git_run(self.repo, 'ls-files', self.FOLDER).stdout.splitlines())
+        for envelope in self.handoff.glob('osr-*.json'):
+            envelope.unlink()
+        self.ok(self.cli(*self.merge_args('plan', head=head)))
+        self.assertEqual(self.front()['head'], head)
+        later = {row['path'] for row in LIB.reviewed_file_rows(self.review())}
+        self.assertEqual(later, set(rows))
+        self.assertNotIn(f'{self.FOLDER}/review.md', later)
 
     def test_a_file_that_is_not_committed_gives_no_record(self):
         self.edit()
