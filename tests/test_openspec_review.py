@@ -5748,7 +5748,10 @@ class CheckTests(unittest.TestCase):
     def test_a_directory_with_no_openspec_root_fails(self):
         code, line = self.check('alpha', cwd=self.tmp)
         self.assertEqual(code, 1, line)
-        self.assertIn('no openspec/config.yaml', line)
+        self.assertIn(f'no openspec/config.yaml at or above {self.tmp.resolve()}.', line)
+        code, line = self.check('alpha', '--repo-root', str(self.tmp), cwd=self.repo)  # no search above --repo-root
+        self.assertEqual(code, 1, line)
+        self.assertIn(f'no openspec/config.yaml in {self.tmp.resolve()}.', line)
 
     def test_a_record_that_does_not_parse_fails(self):
         self.record(PLAN_RECORD + '\n## Ledger\n\n| id | nope |\n|---|---|\n| R-1 | x |\n')
