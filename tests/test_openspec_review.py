@@ -5397,12 +5397,15 @@ class GateTests(unittest.TestCase):
         self.assert_stale()
 
     def test_a_mode_change_that_is_put_back(self):
-        self.shared(lambda: (self.repo / 'tool.txt').chmod(0o755))
+        def work():
+            self.lines(n2='changed')
+            (self.repo / 'tool.txt').chmod(0o755)
+        self.shared(work)
         (self.repo / 'tool.txt').chmod(0o644)
         self.commit('put back')
-        # the content id is a blob id, so only a commit that also edits the file reaches the patch rule
-        self.lines(n2='changed')
-        self.commit('edit')
+        # the base edit makes the content differ, and only the mode lines tell the two patches apart
+        self.on_main(lambda: self.lines(n9='base'))
+        self.take_in_main()
         self.assert_stale()
 
     def test_a_record_with_no_patch_column(self):

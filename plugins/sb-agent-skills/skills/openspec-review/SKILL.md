@@ -384,7 +384,8 @@ stops when a delta spec has an edit that is not committed.
 
 A file that the change edits outside the change directory also has a hash of its
 patch in the column `patch`: the added lines, the removed lines and the file mode
-lines from the merge base. `openspec/review.json` compares by content only. So a base edit to other lines of that file does not make the review stale.
+lines from the merge base. So a base edit to other lines of that file does not make
+the review stale. `openspec/review.json` compares by content only.
 Before the change lands on the default branch, the gate compares the patch of the
 current commit. After that, it compares the landing commit, which is the commit that
 brought the `head:` line of the record to the default branch. A later commit on the

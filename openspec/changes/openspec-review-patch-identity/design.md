@@ -73,3 +73,4 @@ I2: a record with no patch hash gets the same decision as today. Enforced: `plug
 - A binary file that the base also changed. The gate denies.
 - A remote with a name other than `origin`, because `default_branch()` reads only `origin`.
 - A repository attribute that marks a text file as binary. The file then compares by content.
+- A commit that only puts back a file mode. It passes, as today, because a content id holds no mode.
