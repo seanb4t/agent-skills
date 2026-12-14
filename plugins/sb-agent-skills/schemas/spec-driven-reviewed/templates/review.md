@@ -111,9 +111,11 @@ the row, advice only. -->
 <!-- Implementation phase only: each file of the change and each file under the change root at the reviewed head, with
 its content: the blob id, `absent` for a removed file, or `sha256:<hex>` for the change's tasks.md with its marks
 cleared. The change's review.md is not listed. The archive gate takes this content as the reviewed content of each
-file, and the content at the reviewed head for a covered file that the table does not list. -->
+file, and the content at the reviewed head for a covered file that the table does not list. A file outside the change
+root that the change edits also has `patch`, a hash of its added, removed and file mode lines from the merge base. The
+cell is empty for a file of the change directory, for openspec/review.json and for a binary file. -->
 
-| path | content |
-|---|---|
+| path | content | patch |
+|---|---|---|
 
 ## Plan review (<date>)

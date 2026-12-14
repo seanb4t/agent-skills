@@ -382,6 +382,17 @@ of `openspec/review.json`, the change's `review.md` and the checkbox marks
 of its `tasks.md` do not count. If the review is stale, run it again. The gate also
 stops when a delta spec has an edit that is not committed.
 
+A file that the change edits outside the change directory also has a hash of its
+patch in the column `patch`: the added lines, the removed lines and the file mode
+lines from the merge base. So a base edit to other lines of that file does not make
+the review stale. `openspec/review.json` compares by content only.
+Before the change lands on the default branch, the gate compares the patch of the
+current commit. After that, it compares the landing commit, which is the commit that
+brought the `head:` line of the record to the default branch. A later commit on the
+default branch does not count, and an edit on the current branch does. A block that
+moved inside one file keeps the same hash. A binary file has no hash. If the change
+lands as a rebase merge and the base changed one of its files, the gate denies.
+
 ### The record command
 
 A CI job or a person can ask whether the review record of one change is

@@ -681,6 +681,12 @@ def resolve_commit(root: Path, rev: str) -> str | None:
 
 # ------------------------------------------------------------------ changed text
 
+# The arguments of a diff whose text a script reads. Each one holds off a setting of the user or of the repository that
+# would change that text.
+DIFF_ARGS = ('--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '-U0', '--no-renames', '--no-color',
+             '--no-ext-diff', '--indent-heuristic', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative',
+             '--submodule=short', '--ignore-submodules=none')
+
 class ChangedText:
     """The new side of `git diff -U0 --no-renames <base> <head>`: each hunk as (path, new-side start, count of new
     lines), and each path of DELETED as (path, 0, 0)."""
@@ -710,8 +716,7 @@ def changed_text(repo_root: Path, base: str, head: str, paths: list[str] | None 
     if paths is not None and not paths:
         return ChangedText([])
     lint = load_module('review_lint', REVIEW_LINT)
-    result = git(repo_root, '--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff',
-                 base, head, '--', *(paths or []))
+    result = git(repo_root, *DIFF_ARGS, base, head, '--', *(paths or []))
     if result.returncode:
         raise ValueError(f'git diff {base} {head} failed: {result.stderr.strip()}')
     deleted = git(repo_root, '--literal-pathspecs', 'diff', '--no-renames', '--name-only', '-z', '--diff-filter=D', base, head,
@@ -864,8 +869,39 @@ def exempt_paths(repo_root: Path, rev: str, change_root: Path, phase: str):
 
 # ------------------------------------------------------------------ reviewed files
 
-REVIEWED_COLUMNS = ('path', 'content')
+REVIEWED_COLUMNS = ('path', 'content', 'patch')
 ABSENT = 'absent'
+MODE_LINES = (b'old mode ', b'new mode ', b'new file mode ', b'deleted file mode ')
+
+
+def patch_id(repo_root: Path, base: str, head: str, path: str) -> str:
+    """A hash of the patch of PATH from BASE to HEAD: its added and removed lines, its missing-newline lines and its
+    file mode lines, so a line number or an unchanged line never counts. Empty text when there is no such line, and for
+    a binary file: an empty patch would match each commit that does not edit the file. The diff is read as bytes, so a line ending or another encoding stays. Raises ValueError when git fails."""
+    result = subprocess.run(['git', '-C', str(git_top(repo_root)), *DIFF_ARGS, '--no-textconv', '--diff-algorithm=myers',
+                             base, head, '--', path], capture_output=True, timeout=GIT_TIMEOUT)
+    if result.returncode:
+        raise ValueError(f'git diff {base} {head} failed: {result.stderr.decode(errors="replace").strip()}')
+    kept, in_hunk = [], False
+    for line in result.stdout.split(b'\n'):
+        if line.startswith(b'diff --git '):
+            in_hunk = False
+        elif line.startswith(b'@@'):
+            in_hunk = True
+        elif in_hunk:
+            if line.startswith((b'+', b'-', b'\\')):
+                kept.append(line)
+        elif line.startswith(b'Binary files '):
+            return ''
+        elif line.startswith(MODE_LINES):
+            kept.append(line)
+    return 'sha256:' + hashlib.sha256(b''.join(line + b'\n' for line in kept)).hexdigest() if kept else ''
+
+
+def by_content_only(path: str, folder: str) -> bool:
+    """True for a path that no patch keeps current: a file under the change directory FOLDER, which the archive
+    applies from disk, and the exempt list, which bounds the gate itself."""
+    return path == EXEMPT_FILE or path.startswith(f'{folder}/')
 
 
 def content_id(repo_root: Path, rev: str, path: str, marks: bool = False) -> str:
@@ -888,11 +924,16 @@ def change_paths(repo_root: Path, change_root: Path) -> tuple[str, str]:
 
 def reviewed_files(repo_root: Path, change_root: Path, head: str, default_branch: str) -> list[dict]:
     """One row for each file of covered_files() at HEAD, with its content_id(): the tasks.md of the change by its
-    text with the marks cleared, and `absent` for a covered file that HEAD lacks. Raises ValueError when git fails or
-    HEAD has no merge base with DEFAULT_BRANCH, so a record always holds the files of the change."""
-    _, tasks = change_paths(repo_root, change_root)
-    return [{'path': path, 'content': content_id(repo_root, head, path, marks=path == tasks)}
-            for path in covered_files(repo_root, change_root, head, default_branch, strict=True)]
+    text with the marks cleared, and `absent` for a covered file that HEAD lacks. A file that by_content_only() does
+    not name also has its patch_id() from the merge base. Raises ValueError when git fails or HEAD has no merge base with
+    DEFAULT_BRANCH, so a record always holds the files of the change."""
+    review, tasks = change_paths(repo_root, change_root)
+    folder = review.rsplit('/', 1)[0]
+    paths = covered_files(repo_root, change_root, head, default_branch, strict=True)
+    base = merge_base(repo_root, head, default_branch)
+    return [{'path': path, 'content': content_id(repo_root, head, path, marks=path == tasks),
+             'patch': '' if by_content_only(path, folder) else patch_id(repo_root, base, head, path)}
+            for path in paths]
 
 
 def covered_files(repo_root: Path, change_root: Path, rev: str, default_branch: str, also=(), roots=(),
@@ -931,7 +972,8 @@ def change_dir_rows(repo_root: Path, change_root: Path, head: str) -> list[dict]
 
 
 def reviewed_files_table(rows: list[dict]) -> list[str]:
-    return table_lines(REVIEWED_COLUMNS, rows)
+    """The table of ROWS. A row with no patch, as in a plan record, gets an empty cell."""
+    return table_lines(REVIEWED_COLUMNS, [{'patch': '', **row} for row in rows])
 
 
 def reviewed_file_rows(text: str) -> list[dict] | None:

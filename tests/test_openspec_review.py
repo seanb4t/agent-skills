@@ -4569,6 +4569,72 @@ class VerifyTests(RoundsBase):
         listed = git_run(self.repo, 'ls-files', 'openspec/changes/honest-change').stdout.split()
         return {path for path in listed if not path.endswith('/review.md')} | {LIB.EXEMPT_FILE}
 
+    # ---- the patch column of the record
+
+    EMPTY_PATCH = 'sha256:' + hashlib.sha256(b'').hexdigest()
+
+    def patches(self, *extra):
+        self.reviewed('--base', 'main', *extra)
+        return {row['path']: row['patch'] for row in self.table('Reviewed files')}
+
+    def test_only_a_text_file_outside_the_change_gets_a_patch_hash(self):
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        self.code(20)
+        (self.repo / 'logo.bin').write_bytes(b'\x00\x01\x02')
+        proposal = self.change / 'proposal.md'
+        proposal.write_text(proposal.read_text() + '\nAn edit.\n')
+        git_commit(self.repo, 'edit')
+        patches = self.patches()
+        self.assertRegex(patches['tool/version.py'], r'^sha256:[0-9a-f]{64}$')
+        self.assertNotEqual(patches['tool/version.py'], self.EMPTY_PATCH)
+        self.assertEqual(patches['logo.bin'], '')
+        self.assertEqual(patches[LIB.EXEMPT_FILE], '')
+        self.assertEqual(patches['openspec/changes/honest-change/proposal.md'], '')
+        record = {row['path']: row['content'] for row in self.table('Reviewed files')}
+        self.assertEqual(record['logo.bin'], self.blob('logo.bin'))
+
+    def test_a_removal_of_lines_and_a_mode_change_have_a_patch(self):
+        (self.repo / 'run.sh').write_text('echo\n')
+        git_commit(self.repo, 'script')
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        lines = (self.repo / 'tool/version.py').read_text().splitlines(keepends=True)
+        (self.repo / 'tool/version.py').write_text(''.join(lines[:4] + lines[5:]))
+        (self.repo / 'run.sh').chmod(0o755)
+        git_commit(self.repo, 'remove and mode')
+        patches = self.patches()
+        for name in ('tool/version.py', 'run.sh'):
+            self.assertNotIn(patches[name], ('', self.EMPTY_PATCH), name)
+        self.assertNotEqual(patches['tool/version.py'], patches['run.sh'])
+
+    def test_a_diff_setting_does_not_change_the_patch_hash(self):
+        (self.repo / 'b').mkdir()
+        (self.repo / 'b/x.txt').write_text('a\n\nb\n')
+        git_commit(self.repo, 'b')
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        (self.repo / 'b/x.txt').write_text('a\n\n  a\n\nb\n')
+        git_commit(self.repo, 'slide')
+        first = self.patches()['b/x.txt']
+        for key, value in (('diff.algorithm', 'patience'), ('diff.noprefix', 'true'), ('diff.indentHeuristic', 'false')):
+            git_run(self.repo, 'config', key, value)
+        self.edit()
+        git_commit(self.repo, 'edit')
+        self.assertEqual(self.patches(*FULL)['b/x.txt'], first)
+        self.assertNotEqual(first, self.EMPTY_PATCH)
+
+    def test_a_base_edit_above_the_change_keeps_the_patch_hash(self):
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        self.code(40)
+        first = self.patches()['tool/version.py']
+        git_run(self.repo, 'checkout', '-q', 'main')
+        lines = (self.repo / 'tool/version.py').read_text().split('\n')
+        (self.repo / 'tool/version.py').write_text('\n'.join(['# base', *lines]))
+        git_commit(self.repo, 'base')
+        git_run(self.repo, 'checkout', '-q', 'work')
+        git_run(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'main')
+        self.edit()
+        git_commit(self.repo, 'edit')
+        self.assertEqual(self.patches(*FULL)['tool/version.py'], first)
+
     def test_the_record_of_an_implementation_merge(self):
         git_run(self.repo, 'checkout', '-q', '-b', 'work')
         (self.repo / 'new.txt').write_text('new\n')
@@ -5202,7 +5268,7 @@ class GateTests(unittest.TestCase):
         head = self.reviewed_branch()
         self.squash()
         self.record(head)
-        self.assertIn({'path': 'old.txt', 'content': 'absent'}, LIB.reviewed_file_rows(self.review_text()))
+        self.assertIn(('old.txt', 'absent'), [(row['path'], row['content']) for row in LIB.reviewed_file_rows(self.review_text())])
         self.assertIsNone(self.decision('openspec archive alpha'))
 
     def test_a_removed_file_is_back(self):
@@ -5258,6 +5324,161 @@ class GateTests(unittest.TestCase):
         self.write_review(head=head)
         self.assertIsNone(self.decision('openspec archive alpha'))
 
+    # ---- the patch rule
+
+    LINES = [f'line {n}\n' for n in range(1, 11)]
+
+    def lines(self, name='tool.txt', drop=(), **changed):
+        """Write NAME as LINES, without the numbers of DROP, with each `n<number>` of CHANGED as that line."""
+        kept = [changed.get(f'n{n}', line.rstrip('\n')) + '\n' for n, line in enumerate(self.LINES, 1) if n not in drop]
+        (self.repo / name).write_text(''.join(kept))
+
+    def shared(self, work=None, rows=None):
+        """main holds tool.txt. A branch `work` edits it with WORK, or changes line 2, commits, and commits a record
+        of that head, or of the ROWS that ROWS(head) gives. Returns the reviewed head."""
+        self.lines()
+        self.commit('tool')
+        self.git('checkout', '-q', '-b', 'work')
+        (work or (lambda: self.lines(n2='changed')))()
+        head = self.commit('work')
+        self.record(head, rows(head) if rows else None)
+        if rows:
+            text = (self.alpha / 'review.md').read_text()
+            table = LIB.table_lines(('path', 'content'), rows(head))
+            (self.alpha / 'review.md').write_text(text.split('## Reviewed files')[0] + '## Reviewed files\n\n'
+                                                  + '\n'.join(table) + '\n')
+        self.commit('record')
+        return head
+
+    def on_main(self, edit, message='base'):
+        """Commit EDIT on main and return to the branch of before."""
+        branch = self.git('branch', '--show-current').stdout.strip()
+        self.git('checkout', '-q', 'main')
+        edit()
+        commit = self.commit(message)
+        self.git('checkout', '-q', branch)
+        return commit
+
+    def take_in_main(self):
+        self.git('merge', '-q', '--no-ff', '-m', 'merge', 'main')
+
+    def assert_stale(self, name='tool.txt'):
+        reason = self.decision('openspec archive alpha')
+        self.assertIsNotNone(reason)
+        self.assertIn(name, reason)
+
+    def test_a_base_edit_in_a_file_of_the_change(self):
+        self.shared()
+        self.on_main(lambda: self.lines(n9='base'))
+        self.take_in_main()
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_rebased_change_whose_reviewed_head_is_gone(self):
+        head = self.shared()
+        self.on_main(lambda: self.lines(n9='base'))
+        self.git('rebase', '-q', 'main')
+        self.git('reflog', 'expire', '--expire=now', '--all')
+        self.git('gc', '-q', '--prune=now')
+        self.assertIsNone(LIB.resolve_commit(self.repo, head))
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_new_edit_after_a_base_edit(self):
+        self.shared()
+        self.on_main(lambda: self.lines(n9='base'))
+        self.take_in_main()
+        self.lines(n2='changed', n5='new', n9='base')
+        self.commit('new edit')
+        self.assert_stale()
+
+    def test_a_removal_of_lines_that_is_put_back(self):
+        self.shared(lambda: self.lines(drop=(5,)))
+        self.lines()
+        self.commit('put back')
+        self.assert_stale()
+
+    def test_a_mode_change_that_is_put_back(self):
+        def work():
+            self.lines(n2='changed')
+            (self.repo / 'tool.txt').chmod(0o755)
+        self.shared(work)
+        (self.repo / 'tool.txt').chmod(0o644)
+        self.commit('put back')
+        # the base edit makes the content differ, and only the mode lines tell the two patches apart
+        self.on_main(lambda: self.lines(n9='base'))
+        self.take_in_main()
+        self.assert_stale()
+
+    def test_a_record_with_no_patch_column(self):
+        self.shared(rows=lambda head: [{'path': row['path'], 'content': row['content']}
+                                       for row in LIB.reviewed_files(self.repo, self.alpha, head, 'main')])
+        self.on_main(lambda: self.lines(n9='base'))
+        self.take_in_main()
+        self.assert_stale()
+
+    def test_an_edited_exempt_list_that_the_base_edits_too(self):
+        path = self.repo / 'openspec/review.json'
+        write = lambda first, last: path.write_text(
+            '{"exempt": [\n"' + first + '",\n"b/**",\n"c/**",\n"d/**",\n"e/**",\n"' + last + '"\n]}\n')
+        write('a/**', 'f/**')
+        self.commit('exempt')
+        self.shared(lambda: write('work/**', 'f/**'))
+        self.on_main(lambda: write('a/**', 'base/**'))
+        self.take_in_main()
+        self.assert_stale('openspec/review.json')
+
+    def land(self, *merge):
+        """Land `work` on main, as one squash commit unless MERGE names other flags, and delete the branch."""
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', *(merge or ('--squash',)), 'work')
+        commit = self.commit('land')
+        self.git('branch', '-q', '-D', 'work')
+        return commit
+
+    def test_a_squash_merge_after_the_base_moved(self):
+        self.shared()
+        self.on_main(lambda: self.lines(n9='base'))
+        self.land()
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_merge_commit_after_the_base_moved(self):
+        self.shared()
+        self.on_main(lambda: self.lines(n9='base'))
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--no-ff', '-m', 'land', 'work')
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_later_commit_on_the_default_branch(self):
+        self.shared()
+        self.land()
+        self.lines(n2='changed', n7='later')
+        self.commit('later')
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_code_that_changed_after_the_review(self):
+        self.shared()
+        self.lines(n2='changed', n5='unreviewed')
+        self.commit('unreviewed')
+        self.on_main(lambda: self.lines(n9='base'))
+        self.land()
+        self.assert_stale()
+
+    def test_an_edit_on_the_archive_branch(self):
+        self.shared()
+        self.land()
+        self.git('checkout', '-q', '-b', 'archive')
+        self.lines(n2='changed', n5='unreviewed')
+        self.commit('edit')
+        self.assert_stale()
+
+    def test_a_checkout_older_than_the_landing_commit(self):
+        self.shared()
+        self.land()
+        record = (self.alpha / 'review.md').read_text()
+        self.git('checkout', '-q', '--detach', 'main~1')
+        self.alpha.mkdir(parents=True, exist_ok=True)
+        (self.alpha / 'review.md').write_text(record)
+        self.assert_stale()
+
     def test_record_from_old_merge(self):
         head = self.reviewed_branch()
         def literal_id(path):
@@ -5298,7 +5519,8 @@ class GateTests(unittest.TestCase):
         head = self.reviewed_branch()
         self.squash()
         self.record(head)
-        self.assertIn({'path': 'openspec/review.json', 'content': 'absent'}, LIB.reviewed_files(self.repo, self.alpha, head, 'main'))
+        self.assertIn(('openspec/review.json', 'absent'),
+                      [(row['path'], row['content']) for row in LIB.reviewed_files(self.repo, self.alpha, head, 'main')])
         self.assertIsNone(self.decision('openspec archive alpha'))
         (self.repo / 'openspec/review.json').write_text(json.dumps({'exempt': ['**']}))
         (self.repo / 'tool.txt').write_text('tool, changed after the review\n')
