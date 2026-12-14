@@ -322,7 +322,7 @@ The lens text SHALL tell each lens to read the `Out of scope` section of `propos
 - **THEN** the merge exits 0, and the text that the judge gets names no such section
 
 ### Requirement: The merge records the reviewed content
-An implementation merge SHALL record each reviewed file and a hash of its content in `review.md`. The reviewed files SHALL be the files that differ between the reviewed head and its merge base with the base. The base is `--base`, else the default branch. A moved file SHALL count as one removed file and one new file. It SHALL write no record for an empty list. The record SHALL leave out the `review.md` of the change. The hash of its `tasks.md` SHALL ignore checkbox marks.
+An implementation merge SHALL record each reviewed file and a hash of its content in `review.md`. The reviewed files SHALL be the files that differ between the reviewed head and its merge base with the base. The base is `--base`, else the default branch. A moved file SHALL count as one removed file and one new file. The merge SHALL write no record for an empty list. The record SHALL leave out the `review.md` of the change. The hash of the `tasks.md` of the change SHALL ignore checkbox marks.
 
 #### Scenario: The record of an implementation merge
 - **WHEN** the implementation merge runs with `--base main`, and the reviewed head changes two files against its merge base with `main`
