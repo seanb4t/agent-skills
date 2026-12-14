@@ -493,7 +493,7 @@ def review_reason(root: Path, change: str, check: bool = False) -> str | None:
     old_record = all(lens in lens_map for lens in retired)
     for lens in [*lenses, *(lens for lens in retired if lens in lens_map)]:
         status = lens_map.get(lens)
-        if status is None and (lens not in required or old_record):
+        if status is None and (lens not in required or (old_record and phase == 'implementation')):
             continue
         if status not in statuses:
             return f'{review} lists lens {lens} as {status!r}, which is not a known status.'

@@ -6000,6 +6000,10 @@ class CheckTests(unittest.TestCase):
         self.record(PLAN_RECORD.replace('  plan-edges: ok\n', ''))
         self.fails('lists lens plan-edges as None')
 
+    def test_a_plan_record_of_the_retired_lenses_fails(self):
+        self.record(OLD_PLAN_REVIEW)
+        self.fails('lists lens plan-approach as None')
+
     def test_a_blocked_plan_lens_fails(self):
         self.record(PLAN_RECORD.replace('  plan-fit: ok', '  plan-fit: blocked'))
         self.fails('lists lens plan-fit as blocked')
