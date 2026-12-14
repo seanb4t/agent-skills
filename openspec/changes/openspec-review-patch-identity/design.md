@@ -23,7 +23,7 @@
 
 ### D2: one list of pinned diff arguments
 
-`openspec_review_lib.py` gets one tuple of arguments for `git diff`, and `changed_text()` and the patch function both use it. It holds `--literal-pathspecs`, `core.quotePath=false`, `-U0`, `--no-renames`, `--no-color`, `--no-ext-diff`, `--indent-heuristic`, `--src-prefix=a/` and `--dst-prefix=b/`. The patch function adds `--no-textconv` and `--diff-algorithm=myers` (source: `git help diff`). It hashes the added lines, the removed lines, the line about a missing last newline and the file mode lines. A binary file has no lines, so it gets no hash and compares by content.
+`openspec_review_lib.py` gets one tuple of arguments for `git diff`, and `changed_text()` and the patch function both use it. It holds `--literal-pathspecs`, `core.quotePath=false`, `-U0`, `--no-renames`, `--no-color`, `--no-ext-diff`, `--indent-heuristic`, `--src-prefix=a/` and `--dst-prefix=b/`. The patch function adds `--no-textconv` and `--diff-algorithm=myers` (source: `git help diff`). It hashes the added lines, the removed lines, the line about a missing last newline and the file mode lines. A diff with no such line gives no hash, because an empty patch would match each commit that does not edit the file. A binary file has no lines, so it gets no hash and compares by content. `openspec/review.json` gets no hash, because it bounds the gate itself.
 
 ### D3: the record itself names the landing commit
 

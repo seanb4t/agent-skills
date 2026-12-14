@@ -46,10 +46,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 try:
     from openspec_review_lib import (  # noqa: E402
-        HEREDOC, SCHEMA_NAME, active_changes, change_dir_files, change_paths, change_schema, content_id, covered_files,
-        default_branch,
-        exempt_paths, find_root, findings_table, git, handoff_schema, load_module, reviewed_file_rows,
-        read_frontmatter, resolve_commit, review_verdict, scope_words, strip_heredocs,
+        HEREDOC, SCHEMA_NAME, active_changes, by_content_only, change_dir_files, change_files, change_paths, change_schema, content_id,
+        covered_files, default_branch, exempt_paths, find_root, findings_table, git, git_top, handoff_schema, load_module,
+        merge_base, patch_id, read_frontmatter, resolve_commit, reviewed_file_rows, review_verdict, scope_words,
+        strip_heredocs,
     )
     IMPORT_ERROR = None
 except Exception as error:  # a broken lib or schema beside this file denies instead of crashing the hook
@@ -339,6 +339,7 @@ def stale_reason(root: Path, change: str, review: Path, recorded: object, phase:
     The covered files are covered_files() at the current commit with the files of `## Reviewed files` and the files
     under the change root at the recorded `head`, less the exempt paths. With CHECK they are the files of
     content_changes(). A file's reviewed content is its recorded content, else its content at the recorded `head`.
+    Without CHECK, patch_changes() then drops each file that a recorded patch keeps current.
     The change's tasks.md compares with its marks cleared. PHASE is the phase that the reason says to run again."""
     again = f'Run /sb-agent-skills:openspec-review {change} {phase} again.'
     if not isinstance(recorded, str) or not COMMIT_REF.fullmatch(recorded):
@@ -359,6 +360,9 @@ def stale_reason(root: Path, change: str, review: Path, recorded: object, phase:
     try:
         changed = content_changes(root, review, {row.get('path', ''): row.get('content', '') for row in rows},
                                   reviewed_sha, current_sha, check)
+        if not check:
+            patches = {row.get('path', ''): row['patch'] for row in rows if row.get('patch')}
+            changed = patch_changes(root, review, recorded, patches, current_sha, changed)
     except ValueError as error:
         return (f'{review} records head {recorded}, but the gate cannot compare the reviewed content with the current '
                 f'commit {current_sha}: {error}. {again}')
@@ -403,6 +407,56 @@ def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str 
         if before != now:
             changed.append((path, before, now))
     return changed
+
+
+def landing_commit(root: Path, branch: str, review: str, head: str) -> str | None:
+    """The newest first-parent commit of BRANCH that added `head: HEAD` to the file REVIEW, a path from the top of the
+    repository, else None. Raises ValueError when git cannot read BRANCH."""
+    found = git(git_top(root), 'log', '--first-parent', '--no-show-signature', '--format=%H', f'-Shead: {head}', branch,
+                '--', review)
+    if found.returncode:
+        raise ValueError(f'git log {branch} failed: {found.stderr.strip()}')
+
+    def holds(rev: str) -> bool:
+        shown = git(root, 'show', f'{rev}:{review}')
+        return shown.returncode == 0 and read_frontmatter(shown.stdout).get('head') == head
+
+    return next((commit for commit in found.stdout.split() if holds(commit) and not holds(f'{commit}^')), None)
+
+
+def patch_changes(root: Path, review: Path, head: str, patches: dict, current_sha: str, changed: list[tuple]) -> list[tuple]:
+    """The rows of CHANGED, as content_changes() gives them, that no recorded patch of PATCHES keeps current.
+
+    A change lands with the commit that brings the `head:` line of its record to the default branch. Before that, the
+    patch of the current commit from its merge base must have the recorded hash. After it, the current commit must
+    descend from the landing commit and add no patch to the file, and the landing commit must hold the reviewed
+    content or the recorded patch. A file that by_content_only() names has no patch. When the default branch gives no
+    merge base, the content rule alone decides."""
+    review_path, _ = change_paths(root, review.parent)
+    folder = review_path.rsplit('/', 1)[0]
+    if not any(path in patches and not by_content_only(path, folder) for path, _, _ in changed):
+        return changed
+    branch = default_branch(root)
+    try:
+        base = merge_base(root, current_sha, branch)
+        landing = landing_commit(root, branch, review_path, head)
+    except ValueError:
+        return changed
+    if landing:
+        if git(root, 'merge-base', '--is-ancestor', landing, current_sha).returncode:
+            return changed
+        own = set(change_files(root, current_sha, branch))
+
+    def current(path: str, before: str) -> bool:
+        patch = patches.get(path)
+        if not patch or by_content_only(path, folder):
+            return False
+        if not landing:
+            return patch_id(root, base, current_sha, path) == patch
+        return path not in own and (content_id(root, landing, path) == before
+                                    or patch_id(root, f'{landing}^', landing, path) == patch)
+
+    return [row for row in changed if not current(row[0], row[1])]
 
 
 def review_reason(root: Path, change: str, check: bool = False) -> str | None:

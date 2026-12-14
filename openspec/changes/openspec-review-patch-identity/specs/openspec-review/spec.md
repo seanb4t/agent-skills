@@ -70,11 +70,15 @@ The covered files SHALL be the recorded files, the files of the change and the f
 ## ADDED Requirements
 
 ### Requirement: The merge records the patch of each reviewed file
-With `--base`, a merge of the implementation phase SHALL record a hash of the patch of each reviewed file outside the change root. The patch is the added lines, the removed lines and the file mode lines from the merge base to the reviewed head. A diff setting of the user or of the repository SHALL not change the hash. A binary file SHALL get no patch hash.
+With `--base`, a merge of the implementation phase SHALL record a patch hash for each file that the change edits, outside the change root and other than `openspec/review.json`. The patch is the added lines, the removed lines and the file mode lines from the merge base to the reviewed head. A diff setting of the user or of the repository SHALL not change the hash. A binary file SHALL get no patch hash.
 
 #### Scenario: The record of an edited file
 - **WHEN** the implementation merge runs with `--base main`, and the reviewed head edits a file outside the change root
 - **THEN** the row of that file in `## Reviewed files` holds a patch hash
+
+#### Scenario: A file that the change does not edit
+- **WHEN** the record lists `openspec/review.json`, and the change does not edit it
+- **THEN** its row holds no patch hash
 
 #### Scenario: A base edit in the same file
 - **WHEN** the base branch adds a line far from the edit of the change, the change takes it in, and the merge runs again
@@ -101,6 +105,10 @@ A change lands with the commit that brings the `head:` line of its record to the
 
 #### Scenario: A new edit after the review
 - **WHEN** a commit after the review changes one more line of a recorded file
+- **THEN** the gate denies the archive, and the reason names that file
+
+#### Scenario: An exempt list that the base edits too
+- **WHEN** the change edits `openspec/review.json`, and the change takes in a base commit that edits another line of it
 - **THEN** the gate denies the archive, and the reason names that file
 
 #### Scenario: A reverted edit
