@@ -12,7 +12,7 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
+- [x] 3.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 
