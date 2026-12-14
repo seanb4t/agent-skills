@@ -4625,6 +4625,62 @@ class VerifyTests(RoundsBase):
         self.assertTrue(self.root_files())
         self.assertEqual(set(record), self.root_files())
 
+    def remote_commit(self, start):
+        """Set `origin/main` to a new commit on START that adds `base.txt`, and leave the checkout on `work`."""
+        git_run(self.repo, 'checkout', '-q', '--detach', start)
+        (self.repo / 'base.txt').write_text('base\n')
+        commit = git_commit(self.repo, 'base')
+        git_run(self.repo, 'update-ref', 'refs/remotes/origin/main', commit)
+        git_run(self.repo, 'checkout', '-q', 'work')
+        return commit
+
+    def behind_base(self):
+        """A branch `work` with one new file that merged `origin/main`, while local `main` is one commit behind it."""
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        (self.repo / 'new.txt').write_text('new\n')
+        git_commit(self.repo, 'new')
+        self.remote_commit('main')
+        git_run(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'origin/main')
+
+    def test_a_record_with_a_base_that_is_behind(self):
+        self.behind_base()
+        record = self.reviewed('--base', 'main')
+        self.assertEqual(set(record), {'new.txt', *self.root_files()})
+
+    def test_a_file_list_with_a_base_that_is_behind(self):
+        self.behind_base()
+        head = git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip()
+        result = self.ok(self.cli('files', '--change-root', str(self.change), '--phase', 'implementation', '--head', head,
+                                  '--repo-root', str(self.repo), '--base', 'main', '--handoff', str(self.handoff)))
+        self.assertEqual((self.handoff / 'diff-files.txt').read_text().splitlines(), ['new.txt'])
+        self.assertIn('--base main is behind origin/main', result.stderr)
+
+    def test_the_phase_with_a_base_that_is_behind(self):
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        self.remote_commit('main')
+        git_run(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'origin/main')
+        result = self.ok(self.cli('phase', '--base', 'main', '--repo-root', str(self.repo)))
+        self.assertEqual(result.stdout.strip(), 'plan')
+
+    def test_a_base_that_is_ahead_stays(self):
+        git_run(self.repo, 'update-ref', 'refs/remotes/origin/main', 'main')
+        (self.repo / 'base.txt').write_text('base\n')
+        git_commit(self.repo, 'local')
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        (self.repo / 'new.txt').write_text('new\n')
+        git_commit(self.repo, 'new')
+        self.assertEqual(set(self.reviewed('--base', 'main')), {'new.txt', *self.root_files()})
+
+    def test_a_base_that_has_diverged_stays(self):
+        start = git_run(self.repo, 'rev-parse', 'main').stdout.strip()
+        (self.repo / 'local.txt').write_text('local\n')
+        git_commit(self.repo, 'local')
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        self.remote_commit(start)
+        (self.repo / 'new.txt').write_text('new\n')
+        git_commit(self.repo, 'new')
+        self.assertEqual(set(self.reviewed('--base', 'main')), {'new.txt', *self.root_files()})
+
     def last_round(self):
         return self.table('Rounds')[-1]
 
