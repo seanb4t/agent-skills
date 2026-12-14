@@ -41,7 +41,7 @@ def decide(change: str, repo_root: str | None) -> tuple[bool, str]:
     if root is None or not (root / 'openspec' / 'config.yaml').is_file():
         where = f'in {Path(repo_root).resolve()}' if repo_root else f'at or above {Path.cwd()}'
         return False, f'no openspec/config.yaml {where}.'
-    if '/' in change or change in ('.', '..', 'archive') or not (root / 'openspec' / 'changes' / change).is_dir():
+    if '/' in change or change in ('', '.', '..', 'archive') or not (root / 'openspec' / 'changes' / change).is_dir():
         return False, 'is no change under openspec/changes/.'
     schema = change_schema(root, change)
     if schema != SCHEMA_NAME:

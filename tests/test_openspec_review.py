@@ -5741,9 +5741,11 @@ class CheckTests(unittest.TestCase):
         self.assertIn('needs no review record', self.passes())
 
     def test_a_name_that_is_no_change_fails(self):
-        for name in ('beta', '../alpha', 'archive'):
-            with self.subTest(name=name):
-                self.fails('is no change under openspec/changes/', change=name)
+        for schema in ('spec-driven-reviewed', 'spec-driven'):  # a name is refused before its schema is read
+            (self.repo / 'openspec/config.yaml').write_text(f'schema: {schema}\n')
+            for name in ('beta', '../alpha', 'archive', '', '.', '..'):
+                with self.subTest(schema=schema, name=name):
+                    self.fails('is no change under openspec/changes/', change=name)
 
     def test_a_directory_with_no_openspec_root_fails(self):
         code, line = self.check('alpha', cwd=self.tmp)
