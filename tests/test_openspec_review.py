@@ -358,8 +358,9 @@ class AgentContractTests(unittest.TestCase):
 
     def test_the_verify_agent_holds_the_post_merge_rule(self):
         text = self.rendered('osr-verify')
-        self.assertIn('A proof task is a task under a `## Post-merge` heading of `tasks.md`.', text)
+        self.assertIn('A proof task is a task under a `## Post-merge` heading of `tasks.md`, with or without a group number in the title.', text)
         self.assertIn('write its matrix row with status `post-merge`', text)
+        self.assertIn('A scenario that a test can check before the merge never gets a `post-merge` row', text)
         self.assertIn('Grade the code as for any other requirement.', text)
         self.assertIn('each untested scenario has a `post-merge` row, the grade is `MET`', text)
         self.assertIn('`covered`, `partial`, `missing` or `post-merge`', text)

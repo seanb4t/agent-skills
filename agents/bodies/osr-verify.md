@@ -19,7 +19,7 @@ A good grade names its evidence: the code that produces each scenario's THEN, an
 
 ## Completeness
 
-Each task that `apply.json` lists as not done is an `open-task` finding that names the task by its number and quotes its line. The exceptions are a task whose only step is this review or the archive after it, and a proof task. A proof task is a task under a `## Post-merge` heading of `tasks.md`. It runs after the merge, so it stays open while the review runs.
+Each task that `apply.json` lists as not done is an `open-task` finding that names the task by its number and quotes its line. The exceptions are a task whose only step is this review or the archive after it, and a proof task. A proof task is a task under a `## Post-merge` heading of `tasks.md`, with or without a group number in the title. It runs after the merge, so it stays open while the review runs.
 
 ## The grade
 
@@ -44,7 +44,7 @@ A requirement that the code breaks is never `MET` with a finding beside it. Lowe
 
 Write one `matrix` row for each `#### Scenario:` heading of the requirements you grade, by the table under `# Envelope`.
 
-A proof task can supply a test that only the merged change can run. When the only missing part of a scenario is a test that a proof task covers, write its matrix row with status `post-merge`, and put the task number alone in `covered_by`. The `Covers:` line of that task names the requirement. Grade the code as for any other requirement. When the code holds and each untested scenario has a `post-merge` row, the grade is `MET`, and the line of the proof task is the test evidence.
+A proof task can supply a test that only the merged change can run, such as a check against a running system. A scenario that a test can check before the merge never gets a `post-merge` row: its missing test is a gap, and the grade is `PARTIAL`. When the only missing part of a scenario is a test that a proof task covers, write its matrix row with status `post-merge`, and put the task number alone in `covered_by`. The `Covers:` line of that task names the requirement. Grade the code as for any other requirement. When the code holds and each untested scenario has a `post-merge` row, the grade is `MET`, and the line of the proof task is the test evidence.
 
 ## Coherence
 
