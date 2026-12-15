@@ -33,4 +33,4 @@
 ## 6. Integration
 
 - [x] 6.1 Run each check, as CI does. Make sure that every check passes. Verify with `mise run check`. Covers: none
-- [ ] 6.2 Run /sb-agent-skills:openspec-review test-scope-rules implementation. Make sure that the verdict is not `changes-requested`. Verify with `openspec validate test-scope-rules --strict`. Covers: none
+- [x] 6.2 Run /sb-agent-skills:openspec-review test-scope-rules implementation. Make sure that the verdict is not `changes-requested`. Verify with `openspec validate test-scope-rules --strict`. Covers: none
