@@ -120,6 +120,8 @@ The first run of `osr-plan-edges-readme-scenario` on the new texts scored 0.94. 
 
 The fixes of the suite review added four sentences to the text of `osr-verify`. Its nine changed and new cases then ran three more times on that text, and each one scored 1.00.
 
+The 40 `osr-verify` cases that this change does not touch ran three times on that text too. Each one scored 1.00 in each run. So each `osr-verify`, `osr-plan-edges` and `osr-plan-approach` case ran three times on the new texts, and no case scores below 1.00. The texts of the two plan agents did not change after their run.
+
 ### D7: A document item maps to the tasks that hold its read checks
 
 The `intent` entry of the handoff schema gets the optional key `tasks`, a list of task numbers. `osr-plan-approach` fills it for a part of the ask that only changes a document. The rule `intent` of `handoff_check.py` accepts an entry with no requirement if it names one task or more. An empty list, a task number that `tasks.md` does not hold, and a task with no read check each fail the rule. A task with no read check also fails the rule in an entry that names a requirement. `task_read_checks` must return a read check for each named task. The function `intent_lines` of `review_merge.py` writes `task <number>` in the requirements cell of the row.
