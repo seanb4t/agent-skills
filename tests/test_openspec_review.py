@@ -5562,6 +5562,138 @@ class GateTests(unittest.TestCase):
         self.tasks_after_review('`make test`', '`true`')
         self.assertIn('tasks.md', self.stale())
 
+    def proved_branch(self, tasks=None, table=True):
+        """A branch `work` whose tasks.md holds TASKS, with a record that lists its proof tasks and no result."""
+        (self.alpha / 'tasks.md').write_text(tasks or self.PROOF_TASKS)
+        self.head = self.commit('tasks')
+        self.git('checkout', '-q', '-b', 'work')
+        (self.repo / 'code.py').write_text('x = 1\n')
+        head = self.commit('code')
+        rows = [{'task': task.number, 'requirements': 'One', 'reviewed': ' '.join(LIB.verify_commands_of(task.body)),
+                 'ran': '', 'exit': '', 'commit': ''} for task in LIB.proof_tasks_of((self.alpha / 'tasks.md').read_text())]
+        proofs = '\n## Post-merge proofs\n\n' + '\n'.join(LIB.table_lines(LIB.PROOF_COLUMNS, rows)) + '\n' if table else ''
+        reviewed = LIB.reviewed_files_table(LIB.reviewed_files(self.repo, self.alpha, head, 'main'))
+        self.write_review(GOOD_REVIEW + proofs + '\n## Reviewed files\n\n' + '\n'.join(reviewed) + '\n', head=head)
+        self.commit('record')
+
+    def prove(self, *runs):
+        path = self.tmp / 'proof-runs.txt'
+        path.write_text(''.join(f'{line}\n' for line in runs))
+        return subprocess.run(['uv', 'run', '--quiet', '--script', str(MERGE), 'proof', '--change-root', str(self.alpha),
+                               '--repo-root', str(self.repo), '--runs', str(path)], capture_output=True, text=True, timeout=120)
+
+    def proved(self, *runs):
+        result = self.prove(*runs)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def not_proved(self, *runs):
+        """A refused proof command leaves review.md as it was. Returns its message."""
+        before = (self.alpha / 'review.md').read_text()
+        result = self.prove(*runs)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual((self.alpha / 'review.md').read_text(), before)
+        return result.stderr
+
+    def proofs(self):
+        return {row['task']: row for row in LIB.proof_rows((self.alpha / 'review.md').read_text())}
+
+    def assert_owed(self, *numbers):
+        reason = self.decision('openspec archive alpha')
+        self.assertIsNotNone(reason)
+        self.assertIn(f'proof task(s) {", ".join(numbers)}', reason)
+
+    def test_each_proof_passed_after_a_squash_merge(self):
+        self.proved_branch()
+        landed = self.land()
+        self.assert_owed('2.1')
+        self.proved('0 live --check')
+        row = self.proofs()['2.1']
+        self.assertEqual((row['reviewed'], row['ran'], row['exit'], row['commit']), ('live --check', 'live --check', '0', landed))
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_no_proof_is_recorded_on_the_branch_of_the_change(self):
+        self.proved_branch()
+        self.assertIn('has not landed', self.not_proved('0 live --check'))
+        self.assert_owed('2.1')
+
+    def test_no_proof_is_recorded_on_the_old_branch_after_the_merge(self):
+        self.proved_branch()
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--squash', 'work')
+        self.commit('land')
+        self.git('checkout', '-q', 'work')
+        self.assertIn('has not landed', self.not_proved('0 live --check'))
+
+    def test_a_later_run_replaces_a_failed_one(self):
+        self.proved_branch()
+        self.land()
+        self.proved('1 live --check')
+        self.assertEqual(self.proofs()['2.1']['exit'], '1')
+        self.assert_owed('2.1')
+        self.proved('1 live --check', '0 live --check')
+        self.assertEqual(self.proofs()['2.1']['exit'], '0')
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_corrected_command_is_recorded_with_the_reviewed_one(self):
+        self.proved_branch()
+        self.land()
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.replace('`live --check`', '`live --check --wait`'))
+        self.commit('correct the proof')
+        self.proved('0 live --check --wait')
+        row = self.proofs()['2.1']
+        self.assertEqual((row['reviewed'], row['ran']), ('live --check', 'live --check --wait'))
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_command_changed_after_its_proof_is_denied(self):
+        self.proved_branch()
+        self.land()
+        self.proved('0 live --check')
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.replace('`live --check`', '`true`'))
+        self.commit('change the proof')
+        self.assert_owed('2.1')
+
+    def test_a_run_of_no_proof_task_is_refused(self):
+        self.proved_branch()
+        self.land()
+        self.assertIn('make test', self.not_proved('0 make test'))
+
+    def test_a_task_with_no_run_stays_empty(self):
+        self.proved_branch(self.PROOF_TASKS + '- [ ] 2.2 prove more. Verify with `live --more`. Covers: One\n')
+        self.land()
+        self.assertIn('2.2', self.proved('0 live --check'))
+        self.assertEqual(self.proofs()['2.2']['exit'], '')
+        self.assert_owed('2.2')
+
+    def test_a_command_that_looks_like_a_secret_is_recorded(self):
+        command = 'kubectl --token "$TOKEN" get pods'
+        self.proved_branch(self.PROOF_TASKS.replace('live --check', command))
+        self.land()
+        self.proved(f'0 {command}')
+        self.assertEqual(self.proofs()['2.1']['ran'], command)
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_command_with_a_pipe_and_two_spaces(self):
+        command = r'live  --check | rg "a\|b"'
+        self.proved_branch(self.PROOF_TASKS.replace('live --check', command))
+        self.land()
+        self.proved(f'0 {command}')
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_proof_of_a_commit_outside_this_history_is_denied(self):
+        self.proved_branch()
+        landed = self.land()
+        self.proved('0 live --check')
+        other = self.git('commit-tree', '-p', landed, '-m', 'aside', f'{landed}^{{tree}}').stdout.strip()
+        review = self.alpha / 'review.md'
+        review.write_text(review.read_text().replace(f'| 0 | {landed} |', f'| 0 | {other} |'))
+        self.assert_owed('2.1')
+
+    def test_a_record_with_no_proofs_table_is_denied(self):
+        self.proved_branch(table=False)
+        self.land()
+        self.assert_owed('2.1')
+
     def land(self, *merge):
         """Land `work` on main, as one squash commit unless MERGE names other flags, and delete the branch."""
         self.git('checkout', '-q', 'main')

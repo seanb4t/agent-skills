@@ -211,6 +211,32 @@ def proof_rows(text: str) -> list[dict] | None:
     return markdown_table(section(text, '## Post-merge proofs'))
 
 
+def landing_commit(root: Path, branch: str, review: str, head: str) -> str | None:
+    """The newest first-parent commit of BRANCH that added `head: HEAD` to the file REVIEW, a path from the top of the
+    repository, else None. Raises ValueError when git cannot read BRANCH."""
+    found = git(git_top(root), 'log', '--first-parent', '--no-show-signature', '--format=%H', f'-Shead: {head}', branch,
+                '--', review)
+    if found.returncode:
+        raise ValueError(f'git log {branch} failed: {found.stderr.strip()}')
+
+    def holds(rev: str) -> bool:
+        shown = git(root, 'show', f'{rev}:{review}')
+        return shown.returncode == 0 and read_frontmatter(shown.stdout).get('head') == head
+
+    return next((commit for commit in found.stdout.split() if holds(commit) and not holds(f'{commit}^')), None)
+
+
+def descends(root: Path, commit: str, ancestor: str) -> bool:
+    """True when COMMIT is ANCESTOR or descends from it."""
+    return git(root, 'merge-base', '--is-ancestor', ancestor, commit).returncode == 0
+
+
+def change_landing(root: Path, change_root: Path, head: str) -> str | None:
+    """The landing commit of the change whose record names HEAD, else None. Raises ValueError when git fails."""
+    review, _ = change_paths(root, change_root)
+    return landing_commit(root, default_branch(root), review, head)
+
+
 def task_verify_commands(change_root: Path) -> set[str]:
     """The backticked commands after `Verify with` in each task of the change's tasks.md, each run of white space as
     one space. A task with two commands gives both; a missing tasks.md gives none."""

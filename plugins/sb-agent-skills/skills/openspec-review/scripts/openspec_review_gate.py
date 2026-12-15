@@ -47,7 +47,8 @@ sys.path.insert(0, str(HERE))
 try:
     from openspec_review_lib import (  # noqa: E402
         HEREDOC, SCHEMA_NAME, active_changes, by_content_only, change_dir_files, change_files, change_paths, change_schema, content_id,
-        covered_files, default_branch, exempt_paths, find_root, findings_table, git, git_top, handoff_schema, load_module,
+        covered_files, default_branch, exempt_paths, find_root, findings_table, git, handoff_schema, load_module,
+        change_landing, descends, landing_commit, proof_rows, proof_tasks_of, squash, verify_commands_of,
         merge_base, patch_id, read_frontmatter, resolve_commit, reviewed_file_rows, review_verdict, scope_words,
         strip_heredocs,
     )
@@ -409,21 +410,6 @@ def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str 
     return changed
 
 
-def landing_commit(root: Path, branch: str, review: str, head: str) -> str | None:
-    """The newest first-parent commit of BRANCH that added `head: HEAD` to the file REVIEW, a path from the top of the
-    repository, else None. Raises ValueError when git cannot read BRANCH."""
-    found = git(git_top(root), 'log', '--first-parent', '--no-show-signature', '--format=%H', f'-Shead: {head}', branch,
-                '--', review)
-    if found.returncode:
-        raise ValueError(f'git log {branch} failed: {found.stderr.strip()}')
-
-    def holds(rev: str) -> bool:
-        shown = git(root, 'show', f'{rev}:{review}')
-        return shown.returncode == 0 and read_frontmatter(shown.stdout).get('head') == head
-
-    return next((commit for commit in found.stdout.split() if holds(commit) and not holds(f'{commit}^')), None)
-
-
 def patch_changes(root: Path, review: Path, head: str, patches: dict, current_sha: str, changed: list[tuple]) -> list[tuple]:
     """The rows of CHANGED, as content_changes() gives them, that no recorded patch of PATCHES keeps current.
 
@@ -457,6 +443,37 @@ def patch_changes(root: Path, review: Path, head: str, patches: dict, current_sh
                                     or patch_id(root, f'{landing}^', landing, path) == patch)
 
     return [row for row in changed if not current(row[0], row[1])]
+
+
+def proof_reason(root: Path, review: Path) -> str | None:
+    """A deny reason while a proof task of the current commit has no passing proof, else None. A proof passes when its
+    row holds exit code 0 and the command that the task holds now, on a commit that descends from the landing commit and
+    that the current commit descends from."""
+    _, tasks_path = change_paths(root, review.parent)
+    shown = git(root, 'show', f'HEAD:{tasks_path}')
+    tasks = proof_tasks_of(shown.stdout) if shown.returncode == 0 else []
+    if not tasks:
+        return None
+    text = review.read_text()
+    try:
+        rows = {row.get('task'): row for row in proof_rows(text) or []}
+        landing = change_landing(root, review.parent, str(read_frontmatter(text).get('head')))
+    except ValueError as error:
+        return f'{review}: the gate cannot read the post-merge proofs: {error}'
+
+    def passed(task) -> bool:
+        row = rows.get(task.number)
+        if not row or not landing or row.get('exit') != '0':
+            return False
+        commit = resolve_commit(root, row.get('commit', ''))
+        return (commit is not None and verify_commands_of(task.body) == [squash(row.get('ran', ''))]
+                and descends(root, commit, landing) and descends(root, 'HEAD', commit))
+
+    owed = [task.number for task in tasks if not passed(task)]
+    if not owed:
+        return None
+    return (f'{review} holds no passing proof of the current command on this history for proof task(s) {", ".join(owed)}. '
+            'After the merge, run each command and record it with review_merge.py proof.')
 
 
 def review_reason(root: Path, change: str, check: bool = False) -> str | None:
@@ -516,7 +533,7 @@ def review_reason(root: Path, change: str, check: bool = False) -> str | None:
         return f'{review} has a table that does not parse: {error}'
     if computed != front.get('verdict'):
         return f'{review} says verdict {front.get("verdict")!r} but its findings table computes {computed!r}.'
-    return stale_reason(root, change, review, front.get('head'), phase, check) or (None if check else spec_edit_reason(root, review))
+    return stale_reason(root, change, review, front.get('head'), phase, check) or (None if check else spec_edit_reason(root, review) or proof_reason(root, review))
 
 
 def main(argv=None) -> int:

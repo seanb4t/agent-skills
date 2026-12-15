@@ -120,7 +120,7 @@ from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, PASS, RETRY, RETRY_CAP, change_size, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
-    scope_words, task_verify_commands, uncommitted, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
+    scope_words, task_verify_commands, uncommitted, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
 LOW_CONFIDENCE = 0.7
@@ -651,7 +651,9 @@ def merge_findings(rows: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------ runs and controller rows
 
-def read_runs(path: Path | None) -> list[tuple[int, str]]:
+def read_runs(path: Path | None, secrets: bool = True) -> list[tuple[int, str]]:
+    """The `<exit code> <command>` lines of PATH. With SECRETS, a command that looks like a secret reads as the marker
+    of filtered()."""
     if path is None:
         return []
     if not path.is_file():
@@ -663,7 +665,7 @@ def read_runs(path: Path | None) -> list[tuple[int, str]]:
         code, _, command = line.strip().partition(' ')
         if not (code.isascii() and code.isdigit()) or not command.strip():
             raise Refusal(f'--runs line {number} is not "<exit code> <command>": {line.strip()[:80]!r}')
-        runs.append((int(code), filtered(command.strip())))
+        runs.append((int(code), filtered(command.strip()) if secrets else command.strip()))
     return runs
 
 
@@ -2040,6 +2042,51 @@ def deep(args) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ proofs after the merge
+
+def proof(args) -> int:
+    change_root = Path(args.change_root).resolve()
+    repo_root = Path(args.repo_root).resolve() if args.repo_root else change_root.parents[2]
+    review = change_root / 'review.md'
+    if not review.is_file():
+        raise Refusal(f'{review} is missing')
+    text = review.read_text()
+    front = read_frontmatter(text)
+    try:
+        rows = proof_rows(text)
+    except ValueError as error:
+        raise Refusal(f'{review}: the Post-merge proofs table does not parse: {error}') from None
+    if front.get('phase') != 'implementation' or not rows:
+        raise Refusal(f'{review} lists no post-merge proof: run the implementation review first')
+    current = git(repo_root, 'rev-parse', '--verify', 'HEAD').stdout.strip()
+    try:
+        landing = change_landing(repo_root, change_root, str(front.get('head')))
+    except ValueError as error:
+        raise Refusal(f'the landing commit of the change cannot be read: {error}') from None
+    if not landing or not descends(repo_root, current, landing):
+        raise Refusal('the change has not landed under the current commit: fetch, then run proof on the default branch '
+                      'after the merge')
+    commands = {task.number: verify_commands_of(task.body) for task in proof_tasks(change_root)}
+    ran: dict[str, tuple[str, int]] = {}
+    for code, command in read_runs(Path(args.runs), secrets=False):  # matched first: tasks.md holds each command
+        numbers = [number for number, held in commands.items() if held == [squash(command)]]
+        if not numbers:
+            raise Refusal(f'--runs names a command that no proof task holds: {filtered(squash(command))}')
+        ran.update({number: (squash(command), code) for number in numbers})
+    unlisted = sorted(set(ran) - {row['task'] for row in rows})
+    if unlisted:
+        raise Refusal(f'{review} has no row for proof task(s) {", ".join(unlisted)}: run the implementation review again')
+    for row in rows:
+        if row['task'] in ran:
+            command, code = ran[row['task']]
+            row.update(ran=command, exit=str(code), commit=current)
+    review.write_text(replace_section(text, '## Post-merge proofs', table_lines(PROOF_COLUMNS, rows)))
+    for row in rows:
+        result = f'exit {row["exit"]} at {row["commit"][:12]}' if row['exit'] else 'no run yet'
+        print(f'proof task {row["task"]}: {result}')
+    return 0
+
+
 # ------------------------------------------------------------------ commands
 
 def main(argv=None) -> int:
@@ -2101,6 +2148,10 @@ def main(argv=None) -> int:
     e.add_argument('--phase', choices=('plan', 'implementation'), required=True)
     e.add_argument('--head', required=True)
     e.add_argument('--repo-root')
+    q = commands.add_parser('proof')
+    q.add_argument('--change-root', required=True)
+    q.add_argument('--runs', required=True, help='the runs of the proof commands, "<exit code> <command>" per line')
+    q.add_argument('--repo-root')
     p = commands.add_parser('phase')
     p.add_argument('--base', required=True)
     p.add_argument('--repo-root', default='.')
@@ -2109,7 +2160,7 @@ def main(argv=None) -> int:
         if args.command == 'phase':
             print(review_phase(base_of(args, Path(args.repo_root)), Path(args.repo_root)))
             return 0
-        return {'merge': merge, 'prior': prior, 'files': files, 'triage': triage, 'decide': decide, 'deep': deep}[args.command](args)
+        return {'merge': merge, 'prior': prior, 'files': files, 'triage': triage, 'decide': decide, 'deep': deep, 'proof': proof}[args.command](args)
     except Refusal as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
         return 2
