@@ -45,6 +45,12 @@ artifacts:
       implementation details belong in design.md.
 
       This is the foundation - specs, design, and tasks all build on this.
+
+      sb additions:
+      A capability is a behaviour of the product. If an item of What Changes only
+      changes the text of a document, such as a README or a guide, name no
+      capability for it. The tasks give that item a read check. It gets no
+      requirement and no test.
     requires: []
 
   - id: clarify
@@ -197,6 +203,16 @@ artifacts:
       with the input and the result. List each edge case that the change does not
       guarantee under `## Not covered` of design.md, with why. A reviewer then
       reports an edge case that is in neither place as a suggestion, not a blocker.
+
+      A requirement states a behaviour of the product. Write no requirement that
+      a document holds some text. A change to the text of a document is a task
+      with a read check. Write each scenario so that a test of the code of this
+      repository can decide it. Write no scenario that only one of these can
+      decide:
+      - a test of a test, a fixture or a test helper
+      - a test of a thing that the repository does not own, such as a tool, a
+        library or a service
+      - a test that reads a document that no code of the project reads
     requires:
       - proposal
       - clarify
@@ -253,6 +269,10 @@ artifacts:
       If design.md lists source files under `### Source files`, cite each one the
       same way as in Reuse. `spec_check.py` of `sb-agent-skills:openspec-review` checks all four
       sections and every cited path.
+
+      The `Test:` of an invariant names a test of the code of this repository. It
+      is never a test of a test, of a thing that the repository does not own, or
+      of the text of a document.
     requires:
       - proposal
       - clarify
@@ -336,6 +356,21 @@ artifacts:
       system, under a `## Post-merge` heading, as the last group. Each such task
       holds exactly one `Verify with` command, which tests for the change itself,
       and covers at least one requirement.
+
+      Plan no test of these three kinds:
+      - a test of a test, a fixture or a test helper
+      - a test of a thing that the repository does not own, such as a tool, a
+        library or a service
+      - a test that a document holds some text
+      A test that runs the code of the project through a library is in scope. So
+      is a test that runs the code on a file that it reads at run time, such as
+      its configuration.
+
+      Verify a change to the text of a document with a read check, and no test:
+      `Verify by a read of `<path>`: <statement>.` The statement says what the
+      reader learns from the document, not which words the document holds. A task
+      can hold a command, read checks, or both. The implementation review reads
+      the document once, and judges whether it makes the statement.
     requires:
       - specs
       - design
@@ -370,4 +405,9 @@ apply:
     command exits 0. On any other exit, leave the box open, and fix the work
     or the task. Run no command of a task under a `## Post-merge` heading: it
     stays open until the change lands.
+    For a read check, `Verify by a read of `<path>`: <statement>`, read the
+    document. Tick the box only if the document makes the statement.
+    Write no test of a test, a fixture or a test helper. Write no test of a
+    thing that the repository does not own. Write no test that a document holds
+    some text: the task of that document has a read check.
     After the last task outside the post-merge group, and before the change merges, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker.
