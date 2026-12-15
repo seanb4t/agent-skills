@@ -22,7 +22,7 @@
 
 ## 4. The lint
 
-- [ ] 4.1 Add the nominations `test-of-test` and `doc-text-test` to `review_lint.py`, with the forms of D5. Add a red and a green fixture for each nomination in each language that D5 names for it. Add the tests of the ten scenarios. Make sure that each test fails without its check. Verify with `mise run test tests/test_review_lint.py`. Covers: Nominations are separate from gates
+- [ ] 4.1 Add the nominations `test-of-test` and `doc-text-test` to `review_lint.py`, with the forms of D5. Add a red and a green fixture for each nomination in each language that D5 names for it. Add the tests of the thirteen scenarios. Make sure that each test fails without its check. Verify with `mise run test tests/test_review_lint.py`. Covers: Nominations are separate from gates
 - [ ] 4.2 Name the two nominations in the skill text of `review-lint`, with a judge rubric for each, and in `agents/bodies/review-lint.md`, then run `mise run render`. Make sure that the rendered files are current. Verify with `mise run test tests/test_agent_definitions.py`. Verify by a read of `plugins/sb-agent-skills/skills/review-lint/SKILL.md`: it gives the judge a rubric for each of the two new nominations. Covers: none
 
 ## 5. The dev-time texts

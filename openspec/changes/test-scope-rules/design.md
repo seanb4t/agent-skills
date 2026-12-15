@@ -67,9 +67,11 @@ The operator can keep a test by the disposition `accepted` on its row.
 
 ### D5: The lint nominates two more kinds of line
 
-Both checks read only added lines of a file that matches `TEST_PATH` and not `DATA_PATH`, as `check_third_party` does.
+Both checks read only added lines of test code. Test code is a file that matches `TEST_PATH` and not `DATA_PATH`, as in `check_third_party`.
 
-`test-of-test` nominates two forms. The first is an import of a test module. In Python it is `import test_x` or `from test_x import`. In JavaScript and TypeScript it is an import of a `.test` or `.spec` module. The second is a start of a test runner. It is a process start in one of the call shapes of `TOOL_RUN`, with a runner name on the same line. The runner names are `pytest`, `jest`, `vitest` and `bats`, and `go`, `cargo`, `npm`, `pnpm` or `yarn` followed by `test`. An import of a test library, such as `import pytest` or `import "testing"`, is no process start, so it gets no nomination.
+Rust keeps unit tests in its source files, and the script reads only the diff. So in a `.rs` file outside `TEST_PATH`, an added line is test code if a test attribute is at or above it in the same hunk. A test attribute is `#[test]`, `#[cfg(test)]` or an attribute that ends in `::test]`. The three nominations share this rule.
+
+`test-of-test` nominates two forms. The first is an import of a test module. In Python it is `import test_x` or `from test_x import`. In JavaScript and TypeScript it is an import of a `.test` or `.spec` module. The second is a start of a test runner. It is a process start in one of the call shapes of `TOOL_RUN`, with a runner name on the same line. `TOOL_RUN` gains the Rust shape `Command::new(`, so `third-party-behaviour` reads Rust tests too. The runner names are `pytest`, `jest`, `vitest` and `bats`, and `go`, `cargo`, `npm`, `pnpm` or `yarn` followed by `test`. An import of a test library, such as `import pytest` or `import "testing"`, is no process start, so it gets no nomination.
 
 `doc-text-test` nominates a line that holds a read form and the name of a prose file. A prose file ends in `.md`, `.mdx`, `.rst`, `.adoc` or `.txt`, or is named `README`, `CHANGELOG` or `LICENSE`.
 
@@ -77,6 +79,7 @@ Both checks read only added lines of a file that matches `TEST_PATH` and not `DA
 |---|---|
 | Python | `read_text`, and `open(` with no mode or with a mode that starts with `r` |
 | Go | `ReadFile` |
+| Rust | `read_to_string`, `fs::read(` and `include_str!` |
 | JavaScript and TypeScript | `readFileSync` and `readFile(` |
 | bats | `cat`, `grep`, `rg`, `head` or `tail` as a command word |
 
@@ -158,7 +161,9 @@ None.
 - A document after the archive of its change. Nothing reads it again, and a later edit can remove the statement.
 - A read check that holds. The review records no line for it.
 - A test in a branch with no OpenSpec change that the lint does not nominate. One example is a test that reads a prose file through a helper of another file. Another is a test that names the file on one line and reads it on the next.
-- A test in Rust or Ruby that reads a prose file. D5 names no read form for those languages.
+- A test in Ruby that reads a prose file. D5 names no read form for that language.
+- A changed line of a Rust unit test whose hunk holds no test attribute. An example is an edit in the middle of a long test function.
+- A Rust test that starts `cargo` on one line and gives it `test` on the next.
 - What a model decides on a real change. The eval cases measure it on small projects, and no test of this repository can decide it.
 - A requirement about document text in the main specs of a repository. The plan review reads only the delta specs of the change.
 - An agent that writes code with no OpenSpec change. No text of this change reaches it before it writes.

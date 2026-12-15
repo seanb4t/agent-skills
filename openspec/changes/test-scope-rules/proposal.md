@@ -19,7 +19,7 @@ This repository uses the plugin too, and it shows the result. Of about 1190 test
 - The house rule `Tests test our code` names the three kinds.
 - `osr-plan-edges` reports a plan that asks for an out-of-scope test, with the new category `out-of-scope-test`. The category covers three things. One is a scenario that only a read of a document can decide. One is a planned test of a fixture or a helper. One is a planned test of a tool that the repository does not own. Its findings no longer ask for a test of such a scenario.
 - `osr-verify` is the one reviewer that fails a test that landed. Its category `not-our-code` also covers a test of document text, and it becomes a `blocker`. **BREAKING**: the exception for a test that pins outside behavior goes away.
-- `review_lint.py` adds two nominations, `test-of-test` and `doc-text-test`, beside `third-party-behaviour`. They change no exit status. They cover a branch that has no OpenSpec change, for tests in Python, Go, JavaScript, TypeScript and bats.
+- `review_lint.py` adds two nominations, `test-of-test` and `doc-text-test`, beside `third-party-behaviour`. They change no exit status. They cover a branch that has no OpenSpec change, for tests in Python, Go, Rust, JavaScript, TypeScript and bats.
 - Eval cases cover the new judgement of `osr-verify`, of `osr-plan-edges` and of `osr-plan-approach`. For each new category, one case holds a thing that the agent must raise, and one holds a thing that it must not raise.
 
 ## Capabilities

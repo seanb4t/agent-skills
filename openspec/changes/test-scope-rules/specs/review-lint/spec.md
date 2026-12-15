@@ -46,3 +46,14 @@ The script SHALL list, apart from the gates, lines it nominates for judgement: t
 - **WHEN** the diff adds `subprocess.run(['npm', 'test'])` to a test file, and the next line asserts its return code
 - **THEN** the line appears once under `nominations`, with the reason `test-of-test`
 
+#### Scenario: A Rust test file that reads a prose document
+- **WHEN** the diff adds `let text = std::fs::read_to_string("README.md").unwrap();` to `tests/cli.rs`
+- **THEN** the line appears under `nominations` with the reason `doc-text-test`
+
+#### Scenario: A Rust unit test in a source file
+- **WHEN** a hunk of `src/lib.rs` adds `#[test]`, and below it `let text = include_str!("../README.md");`
+- **THEN** the second line appears under `nominations` with the reason `doc-text-test`
+
+#### Scenario: A Rust source line outside a test
+- **WHEN** a hunk of `src/lib.rs` adds `#![doc = include_str!("../README.md")]`, and the hunk holds no test attribute
+- **THEN** the report holds no `doc-text-test` nomination
