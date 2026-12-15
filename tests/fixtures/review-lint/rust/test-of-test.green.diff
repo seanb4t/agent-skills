@@ -1,0 +1,13 @@
+diff --git a/tests/cli.rs b/tests/cli.rs
+new file mode 100644
+index 0000000..935dc35
+--- /dev/null
++++ b/tests/cli.rs
+@@ -0,0 +1,7 @@
++use std::process::Command;
++
++#[test]
++fn the_binary_prints_its_version() {
++    let output = Command::new(env!("CARGO_BIN_EXE_export")).arg("--version").output().unwrap();
++    assert!(output.status.success());
++}

@@ -1,0 +1,12 @@
+diff --git a/tests/report.bats b/tests/report.bats
+new file mode 100644
+index 0000000..9781585
+--- /dev/null
++++ b/tests/report.bats
+@@ -0,0 +1,6 @@
++#!/usr/bin/env bats
++
++@test "the export tests pass" {
++  run bats tests/export.bats
++  [ "$status" -eq 0 ]
++}

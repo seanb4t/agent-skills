@@ -1,0 +1,22 @@
+diff --git a/tests/test_report.py b/tests/test_report.py
+new file mode 100644
+index 0000000..e855e4e
+--- /dev/null
++++ b/tests/test_report.py
+@@ -0,0 +1,16 @@
++import subprocess
++import sys
++
++import pytest
++
++from export import build_rows
++
++
++class TestRows:
++    @pytest.mark.parametrize('count', [1, 2])
++    def test_build_rows_gives_one_row_for_each_record(self, count):
++        assert len(build_rows(range(count))) == count
++
++
++def test_the_script_runs():
++    subprocess.run([sys.executable, 'scripts/export.py'], check=True)

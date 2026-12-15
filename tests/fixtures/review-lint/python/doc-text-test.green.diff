@@ -1,0 +1,17 @@
+diff --git a/tests/test_notes.py b/tests/test_notes.py
+new file mode 100644
+index 0000000..869063a
+--- /dev/null
++++ b/tests/test_notes.py
+@@ -0,0 +1,11 @@
++from pathlib import Path
++
++from export import write_notes
++
++
++def test_write_notes_makes_the_file(tmp_path):
++    (tmp_path / 'notes.md').write_text('draft')
++    with open(tmp_path / 'log.txt', 'w') as handle:
++        handle.write('start')
++    write_notes(tmp_path)
++    assert Path(tmp_path, 'out.json').read_text() == '{}'

@@ -1,0 +1,15 @@
+diff --git a/web/notes.test.ts b/web/notes.test.ts
+new file mode 100644
+index 0000000..11cb548
+--- /dev/null
++++ b/web/notes.test.ts
+@@ -0,0 +1,9 @@
++import { readFileSync, writeFileSync } from 'node:fs'
++import { expect, test } from 'vitest'
++import { writeNotes } from './export'
++
++test('writeNotes makes the file', () => {
++  writeFileSync('notes.md', 'draft')
++  writeNotes('.')
++  expect(JSON.parse(readFileSync('rows.json', 'utf8'))).toEqual({})
++})

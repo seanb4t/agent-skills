@@ -1,0 +1,31 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index b1b8788..d7b689a 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,3 +10,13 @@ pub fn rows() -> usize {
+     3
+ }
+ 
++#[cfg(test)]
++mod tests {
++    use std::process::Command;
++
++    #[test]
++    fn the_plan_is_valid() {
++        let status = Command::new("terraform").arg("validate").status().unwrap();
++        assert!(status.success());
++    }
++}
+diff --git a/tests/cli.rs b/tests/cli.rs
+new file mode 100644
+index 0000000..1739304
+--- /dev/null
++++ b/tests/cli.rs
+@@ -0,0 +1,7 @@
++use std::process::Command;
++
++#[test]
++fn the_plan_reports_changes() {
++    let output = Command::new("terraform").args(["plan", "-detailed-exitcode"]).output().unwrap();
++    assert_eq!(output.status.code(), Some(2));
++}

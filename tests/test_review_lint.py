@@ -30,6 +30,17 @@ RED = [
     ('yaml/renovate-invisible-pin.red.diff', 'gates', 'renovate-invisible-pin', {4, 10, 11, 12, 13}),
     ('go/third-party-behaviour.red.diff', 'nominations', 'third-party-behaviour', {9}),
     ('python/third-party-behaviour.red.diff', 'nominations', 'third-party-behaviour', {7}),
+    ('rust/third-party-behaviour.red.diff', 'nominations', 'third-party-behaviour', {5, 19}),
+    ('bats/test-of-test.red.diff', 'nominations', 'test-of-test', {4}),
+    ('go/test-of-test.red.diff', 'nominations', 'test-of-test', {9}),
+    ('python/test-of-test.red.diff', 'nominations', 'test-of-test', {4, 12}),
+    ('rust/test-of-test.red.diff', 'nominations', 'test-of-test', {5}),
+    ('typescript/test-of-test.red.diff', 'nominations', 'test-of-test', {3, 10}),
+    ('bats/doc-text-test.red.diff', 'nominations', 'doc-text-test', {4, 8, 13}),
+    ('go/doc-text-test.red.diff', 'nominations', 'doc-text-test', {10}),
+    ('python/doc-text-test.red.diff', 'nominations', 'doc-text-test', {7, 12}),
+    ('rust/doc-text-test.red.diff', 'nominations', 'doc-text-test', {5, 17}),
+    ('typescript/doc-text-test.red.diff', 'nominations', 'doc-text-test', {6, 11}),
     ('markdown/prose-not-ste.red.diff', 'nominations', 'prose-not-ste', {10, 11, 12}),
 ]
 
@@ -52,6 +63,10 @@ def gates(diff, root=NOWHERE):
 
 def nominations(diff, root=NOWHERE):
     return [(item['gate'], item['line']) for item in rl.lint(diff, root)['nominations']]
+
+
+def reasons(diff):
+    return [(item['path'], item['line'], item['reason']) for item in rl.lint(diff, NOWHERE)['nominations']]
 
 
 def fresh_version():
@@ -260,6 +275,233 @@ class ThirdPartyTests(unittest.TestCase):
     def test_bats_run_with_status_check(self):
         lines = ['  run kubectl get pods', '  [ "$status" -eq 0 ]', '  assert_output --partial Running']
         self.assertEqual(nominations(added('tests/pods.bats', lines)), [('third-party-behaviour', 1)])
+
+
+class TestScopeScenarioTests(unittest.TestCase):
+    README_READ = "    text = Path('README.md').read_text()"
+    INCLUDE_README = '    let text = include_str!("../README.md");'
+
+    def test_import_of_a_test_module(self):
+        report = rl.lint(added('tests/test_report.py', ['from test_export import build_rows']), NOWHERE)
+        self.assertEqual([(i['line'], i['reason']) for i in report['nominations']], [(1, 'test-of-test')])
+        self.assertEqual(report['gates'], [])
+
+    def test_start_of_the_test_runner(self):
+        diff = added('tests/test_report.py', ["    subprocess.run(['pytest', 'tests/test_export.py'])"])
+        self.assertEqual(reasons(diff), [('tests/test_report.py', 1, 'test-of-test')])
+
+    def test_read_of_a_prose_document_exits_0(self):
+        diff = added('tests/test_readme.py', [self.README_READ])
+        self.assertEqual(reasons(diff), [('tests/test_readme.py', 1, 'doc-text-test')])
+        with tempfile.NamedTemporaryFile('w', suffix='.diff', delete=False) as handle:
+            handle.write(diff)
+        self.addCleanup(os.unlink, handle.name)
+        status, out, _ = run_main('--json', '--root', NOWHERE, handle.name)
+        self.assertEqual(status, 0)
+        self.assertEqual([i['reason'] for i in json.loads(out)['nominations']], ['doc-text-test'])
+
+    def test_write_of_a_prose_document_is_not_nominated(self):
+        diff = added('tests/test_notes.py', ["    (tmp / 'notes.md').write_text('draft')", "    text = (tmp / 'notes.md').read_text()"])
+        self.assertEqual(reasons(diff), [('tests/test_notes.py', 2, 'doc-text-test')])
+
+    def test_read_of_a_prose_document_outside_a_test_is_not_nominated(self):
+        diff = added('src/export.py', [self.README_READ]) + added('tests/test_export.py', [self.README_READ])
+        self.assertEqual(reasons(diff), [('tests/test_export.py', 1, 'doc-text-test')])
+
+    def test_import_of_the_test_library_is_not_nominated(self):
+        diff = added('tests/test_export.py', ['import pytest', "@pytest.mark.parametrize('n', [1, 2])", 'import test_rows'])
+        self.assertEqual(reasons(diff), [('tests/test_export.py', 3, 'test-of-test')])
+        self.assertEqual(reasons(added('pkg/export_test.go', ['import "testing"'])), [])
+
+    def test_open_of_a_prose_document_to_write_is_not_nominated(self):
+        diff = added('tests/test_notes.py', ["    open('notes.md', 'w')", "    open('notes.md', 'r')"])
+        self.assertEqual(reasons(diff), [('tests/test_notes.py', 2, 'doc-text-test')])
+
+    def test_open_with_the_mode_argument(self):
+        diff = added('tests/test_notes.py', ["    open('notes.md', mode='w')", "    open('notes.md', mode='rb')"])
+        self.assertEqual(reasons(diff), [('tests/test_notes.py', 2, 'doc-text-test')])
+
+    def test_shell_test_reads_a_prose_document(self):
+        diff = added('tests/readme.bats', ["  grep -q 'export' README.md"])
+        self.assertEqual(reasons(diff), [('tests/readme.bats', 1, 'doc-text-test')])
+
+    def test_runner_through_a_package_tool_is_nominated_once(self):
+        diff = added('tests/test_web.py', ["    proc = subprocess.run(['npm', 'test'])", '    assert proc.returncode == 0'])
+        self.assertEqual(reasons(diff), [('tests/test_web.py', 1, 'test-of-test')])
+
+    def test_rust_test_file_reads_a_prose_document(self):
+        diff = added('tests/cli.rs', ['    let text = std::fs::read_to_string("README.md").unwrap();'])
+        self.assertEqual(reasons(diff), [('tests/cli.rs', 1, 'doc-text-test')])
+
+    def test_rust_unit_test_in_a_source_file(self):
+        diff = added('src/lib.rs', ['#[test]', self.INCLUDE_README])
+        self.assertEqual(reasons(diff), [('src/lib.rs', 2, 'doc-text-test')])
+
+    def test_rust_source_line_outside_a_test_is_not_nominated(self):
+        diff = (added('src/lib.rs', ['#![doc = include_str!("../README.md")]'])
+                + added('src/lib.rs', ['#[test]', self.INCLUDE_README], start=40))
+        self.assertEqual(reasons(diff), [('src/lib.rs', 41, 'doc-text-test')])
+
+    def test_open_of_a_prose_document_to_read(self):
+        diff = added('tests/test_readme.py', ["    open('README.md', encoding='utf-8')"])
+        self.assertEqual(reasons(diff), [('tests/test_readme.py', 1, 'doc-text-test')])
+
+    def test_runner_through_the_interpreter(self):
+        diff = added('tests/test_all.py', ["    subprocess.run([sys.executable, '-m', 'pytest', 'tests/a.py'])"])
+        self.assertEqual(reasons(diff), [('tests/test_all.py', 1, 'test-of-test')])
+
+    def test_shell_test_reads_a_prose_document_through_run(self):
+        diff = added('tests/readme.bats', ['  run grep -q export README.md'])
+        self.assertEqual(reasons(diff), [('tests/readme.bats', 1, 'doc-text-test')])
+
+    def test_rust_test_runs_a_tool(self):
+        diff = added('tests/cli.rs', ['    let status = Command::new("terraform").arg("validate").status().unwrap();',
+                                      '    assert!(status.success());'])
+        self.assertEqual(reasons(diff), [('tests/cli.rs', 1, 'third-party-behaviour')])
+
+    def test_rust_code_compiled_only_outside_a_test_is_not_nominated(self):
+        diff = (added('src/lib.rs', ['#[cfg(not(test))]', self.INCLUDE_README])
+                + added('src/lib.rs', ['#[cfg(test)]', self.INCLUDE_README], start=40))
+        self.assertEqual(reasons(diff), [('src/lib.rs', 41, 'doc-text-test')])
+
+
+class TestCodeTests(unittest.TestCase):
+    READ = '    let text = include_str!("../README.md");'
+
+    def test_rust_test_attributes(self):
+        for attribute in ('#[test]', '#[cfg(test)]', '    #[tokio::test]', '#[tokio::test(flavor = "multi_thread")]',
+                          '#[cfg(test)] mod tests {'):
+            self.assertEqual(reasons(added('src/lib.rs', [attribute, self.READ])), [('src/lib.rs', 2, 'doc-text-test')], attribute)
+        for attribute in ('#[cfg(not(test))]', '#[inline]', '// #[test]', '#[cfg(feature = "test")]'):
+            self.assertEqual(reasons(added('src/lib.rs', [attribute, self.READ])), [], attribute)
+
+    def test_rust_attribute_on_an_unchanged_line_counts(self):
+        diff = added('src/lib.rs', [self.READ], start=30, context_before=['#[cfg(test)]', 'mod tests {'])
+        self.assertEqual(reasons(diff), [('src/lib.rs', 32, 'doc-text-test')])
+
+    def test_rust_attribute_below_the_line_or_in_another_hunk_does_not_count(self):
+        diff = added('src/lib.rs', [self.READ, '#[test]', self.READ]) + added('src/lib.rs', [self.READ], start=40)
+        self.assertEqual(reasons(diff), [('src/lib.rs', 3, 'doc-text-test')])
+
+    def test_the_three_nominations_share_the_rust_rule(self):
+        lines = ['#[cfg(test)]', '    let status = Command::new("cargo").arg("test").status().unwrap();', self.READ,
+                 '    let output = Command::new("git").arg("status").output().unwrap();', '    assert!(output.status.success());']
+        self.assertEqual(reasons(added('src/lib.rs', lines)),
+                         [('src/lib.rs', 2, 'test-of-test'), ('src/lib.rs', 3, 'doc-text-test'), ('src/lib.rs', 4, 'third-party-behaviour')])
+        self.assertEqual(reasons(added('src/lib.rs', lines[1:])), [])
+
+    def test_only_rust_source_files_follow_the_attribute(self):
+        self.assertEqual(reasons(added('src/export.py', ['#[test]', "    text = Path('README.md').read_text()"])), [])
+
+    def test_data_files_are_not_test_code(self):
+        lines = ['from test_export import build_rows', "text = Path('README.md').read_text()"]
+        self.assertEqual(reasons(added('tests/fixtures/sample/test_a.py', lines)), [])
+        self.assertEqual(len(reasons(added('tests/sample/test_a.py', lines))), 2)
+
+
+class TestOfTestTests(unittest.TestCase):
+    def nominated(self, path, text):
+        return reasons(added(path, [text])) == [(path, 1, 'test-of-test')]
+
+    def test_imports_of_test_modules(self):
+        cases = [('tests/test_a.py', 'import test_export'), ('tests/test_a.py', 'import os, test_export as export'),
+                 ('tests/test_a.py', 'from tests.test_export import build_rows'),
+                 ('tests/test_a.py', '    from .test_export import build_rows'),
+                 ('web/a.test.ts', "import { rows } from './export.test'"),
+                 ('web/a.spec.js', "const { rows } = require('../export.spec.js')"),
+                 ('web/__tests__/a.mjs', "const rows = await import('./export.test.mjs')")]
+        for path, text in cases:
+            self.assertTrue(self.nominated(path, text), text)
+
+    def test_other_imports_pass(self):
+        cases = [('tests/test_a.py', 'import pytest'), ('tests/test_a.py', 'from unittest import TestCase'),
+                 ('tests/test_a.py', 'from test import support'), ('tests/test_a.py', 'import latest_export'),
+                 ('tests/test_a.py', "names = ['import test_export']"),
+                 ('pkg/a_test.go', 'import "testing"'),
+                 ('web/a.test.ts', "import { expect, test } from 'vitest'"),
+                 ('web/a.test.ts', "import { test } from '@playwright/test'"),
+                 ('web/a.test.ts', "import { rows } from './export'"),
+                 ('tests/test_a.py', "from './export.test' import rows")]
+        self.assertTrue(self.nominated('tests/test_a.py', 'import test_export'))
+        for path, text in cases:
+            self.assertEqual(reasons(added(path, [text])), [], text)
+
+    def test_runner_starts_in_every_call_shape(self):
+        cases = [('tests/test_a.py', "    subprocess.check_call(['jest', '--ci'])"),
+                 ('tests/test_a.py', "    os.system('cd web && pnpm test')"),
+                 ('tests/test_a.py', "    subprocess.run(f'{sys.executable} -m pytest -q', shell=True)"),
+                 ('pkg/a_test.go', '\tout, err := exec.Command("go", "test", "./...").CombinedOutput()'),
+                 ('pkg/a_test.go', '\tcmd := exec.CommandContext(ctx, "go", "test", "./...")'),
+                 ('tests/cli.rs', '    let status = Command::new("cargo").arg("test").status().unwrap();'),
+                 ('web/a.test.ts', "  execSync('yarn test')"),
+                 ('web/a.test.ts', "  spawnSync('node_modules/.bin/vitest', ['run'])"),
+                 ('web/a.test.ts', "  await execa('npm', ['run', 'test'])"),
+                 ('tests/a.bats', '  run bats tests/other.bats'),
+                 ('tests/a.bats', '  run npm test')]
+        for path, text in cases:
+            self.assertTrue(self.nominated(path, text), text)
+
+    def test_other_process_starts_pass(self):
+        cases = [('tests/test_a.py', "    subprocess.run(['npm', 'install'], cwd=test_dir)"),
+                 ('tests/test_a.py', "    subprocess.run(['git', 'add', 'tests/test_pytest_plugin.py'])"),
+                 ('tests/test_a.py', "    subprocess.run([sys.executable, 'scripts/export.py', 'test'])"),
+                 ('tests/test_a.py', "    subprocess.run([sys.executable, 'scripts/not_pytest'])"),
+                 ('tests/test_a.py', "    runner = 'pytest'"),
+                 ('pkg/a_test.go', '\tout, err := exec.Command("go", "run", "./cmd/export").CombinedOutput()'),
+                 ('tests/cli.rs', '    let status = Command::new("cargo").arg("build").status().unwrap();'),
+                 ('tests/a.bats', '  run ./bin/export --pytest-style')]
+        self.assertTrue(self.nominated('tests/test_a.py', "    subprocess.run(['pytest'])"))
+        for path, text in cases:
+            self.assertEqual(reasons(added(path, [text])), [], text)
+
+    def test_runner_start_outside_a_test_passes(self):
+        self.assertEqual(reasons(added('scripts/ci.py', ["subprocess.run(['pytest', 'tests/'])"])), [])
+        self.assertTrue(self.nominated('tests/test_ci.py', "subprocess.run(['pytest', 'tests/'])"))
+
+
+class DocTextTests(unittest.TestCase):
+    def nominated(self, path, text):
+        return reasons(added(path, [text])) == [(path, 1, 'doc-text-test')]
+
+    def test_read_forms_of_every_language(self):
+        cases = [('tests/test_a.py', "    with open(ROOT / 'LICENSE') as handle:"),
+                 ('tests/test_a.py', "    open(os.path.join(ROOT, 'docs', 'a.rst'), 'rb')"),
+                 ('tests/test_a.py', '    open(os.path.join(ROOT, "CHANGELOG"), mode="r", encoding="utf-8")'),
+                 ('pkg/a_test.go', '\tdata, err := os.ReadFile("README.md")'),
+                 ('tests/cli.rs', '    let bytes = fs::read("docs/guide.adoc").unwrap();'),
+                 ('tests/cli.rs', '    let text = fs::read_to_string("NOTICE.txt").unwrap();'),
+                 ('tests/cli.rs', '    let text = include_str!("../README");'),
+                 ('web/a.test.ts', "  const text = readFileSync('README.md', 'utf8')"),
+                 ('web/a.spec.jsx', "  const text = await readFile('docs/guide.mdx', 'utf8')"),
+                 ('tests/a.bats', '  cat README.md'), ('tests/a.bats', '  run rg -c export docs/guide.rst'),
+                 ('tests/a.bats', '  [ "$(head -n 1 CHANGELOG.md)" = "# Changelog" ]'),
+                 ('tests/a.bats', '  run tail -n 1 LICENSE')]
+        for path, text in cases:
+            self.assertTrue(self.nominated(path, text), text)
+
+    def test_writes_and_other_files_pass(self):
+        cases = [('tests/test_a.py', "    text = Path('config.toml').read_text()"),
+                 ('tests/test_a.py', "    if path.suffix == '.md': text = path.read_text()"),
+                 ('tests/test_a.py', "    open(os.path.join(tmp, 'notes.md'), 'wb')"),
+                 ('tests/test_a.py', "    open('notes.md', 'a', encoding='utf-8')"),
+                 ('tests/test_a.py', "    open('notes.md', mode)"),
+                 ('tests/test_a.py', "    data = urlopen('https://example.invalid/README.md')"),
+                 ('pkg/a_test.go', '\terr := os.WriteFile("notes.md", data, 0o600)'),
+                 ('pkg/a_test.go', '\tdata, err := os.ReadFile("rows.csv")'),
+                 ('tests/cli.rs', '    fs::write("notes.md", "draft").unwrap();'),
+                 ('tests/cli.rs', '    let text = fs::read_to_string("README.html").unwrap();'),
+                 ('web/a.test.ts', "  writeFileSync('notes.md', 'draft')"),
+                 ('web/a.test.ts', "  const text = readFileSync('package.json', 'utf8')"),
+                 ('tests/a.bats', '  echo draft > notes.md'), ('tests/a.bats', '  run ./bin/export --grep README.md'),
+                 ('tests/a.bats', '  grep -q export rows.log'),
+                 ('tests/test_a.py', "    grep -q 'export' README.md")]
+        self.assertTrue(self.nominated('tests/test_a.py', "    text = Path('notes.md').read_text()"))
+        for path, text in cases:
+            self.assertEqual(reasons(added(path, [text])), [], text)
+
+    def test_a_read_form_belongs_to_its_language(self):
+        self.assertEqual(reasons(added('pkg/a_test.go', ['\ttext := read_text("README.md")'])), [])
+        self.assertTrue(self.nominated('tests/test_a.py', '    text = read_text("README.md")'))
 
 
 class ProseTests(unittest.TestCase):

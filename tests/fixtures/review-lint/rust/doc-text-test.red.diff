@@ -1,0 +1,29 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 67ae782..86a3f6f 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,3 +10,11 @@ pub fn rows() -> usize {
+     3
+ }
+ 
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn the_readme_names_the_export_command() {
++        let text = include_str!("../README.md");
++        assert!(text.contains("export"));
++    }
++}
+diff --git a/tests/cli.rs b/tests/cli.rs
+new file mode 100644
+index 0000000..1ab4745
+--- /dev/null
++++ b/tests/cli.rs
+@@ -0,0 +1,7 @@
++use std::fs;
++
++#[test]
++fn the_readme_names_the_export_command() {
++    let text = fs::read_to_string("README.md").unwrap();
++    assert!(text.contains("export"));
++}

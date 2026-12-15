@@ -1,0 +1,17 @@
+diff --git a/web/report.test.ts b/web/report.test.ts
+new file mode 100644
+index 0000000..69c83d5
+--- /dev/null
++++ b/web/report.test.ts
+@@ -0,0 +1,11 @@
++import { execFileSync } from 'node:child_process'
++import { expect, test } from 'vitest'
++import { buildRows } from './export'
++
++test('the report has one row for each record', () => {
++  expect(buildRows([1, 2])).toHaveLength(2)
++})
++
++test('the script prints the row count', () => {
++  expect(execFileSync('node', ['bin/report.js'], { encoding: 'utf8' })).toBe('2\n')
++})

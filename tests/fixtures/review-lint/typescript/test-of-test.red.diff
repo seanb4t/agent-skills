@@ -1,0 +1,17 @@
+diff --git a/web/report.test.ts b/web/report.test.ts
+new file mode 100644
+index 0000000..debafa1
+--- /dev/null
++++ b/web/report.test.ts
+@@ -0,0 +1,11 @@
++import { execSync } from 'node:child_process'
++import { expect, test } from 'vitest'
++import { buildRows } from './export.test'
++
++test('the report counts the rows', () => {
++  expect(buildRows()).toHaveLength(3)
++})
++
++test('the export tests pass', () => {
++  execSync('npx vitest run web/export.test.ts')
++})

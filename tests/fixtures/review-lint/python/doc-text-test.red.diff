@@ -1,0 +1,19 @@
+diff --git a/tests/test_readme.py b/tests/test_readme.py
+new file mode 100644
+index 0000000..2d5057a
+--- /dev/null
++++ b/tests/test_readme.py
+@@ -0,0 +1,13 @@
++from pathlib import Path
++
++ROOT = Path(__file__).parents[1]
++
++
++def test_readme_names_the_export_command():
++    text = Path('README.md').read_text()
++    assert 'export' in text
++
++
++def test_changelog_has_a_heading():
++    with open(ROOT / 'CHANGELOG.md', encoding='utf-8') as handle:
++        assert handle.readline().startswith('# ')
