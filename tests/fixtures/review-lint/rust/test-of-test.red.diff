@@ -1,0 +1,13 @@
+diff --git a/tests/cli.rs b/tests/cli.rs
+new file mode 100644
+index 0000000..d4d07b0
+--- /dev/null
++++ b/tests/cli.rs
+@@ -0,0 +1,7 @@
++use std::process::Command;
++
++#[test]
++fn the_unit_tests_pass() {
++    let status = Command::new("cargo").args(["test", "--lib"]).status().unwrap();
++    assert!(status.success());
++}

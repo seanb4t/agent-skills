@@ -1,0 +1,19 @@
+diff --git a/web/readme.test.ts b/web/readme.test.ts
+new file mode 100644
+index 0000000..3834e8b
+--- /dev/null
++++ b/web/readme.test.ts
+@@ -0,0 +1,13 @@
++import { readFileSync } from 'node:fs'
++import { readFile } from 'node:fs/promises'
++import { expect, test } from 'vitest'
++
++test('the README names the export command', () => {
++  const text = readFileSync('README.md', 'utf8')
++  expect(text).toContain('export')
++})
++
++test('the guide has a heading', async () => {
++  const text = await readFile('docs/guide.mdx', 'utf8')
++  expect(text.startsWith('# ')).toBe(true)
++})

@@ -1,0 +1,27 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index fb5354f..5478529 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,3 +10,9 @@ pub fn rows() -> usize {
+     3
+ }
+ 
++#[cfg(not(test))]
++pub fn head() -> String {
++    let output = Command::new("git").args(["rev-parse", "HEAD"]).output().unwrap();
++    assert!(output.status.success());
++    String::from_utf8(output.stdout).unwrap()
++}
+diff --git a/tests/cli.rs b/tests/cli.rs
+new file mode 100644
+index 0000000..813eb10
+--- /dev/null
++++ b/tests/cli.rs
+@@ -0,0 +1,7 @@
++use std::process::Command;
++
++#[test]
++fn the_binary_exits_0() {
++    let status = Command::new(env!("CARGO_BIN_EXE_export")).status().unwrap();
++    assert!(status.success());
++}

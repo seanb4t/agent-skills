@@ -19,6 +19,7 @@
   "deep": {"lens": "second-opinion", "agent": "osr-second-opinion"},
   "verify_categories": {
     "open-task": {"severity": "blocker", "consequence": "unmet-requirement"},
+    "unstated-document": {"severity": "blocker", "consequence": "unmet-requirement"},
     "decision-drift": {"severity": "should-fix", "consequence": "drift"},
     "invariant-elsewhere": {"severity": "blocker", "consequence": "wrong-behaviour"},
     "mock-echo": {"severity": "blocker", "consequence": "false-test", "test": true},
@@ -29,7 +30,7 @@
     "masked-check": {"severity": "blocker", "consequence": "false-test", "test": true},
     "vacuous-gate": {"severity": "blocker", "consequence": "false-test", "test": true},
     "weak-assertion": {"severity": "should-fix", "consequence": "false-test", "test": true},
-    "not-our-code": {"severity": "should-fix", "consequence": "false-test", "test": true},
+    "not-our-code": {"severity": "blocker", "consequence": "false-test", "test": true},
     "unproven-wait": {"severity": "blocker", "consequence": "false-test", "test": true}
   },
   "lenses": {"spec-lint": "spe", "plan-approach": "pap", "plan-fit": "pfi", "plan-edges": "ped", "verify": "ver", "second-opinion": "sop"},
@@ -173,7 +174,8 @@
       "properties": {
         "item": {"type": "string", "minLength": 1},
         "source": {"enum": ["goal", "what-changes"]},
-        "requirements": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        "requirements": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "tasks": {"type": "array", "items": {"type": "string", "minLength": 1}}
       }
     },
     "row": {

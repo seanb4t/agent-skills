@@ -1,0 +1,19 @@
+diff --git a/internal/export/export_test.go b/internal/export/export_test.go
+new file mode 100644
+index 0000000..4062103
+--- /dev/null
++++ b/internal/export/export_test.go
+@@ -0,0 +1,13 @@
++package export
++
++import (
++	"os/exec"
++	"testing"
++)
++
++func TestExportPrintsTwoRows(t *testing.T) {
++	out, err := exec.Command("go", "run", "./cmd/export", "--rows", "2").CombinedOutput()
++	if err != nil {
++		t.Fatalf("export failed: %v\n%s", err, out)
++	}
++}

@@ -576,6 +576,31 @@ class LibTests(unittest.TestCase):
             'Verify with `outside a task`\n')
         self.assertEqual(self.mod.task_verify_commands(change), {'rg -n x a.py', 'T tests/a.py -k y', 'rg -n y b.py'})
 
+    def test_task_read_checks(self):
+        change = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, change, True)
+        self.assertEqual(self.mod.task_read_checks(change), [])
+        (change / 'tasks.md').write_text(
+            '# Tasks\n\n## 1. Work\n\n'
+            '- [ ] 1.1 Add `--x`. Verify with `rg -n x a.py`. Verify by a read of `README.md`: it names `--x`. Covers: R\n'
+            '- [ ] 1.2 Write the guide.\n  Verify by a read of `docs/x.md`: it says how to turn x on.\n'
+            '  Verify by a read of `docs/y.md`. Verify with `T tests/a.py`. Covers: none\n'
+            '- [ ] 1.3 Verify by a read of `README.md`: Covers: none\n'
+            '- [ ] 1.4 Review the file with `rg -n z`. Covers: none\n')
+        checks = self.mod.task_read_checks(change)
+        self.assertEqual([(check.task, check.path, check.statement, check.whole) for check in checks],
+                         [('1.1', 'README.md', 'it names `--x`.', True), ('1.2', 'docs/x.md', 'it says how to turn x on.', True),
+                          ('1.2', 'docs/y.md', '', False), ('1.3', 'README.md', '', False)])
+        # the path and the words of a read check are no command of the task
+        self.assertEqual(self.mod.task_verify_commands(change), {'rg -n x a.py', 'T tests/a.py'})
+        # a statement holds the words of a verification, and the phrase in a code span starts no read check
+        task, = self.mod.tasks_of('- [ ] 2.1 Name `Verify by a read of` in the guide. Verify by a read of `README.md`: it says '
+                                  'to verify with `make check`, and that `Covers: none` ends a task. Verify with `T a.py`. '
+                                  'Covers: none\n')
+        self.assertEqual([(check.path, check.statement) for check in self.mod.read_checks_of(task)],
+                         [('README.md', 'it says to verify with `make check`, and that `Covers: none` ends a task.')])
+        self.assertEqual(self.mod.verify_commands_of(task.body), ['T a.py'])
+
     def test_schema_value_reads_quotes_and_drops_a_trailing_comment(self):
         path = Path(tempfile.mkdtemp()) / 'config.yaml'
         self.addCleanup(shutil.rmtree, path.parent, True)
@@ -1411,6 +1436,48 @@ class CheckerTests(unittest.TestCase):
         status, found, out = self.plan_rules(self.plan(intent=wrong))
         self.assertEqual((status, found), (1, ['intent']), out)
         self.assertIn('The tool prints its colour', out)
+
+    def document_rules(self, tasks, findings=(), read='- [ ] 1.3 Say in the README that `-v` is gone.\n'
+                       '  Verify by a read of `README.md`: it says that `-v` is gone. Covers: none', requirements=()):
+        """The rules for an envelope whose BREAKING item names the REQUIREMENTS and the TASKS, on a change whose task 1.3
+        holds the read check READ."""
+        change = Path(tempfile.mkdtemp()) / 'honest-change'
+        self.addCleanup(shutil.rmtree, change.parent, True)
+        shutil.copytree(HONEST, change)
+        text = (change / 'tasks.md').read_text()
+        (change / 'tasks.md').write_text(text.replace('- [ ] 1.3 Review the file', read))
+        intent = [PLAN_INTENT[0], dict(PLAN_INTENT[1], requirements=list(requirements), tasks=list(tasks))]
+        result = run_check(self.write(self.plan(findings=list(findings), intent=intent), 'osr-plan-approach.json'), change)
+        self.assertNotIn('Traceback', result.stderr)
+        return result.returncode, [line.split(':', 1)[0] for line in result.stdout.splitlines()], result.stdout
+
+    def test_a_document_item_names_the_tasks_with_its_read_checks(self):
+        self.assertEqual(self.document_rules(['1.3'])[:2], (0, []))  # the read check is on a continuation line
+        for tasks, bare in ((['1.3', '1.2'], '1.2'), (['9.9'], '9.9'), (['1.3'], '1.3')):
+            with self.subTest(tasks=tasks):
+                read = {} if tasks != ['1.3'] else {'read': '- [ ] 1.3 Say it. Verify by a read of `README.md`. Covers: none'}
+                status, found, out = self.document_rules(tasks, **read)
+                self.assertEqual((status, found), (1, ['intent']), out)
+                self.assertIn(f'names task {bare}, which holds no read check', out)
+        status, found, out = self.document_rules([])
+        self.assertEqual((status, found), (1, ['intent']), out)
+        # an unaddressed blocker that quotes the item answers for an entry with a bare task
+        item = finding('pap-1', 'plan-approach', 'blocker', category='unaddressed', consequence='unmet-requirement',
+                       artifact='proposal.md', heading='What Changes', quote=self.ITEM)
+        self.assertNotIn('intent', self.document_rules(['1.2'], [item])[1])
+
+    def test_an_item_with_a_requirement_names_a_task_with_no_read_check(self):
+        named = PLAN_INTENT[0]['requirements']
+        self.assertTrue(named)
+        self.assertEqual(self.document_rules(['1.3'], requirements=named)[:2], (0, []))
+        status, found, out = self.document_rules(['1.2'], requirements=named)
+        self.assertEqual((status, found), (1, ['intent']), out)
+        self.assertIn('names task 1.2, which holds no read check', out)
+
+    def test_a_task_number_is_a_string(self):
+        status, found, out = self.document_rules([1.3])
+        self.assertEqual(status, 1, out)
+        self.assertIn('schema', found)
 
     def test_intent_only_from_plan_approach(self):
         status, found, out = self.plan_rules(self.plan('plan-fit', intent=PLAN_INTENT))
@@ -4427,9 +4494,13 @@ class VerifyTests(RoundsBase):
         self.assertEqual(code, 1, out)
         self.assertIn('must cite the test by path and line', out)
 
+    def test_unstated_document(self):
+        self.held('unstated-document', 'blocker', 'unmet-requirement', ('should-fix', 'unmet-requirement'), artifact='tasks.md',
+                  heading='1. Version flag', quote='1.3 Review the file')
+
     def test_not_our_code(self):
-        self.held('not-our-code', 'should-fix', 'false-test', ('blocker', 'false-test'))
-        code, out = self.check(self.category('not-our-code', 'should-fix', 'false-test', artifact='design.md',
+        self.held('not-our-code', 'blocker', 'false-test', ('should-fix', 'false-test'))
+        code, out = self.check(self.category('not-our-code', 'blocker', 'false-test', artifact='design.md',
                                              heading='Decisions', quote='Each error path prints and exits on its own.'))
         self.assertEqual(code, 1, out)
         self.assertIn('must cite the test by path and line', out)
@@ -7086,6 +7157,16 @@ class PlanPassTests(RoundsBase):
                                                  'requirements': HONEST_REQUIREMENT} for entry in PLAN_INTENT])
         self.assertEqual(self.part('Questions').split(), '- osr-plan-edges: Do scripts still pass `-v`?'.split())
         self.assertEqual(self.rows(), [])  # each requirement is asked for, so no unasked row
+
+    def test_intent_section_names_the_tasks(self):
+        tasks = self.change / 'tasks.md'
+        tasks.write_text(tasks.read_text().replace(
+            '- [ ] 1.3 Review the file', '- [ ] 1.3 Say it. Verify by a read of `README.md`: it says that `-v` is gone. Covers: none'))
+        intent = [PLAN_INTENT[0], dict(PLAN_INTENT[1], requirements=[], tasks=['1.3']),
+                  {'item': 'The guide names both flags.', 'source': 'what-changes', 'requirements': [HONEST_REQUIREMENT], 'tasks': ['1.3']}]
+        self.ok(self.plan_round(**{'plan-approach': dict(envelope('plan-approach'), intent=intent)}))
+        self.assertEqual([row['requirements'] for row in self.table('Intent')],
+                         [HONEST_REQUIREMENT, 'task 1.3', f'{HONEST_REQUIREMENT}; task 1.3'])
 
     def test_decide_shows_questions_first(self):
         edges = dict(envelope('plan-edges', findings=[self.spec_finding('ped-1', 'plan-edges')]),

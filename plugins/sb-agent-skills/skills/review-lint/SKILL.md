@@ -1,6 +1,6 @@
 ---
 name: review-lint
-description: Run the mechanical house-rule checks on a branch before any model review - narrating comments, sleeps and wall-clock waits in tests, version literals in live docs, and pins Renovate cannot see - and route the two judgement nominations (tests of third-party behaviour, docs prose unlike simple-english). Use when the operator runs /sb-agent-skills:review-lint or $sb-agent-skills:review-lint, before opening a pull request or pushing to an open one, or when asked to lint a diff against the house rules.
+description: Run the mechanical house-rule checks on a branch before any model review - narrating comments, sleeps and wall-clock waits in tests, version literals in live docs, and pins Renovate cannot see - and route the four judgement nominations (tests of third-party behaviour, tests of a test, tests of document text, docs prose unlike simple-english). Use when the operator runs /sb-agent-skills:review-lint or $sb-agent-skills:review-lint, before opening a pull request or pushing to an open one, or when asked to lint a diff against the house rules.
 ---
 
 # Review lint
@@ -43,10 +43,22 @@ commit message, the PR description, `docs/` or engram.
 
 ## Nominations
 
-`third-party-behaviour` (a test runs a third-party tool and asserts on its
-result) and `prose-not-ste` (docs prose with a semicolon, an em-dash, a modal
-other than can, will or must, a passive, or a sentence over 25 words) carry
-no verdict. Decide each one:
+The script nominates four kinds of added line. A nomination carries no
+verdict.
+
+| Nomination | The added line |
+|---|---|
+| `third-party-behaviour` | starts a third-party tool in test code, and a line near it asserts on the result. |
+| `test-of-test` | imports a test module into test code, or starts a test runner such as `pytest` or `npm test`. |
+| `doc-text-test` | reads a prose file in test code, such as `README.md`, `CHANGELOG` or a `.txt` file. |
+| `prose-not-ste` | is docs prose with a semicolon, an em-dash, a modal other than can, will or must, a passive, or a sentence over 25 words. |
+
+Test code is a test file. In a Rust source file, it is also each line below a
+test attribute in the same hunk, such as `#[test]` or `#[cfg(test)]`.
+
+The script matches patterns, so some nominations are wrong. A test that runs
+our code on a file that the product reads is a good test. Decide each
+nomination:
 
 1. When the variable `SB_AGENT_SKILLS_JUDGE` names a judge command, score
    each nomination. The state is the nominated line with about ten lines of
@@ -64,6 +76,16 @@ no verdict. Decide each one:
      --criterion "The asserted result comes from a tool this repository does not own" \
      --criterion "A change to our code would not change the result of the assertion" \
      --criterion "The test needs the tool installed, or a network, to run")
+   # test-of-test
+   sed -n '<first>,<last>p' '<path>' | (cd "$(dirname "$J")" && "$J" score --state-file - --question "How much does this test check another test instead of our code?" \
+     --criterion "The line imports a test module, or it starts a test runner on the tests of this repository" \
+     --criterion "The asserted result comes from a test or from a test helper, not from the product code" \
+     --criterion "A change to our code would not change the result of the assertion")
+   # doc-text-test
+   sed -n '<first>,<last>p' '<path>' | (cd "$(dirname "$J")" && "$J" score --state-file - --question "How much does this test check the text of a document instead of our code?" \
+     --criterion "The file is prose for a person to read, and the product code does not read it at run time" \
+     --criterion "The assertion checks that the document holds a word, a phrase or a heading" \
+     --criterion "A change to our code would not change the result of the assertion")
    # prose-not-ste
    sed -n '<first>,<last>p' '<path>' | (cd "$(dirname "$J")" && "$J" score --state-file - --question "How far is this prose from the simple-english rules?" \
      --criterion "It uses a semicolon or an em-dash" \

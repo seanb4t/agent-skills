@@ -52,10 +52,11 @@ when `git diff` failed.
     constraint an editor could break. Otherwise the smallest change, or
     leave it out.
 - Each item under `nominations` goes into `nominations`, apart from the
-  findings, with `gate`, `path`, `line`, `excerpt` and `reason`. It carries
-  no verdict. When the brief says `judge: on`, score each one as the
-  `sb-agent-skills:review-lint` skill says, and add `judge_score`. Otherwise leave the
-  score out.
+  findings, with `gate`, `path`, `line`, `excerpt` and `reason`. The reason
+  is `third-party-behaviour`, `test-of-test`, `doc-text-test` or
+  `prose-not-ste`. It carries no verdict. When the brief says `judge: on`,
+  score each one as the `sb-agent-skills:review-lint` skill says, and add
+  `judge_score`. Otherwise leave the score out.
 - `status`: `DONE` when no gate fired and nothing was nominated,
   `DONE_WITH_CONCERNS` when either happened, and `BLOCKED` when the script
   exits 2. A `BLOCKED` report has no findings and puts the script's stderr

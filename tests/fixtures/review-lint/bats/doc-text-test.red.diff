@@ -1,0 +1,20 @@
+diff --git a/tests/readme.bats b/tests/readme.bats
+new file mode 100644
+index 0000000..17d1a18
+--- /dev/null
++++ b/tests/readme.bats
+@@ -0,0 +1,14 @@
++#!/usr/bin/env bats
++
++@test "the README names the export command" {
++  grep -q 'export' README.md
++}
++
++@test "the changelog has a heading" {
++  run head -n 1 CHANGELOG.md
++  [ "$output" = "# Changelog" ]
++}
++
++@test "the licence file has text" {
++  [ "$(cat LICENSE | wc -l)" -gt 0 ]
++}

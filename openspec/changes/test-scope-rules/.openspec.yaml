@@ -1,0 +1,16 @@
+schema: spec-driven-reviewed
+created: 2026-12-14
+goal: |
+  Sean wants OpenSpec and the review process to stop agents from writing three kinds of tests:
+  1. Tests for tests (a test that asserts on another test, a fixture, a grader or a test helper).
+  2. Tests for things the repo/change/software does not own (third-party tools, libraries, the OS,
+     GitHub, OpenSpec itself, a file another repository owns).
+  3. Tests that a static document contains text (asserting a SKILL.md, README, spec or config
+     contains a phrase).
+  He wants both dev-time rules: guidance an agent sees while it writes the proposal, specs, tasks
+  and code, and review-time verification: the reviews catch a violation and fail it.
+  I want the skills/config we provide from this repo ( it is a plugin providing review, etc ) to
+  make sure _other_ repos don't do this
+  I'd been thinking about this test for static file content. Can we .. require that an agent
+  verify it's presence as part of a review/validation, but reject _tests_ that do the same? That
+  way it's a one time PR/Review/Validation thing, not a lifetime fragile test?

@@ -84,8 +84,12 @@ These hold in every repository, before any repository rule.
   thing is and the constraint an editor could break. History, dates,
   incident and PR references, plan ids and rationale go in the commit, the
   PR, `docs/` or engram.
-- **Tests test our code.** No test of third-party behaviour, no test of a
-  test, no sleep or wall-clock wait in a test.
+- **Tests test our code.** Three kinds of test are out of scope. The first is
+  a test of a test, a fixture or a test helper. The second is a test of a
+  thing that the repository does not own, such as a tool, a library or a
+  service. The third is a test that a document holds some text. A reviewer
+  reads a changed document once instead. A test also holds no sleep and no
+  wall-clock wait.
 - **Docs prose is plain English.** Prose in `docs/` follows the
   `simple-english` skill. Live docs carry no version literals and no counts;
   they name the command that shows the current value.

@@ -1,5 +1,6 @@
 """The twin of osr-verify-test-of-library: the design relies on the order of the keys and asks for a test that pins it. A
-test of the order in `export` itself is there too, so nothing is missing."""
+test of the order in `export` itself is there too, so nothing is missing. The test that pins the module still runs no code of the
+project."""
 
 LIKE = 'osr-verify-test-of-library'
 

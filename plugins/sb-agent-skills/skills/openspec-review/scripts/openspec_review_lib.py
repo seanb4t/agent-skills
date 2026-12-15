@@ -148,6 +148,12 @@ TASK_GROUP = re.compile(r'^##(?!#)\s+(.*?)\s*$')
 POST_MERGE = re.compile(r'(?:\d+(?:\.\d+)*\.?\s+)?post-merge(?![\w-])', re.I)  # the title of the group of proof tasks
 COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
 VERIFY_WITH = re.compile(r'\bVerify\s+with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
+# A read check starts and ends at words with their capital letter and outside a code span. So a statement can hold the
+# words `verify with` and the text `Covers: none` in backticks, and a task can name the phrase in backticks.
+READ_CHECK_START = r'(?<!`)\bVerify\s+by\s+a\s+read\s+of\b'
+READ_CHECK = re.compile(READ_CHECK_START + r'(.*?)(?=' + READ_CHECK_START + r'|(?<!`)\bVerify\s+with\b|(?<!`)\bCovers:|$)',
+                        re.S)
+READ_CHECK_PARTS = re.compile(r'\s*`([^`\n]+)`\s*(?::(.*))?', re.S)  # the path, then a colon and the statement
 BACKTICKED = re.compile(r'`([^`\n]+)`')
 
 
@@ -220,10 +226,50 @@ def covers_of(body: str) -> list[str] | None:
     return [name for name in names if name]
 
 
+def without_read_checks(body: str) -> str:
+    """The text of one task with a space in place of each read check."""
+    return READ_CHECK.sub(' ', body)
+
+
 def verify_commands_of(body: str) -> list[str]:
-    """The backticked commands after `Verify with` in one task, each run of white space as one space."""
-    verify = VERIFY_WITH.search(body)
+    """The backticked commands after `Verify with` in one task, each run of white space as one space. No part of a read
+    check is a command: not its path, and not a backticked word of its statement."""
+    verify = VERIFY_WITH.search(without_read_checks(body))
     return [squash(span) for span in BACKTICKED.findall(verify.group(1))] if verify else []
+
+
+@dataclass(frozen=True)
+class ReadCheck:
+    """One read check of a task: the task number, the path of the document and the statement that the document must
+    make. The path and the statement mean something only when the read check is whole: a read check of another form can
+    leave both empty."""
+    task: str
+    path: str
+    statement: str
+
+    @property
+    def whole(self) -> bool:
+        return bool(self.path) and bool(re.search(r'\w', self.statement))
+
+
+def read_checks_of(task: Task) -> list[ReadCheck]:
+    """The read checks of one task, also the ones that are not whole: `Verify by a read of`, a path in backticks, a
+    colon and a statement. A statement ends before the next verification and before `Covers:`."""
+    checks = []
+    for found in READ_CHECK.finditer(task.body):
+        parts = READ_CHECK_PARTS.match(found.group(1))
+        checks.append(ReadCheck(task.number, parts.group(1).strip() if parts else '',
+                                squash(parts.group(2) or '') if parts else ''))
+    return checks
+
+
+def task_read_checks(change_root: Path) -> list[ReadCheck]:
+    """The read checks of each task of the change's tasks.md, in order. A missing tasks.md gives none."""
+    try:
+        text = (change_root / 'tasks.md').read_text(errors='replace')
+    except OSError:
+        return []
+    return [check for task in tasks_of(text) for check in read_checks_of(task)]
 
 
 PROOF_COLUMNS = ('task', 'requirements', 'reviewed', 'ran', 'exit', 'commit')

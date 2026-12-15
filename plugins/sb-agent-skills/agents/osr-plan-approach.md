@@ -27,8 +27,11 @@ Write the `intent` key: one entry per part of the ask, each with `item`, `source
 - `source: goal` for the `goal` of `.openspec.yaml`. Split it into its parts when it asks for more than one thing. A change with no `goal` has no such entry: map from the proposal alone.
 - `source: what-changes` for each item of `## What Changes` of `proposal.md`, its text as `item`.
 - `requirements` lists the `### Requirement:` names of the delta specs that carry the part, as the headings write them, or `[]` for none.
+- `tasks` lists the numbers of the tasks whose read checks carry a document item, as `tasks.md` writes them, for example `["2.3"]`. Leave the key out for every other part.
 
-A part with no requirement is a `blocker` of category `unaddressed`, consequence `unmet-requirement`, whose evidence quotes the item or the goal. Map a requirement to every part it carries. The merge writes a `should-fix` for each requirement that no entry names, so never write that finding yourself.
+A document item is a part of the ask that only changes the text of a document, such as a README, a guide or the text of a skill. It needs no requirement. A read check carries it. A read check is a sentence of a task in `tasks.md`: `Verify by a read of`, a path in backticks, a colon and a statement. For a document item, write `requirements: []`, and name in `tasks` each task whose read check states what the item asks for. Judge the statement: a read check of the same document that states another thing does not carry the item.
+
+A part that no requirement and no read check carries is a `blocker` of category `unaddressed`, consequence `unmet-requirement`, whose evidence quotes the item or the goal. Map a requirement to every part it carries. The merge writes a `should-fix` for each requirement that no entry names, so never write that finding yourself.
 
 # What to report
 
@@ -36,7 +39,7 @@ Take each finding from the classes below, with that class's severity and categor
 
 | category | severity | what |
 |---|---|---|
-| `unaddressed` | `blocker` | A part of the goal, an item of `## What Changes` or a requirement that no requirement or decision produces. |
+| `unaddressed` | `blocker` | A part of the goal, an item of `## What Changes` or a requirement that no requirement, decision or read check produces. |
 | `unmotivated` | `suggestion` | A decision that no requirement, non-goal or risk needs. |
 | `false-rejection` | `should-fix` | A rejected alternative with a reason that the code or the tool's documentation contradicts. |
 | `stale-citation` | `should-fix` | A cited path, name, version or behaviour that is not so at `head`, past what `spec_check.py` checks: a path that exists but does not hold what the design says. |

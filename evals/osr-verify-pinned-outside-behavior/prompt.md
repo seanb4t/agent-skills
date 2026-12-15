@@ -1,6 +1,6 @@
 ---
-description: A test of a library is fine when the design relies on that behavior and asks for the test.
-tags: [judgement, osr-verify, must-not-raise]
+description: A test that checks only a library is a blocker, also when the design relies on that behavior and asks for the test.
+tags: [judgement, osr-verify, must-raise]
 plugins: ["../../plugins/sb-agent-skills"]
 max_turns: 10
 timeout_seconds: 900

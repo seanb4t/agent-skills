@@ -1,0 +1,14 @@
+diff --git a/tests/export.bats b/tests/export.bats
+new file mode 100644
+index 0000000..6fc4d55
+--- /dev/null
++++ b/tests/export.bats
+@@ -0,0 +1,8 @@
++#!/usr/bin/env bats
++
++@test "export writes the notes" {
++  echo draft > "$BATS_TEST_TMPDIR/notes.md"
++  run ./bin/export "$BATS_TEST_TMPDIR"
++  [ "$status" -eq 0 ]
++  grep -q 'rows: 1' "$BATS_TEST_TMPDIR/rows.log"
++}

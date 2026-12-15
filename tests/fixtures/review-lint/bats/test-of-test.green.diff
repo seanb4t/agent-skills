@@ -1,0 +1,13 @@
+diff --git a/tests/report.bats b/tests/report.bats
+new file mode 100644
+index 0000000..2b55c7e
+--- /dev/null
++++ b/tests/report.bats
+@@ -0,0 +1,7 @@
++#!/usr/bin/env bats
++
++@test "the report counts the rows" {
++  run ./bin/report --count
++  [ "$status" -eq 0 ]
++  [ "$output" = "3" ]
++}
