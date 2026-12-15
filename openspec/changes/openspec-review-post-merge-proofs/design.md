@@ -71,7 +71,7 @@ The change calls git alone. It reads no engram record and nothing on GitHub. The
 - The task reader is `tasks_of` and the `Covers:` split of `plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py`, moved to `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
 - The proofs table follows `REVIEWED_COLUMNS` of `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`, with `table_lines`, `markdown_table` and `replace_section`.
 - The proof command uses `read_runs` of `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`.
-- The landing commit is `landing_commit` of `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py`.
+- The landing commit is `landing_commit`, moved from `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py` to `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
 - The hash follows `clear_task_marks` of `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
 - The tests follow `GateTests` and `VerifyTests` of `tests/test_openspec_review.py`.
 

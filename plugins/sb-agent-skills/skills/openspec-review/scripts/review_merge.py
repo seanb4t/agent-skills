@@ -5,6 +5,9 @@
 # ///
 """Merge the lens envelopes of an OpenSpec review into review.md, triage its ledger rows, or name the review phase.
 
+An implementation merge also writes `## Post-merge proofs`, one row with no result per proof task of tasks.md, and
+adds a ctl-proof blocker for a `post-merge` matrix row that names no proof task of its requirement.
+
 Commands:
   merge <handoff-dir> --change-root <dir> --phase plan|implementation --head <sha> [--runs <file>]
         [--repo-root <dir>] [--base <default branch>] [--full --reason <text>] [--no-judge] [--judge <path>]
@@ -96,6 +99,11 @@ Commands:
         after it exists. --accept-open accepts every open row of the latest round, or only those
         of --severity. --defer-open defers every open row that decide logs, with one ticket
         (--ticket gh|beads).
+  proof --change-root <dir> --runs <file> [--repo-root <dir>]
+        After the change lands: record each `<exit code> <command>` line of --runs in `## Post-merge proofs`, with
+        the current commit, for each proof task that holds the command. Refuse with exit 2 and write nothing when
+        review.md lists no proof, the current commit does not descend from the landing commit or is not on the default
+        branch, tasks.md is not committed, the file holds no run, or a command is of no proof task.
   phase --base <branch> [--repo-root <dir>]
         Print `implementation` when the files of the change, change_files() of the lib from HEAD
         and <base>, hold a path outside openspec/, else `plan`.
@@ -120,7 +128,7 @@ from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, PASS, RETRY, RETRY_CAP, change_size, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
-    scope_words, task_verify_commands, uncommitted, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
+    scope_words, task_verify_commands, uncommitted, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
 LOW_CONFIDENCE = 0.7
@@ -736,7 +744,9 @@ def verify_rows(matrix: list[dict], runs: list[tuple[int, str]], phase: str, rep
     rows = [dict(row) for row in matrix]
     matched: set[int] = set()
     for row in rows:
-        if phase != 'implementation' or row['status'] == 'post-merge':  # a proof task proves it after the merge
+        if phase == 'implementation' and row['status'] == 'post-merge':
+            row.pop('verified', None)  # only this function writes it, and a proof task proves the row after the merge
+        if phase != 'implementation' or row['status'] == 'post-merge':
             continue
         absent = missing_test(row.get('covered_by', ''), repo_root)
         if absent:  # a runner that collects no test exits 0, so the name is checked here
@@ -779,13 +789,16 @@ def proof_tasks(change_root: Path) -> list:
 
 
 def unproven_rows(matrix: list[dict], change_root: Path) -> list[dict]:
-    """Each `post-merge` row of MATRIX whose covered_by names no proof task that covers a requirement with its
-    scenario."""
+    """Each `post-merge` row of MATRIX whose covered_by names no proof task that covers each requirement with its
+    scenario. A row holds no requirement, so a scenario name of two requirements needs both."""
     covered = {task.number: set(covers_of(task.body) or []) for task in proof_tasks(change_root)}
     blocks = delta_requirement_blocks(change_root)
-    return [row for row in matrix if row['status'] == 'post-merge'
-            and not covered.get(row.get('covered_by', '').strip(), set())
-            & {block.name for block in blocks if row['scenario'] in block.scenarios}]
+    found = []
+    for row in matrix:
+        holders = {block.name for block in blocks if row['scenario'] in block.scenarios}
+        if row['status'] == 'post-merge' and not (holders and holders <= covered.get(row.get('covered_by', '').strip(), set())):
+            found.append(row)
+    return found
 
 
 def proof_table_rows(change_root: Path) -> list[dict]:
@@ -2051,11 +2064,13 @@ def proof(args) -> int:
     if not review.is_file():
         raise Refusal(f'{review} is missing')
     text = review.read_text()
-    front = read_frontmatter(text)
     try:
+        front = read_frontmatter(text)
         rows = proof_rows(text)
     except ValueError as error:
-        raise Refusal(f'{review}: the Post-merge proofs table does not parse: {error}') from None
+        raise Refusal(f'{review} does not parse: {error}') from None
+    if rows and any(not set(PROOF_COLUMNS) <= set(row) for row in rows):
+        raise Refusal(f'{review}: the Post-merge proofs table lacks a column of {", ".join(PROOF_COLUMNS)}')
     if front.get('phase') != 'implementation' or not rows:
         raise Refusal(f'{review} lists no post-merge proof: run the implementation review first')
     current = git(repo_root, 'rev-parse', '--verify', 'HEAD').stdout.strip()
@@ -2066,9 +2081,19 @@ def proof(args) -> int:
     if not landing or not descends(repo_root, current, landing):
         raise Refusal('the change has not landed under the current commit: fetch, then run proof on the default branch '
                       'after the merge')
+    if not descends(repo_root, default_branch(repo_root), current):
+        raise Refusal('the default branch does not hold the current commit: merge a correction first, then fetch and run '
+                      'proof on the default branch')
+    _, tasks_path = change_paths(repo_root, change_root)
+    shown, local = git(repo_root, 'show', f'HEAD:{tasks_path}'), change_root / 'tasks.md'
+    if shown.returncode or not local.is_file() or shown.stdout != local.read_text():
+        raise Refusal(f'{tasks_path} differs from the current commit: commit it first')
+    runs = read_runs(Path(args.runs), secrets=False)  # matched before any filter: tasks.md holds each command
+    if not runs:
+        raise Refusal('--runs holds no run: nothing to record')
     commands = {task.number: verify_commands_of(task.body) for task in proof_tasks(change_root)}
     ran: dict[str, tuple[str, int]] = {}
-    for code, command in read_runs(Path(args.runs), secrets=False):  # matched first: tasks.md holds each command
+    for code, command in runs:
         numbers = [number for number, held in commands.items() if held == [squash(command)]]
         if not numbers:
             raise Refusal(f'--runs names a command that no proof task holds: {filtered(squash(command))}')
@@ -2080,6 +2105,8 @@ def proof(args) -> int:
         if row['task'] in ran:
             command, code = ran[row['task']]
             row.update(ran=command, exit=str(code), commit=current)
+            if squash(row['reviewed']) != command:
+                print(f'proof task {row["task"]}: the command that ran differs from the reviewed command; read both in review.md')
     review.write_text(replace_section(text, '## Post-merge proofs', table_lines(PROOF_COLUMNS, rows)))
     for row in rows:
         result = f'exit {row["exit"]} at {row["commit"][:12]}' if row['exit'] else 'no run yet'

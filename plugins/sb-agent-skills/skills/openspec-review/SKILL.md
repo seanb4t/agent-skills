@@ -535,6 +535,8 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merg
 
 It writes each command, exit code and commit into the table. It starts no
 agent. A task with no line stays empty, and a later run replaces a failed one.
-If a command is wrong, correct it in `tasks.md`, commit, and run `proof` with
-the new command. The table keeps the reviewed command beside the one that ran.
+If a command is wrong, correct it in `tasks.md` and merge the correction through
+a pull request. Then start this step again, with the new command. `proof` refuses
+a commit that the default branch does not hold. The table keeps the reviewed
+command beside the one that ran, and `proof` says when the two differ.
 Commit `review.md` through a pull request, then archive.

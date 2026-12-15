@@ -30,7 +30,8 @@ Its own rules, one per thing OpenSpec does not check:
   covers           each task has a `Covers:` list of requirement names of the change, split by `;`, or
                    `none`
   proof            each task under a `## Post-merge` heading holds exactly one `Verify with` command and
-                   covers at least one requirement
+                   covers at least one requirement, and no other task has its number. Each such group holds a
+                   task, and each list item of the group is read as one
   untasked         each ADDED or MODIFIED requirement is named by a task's `Covers:`
   verify           each task holds `Verify with` and a backticked command
   breaking         a REMOVED requirement needs `BREAKING` in proposal.md
@@ -51,7 +52,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from openspec_review_lib import COVERS, covers_of, tasks_of, verify_commands_of  # noqa: E402
+from openspec_review_lib import COVERS, covers_of, post_merge_problems, tasks_of, verify_commands_of  # noqa: E402
 
 DESIGN_SECTIONS = ('## Requirement map', '## Reuse', '## Invariants', '## Not covered')
 CHECKED_OPERATIONS = ('ADDED', 'MODIFIED')  # the requirements that need a map row and a task
@@ -62,7 +63,7 @@ GOAL = re.compile(r'^goal:[ \t]*(.*)$', re.M)
 DECISION = re.compile(r'\bD(\d+)\b')
 DECISION_HEADING = re.compile(r'^###\s+D(\d+)\b', re.M)
 INVARIANT = re.compile(r'^(I\d+):')
-VERIFY = re.compile(r'\bVerify with\b[^`]*`[^`]+`', re.I)
+VERIFY = re.compile(r'\bVerify\s+with\b[^`]*`[^`]+`', re.I)
 TOKEN = re.compile(r'`([^`\n]+)`')
 MARKER = re.compile(r'\((?:new|removed)\)')
 COMMENT = re.compile(r'<!--.*?-->', re.S)  # a template's placeholder answers nothing
@@ -255,7 +256,13 @@ def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
     if not path.is_file():
         return [out('covers', 'tasks.md', '-', 'tasks.md is missing')]
     lines, covered = [], set()
-    for task in tasks_of(path.read_text()):
+    text = path.read_text()
+    tasks = tasks_of(text)
+    lines += [out('proof', 'tasks.md', '-', problem) for problem in post_merge_problems(text)]
+    for number in sorted({task.number for task in tasks if task.proof}):
+        if sum(task.number == number for task in tasks) > 1:
+            lines.append(out('proof', 'tasks.md', number, 'another task has the same number as this proof task'))
+    for task in tasks:
         number, body = task.number, task.body
         covers = COVERS.search(body)
         listed = covers_of(body)

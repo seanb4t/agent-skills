@@ -331,11 +331,38 @@ class ProofTaskTests(SpecCheckBase):
         line, = self.lines('proof')
         self.assertTrue(line.startswith('proof tasks.md 2.1 '), line)
 
+    def test_a_list_item_that_is_no_task_in_the_proof_group(self):
+        for item in ('- [ ] 2.2. Run more.', '- [ ] run more', '* [ ] 2.2 run more', '- [ ] **2.2** run more'):
+            with self.subTest(item):
+                self.edit_group(f'{self.PROOF}{item}\n')
+                line, = self.lines('proof')
+                self.assertIn(item, line)
+
+    def edit_group(self, body):
+        path = self.change / 'tasks.md'
+        path.write_text(path.read_text().split('\n## 2. Post-merge')[0].rstrip('\n') + f'\n\n## 2. Post-merge\n\n{body}')
+
+    def test_a_heading_inside_a_fence_keeps_the_group(self):
+        two = self.PROOF.replace('2.1', '2.2').replace('`gate --live`', '`gate --live` and `gate --dry`')
+        self.group('2. Post-merge', f'{self.PROOF}\n```sh\n## not a heading\n```\n\n{two}')
+        line, = self.lines('proof')
+        self.assertTrue(line.startswith('proof tasks.md 2.2 '), line)
+
+    def test_a_proof_group_with_no_task(self):
+        self.group('2. Post-merge', 'Nothing yet.\n')
+        line, = self.lines('proof')
+        self.assertIn('holds no task', line)
+
+    def test_a_proof_task_that_repeats_a_number(self):
+        self.group('2. Post-merge', self.PROOF + self.PROOF)
+        line, = self.lines('proof')
+        self.assertIn('same number', line)
+
     def test_other_headings_hold_no_proof_task(self):
         two = self.PROOF.replace('`gate --live`', '`gate --live` and `gate --dry`')
         self.group('2. Checks before Post-merge', two)
         self.passes('proof')
-        self.group('3. Post-merge')
+        self.group('3. Post-merge', self.PROOF.replace('2.1', '3.1'))
         self.group('4. Docs', two.replace('2.1', '4.1'))
         self.passes('proof')
 

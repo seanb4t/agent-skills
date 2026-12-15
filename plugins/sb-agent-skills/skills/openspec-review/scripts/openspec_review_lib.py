@@ -147,7 +147,7 @@ TASK_LINE = re.compile(r'^- \[.\] (\d+(?:\.\d+)*)\s+(.*)$')
 TASK_GROUP = re.compile(r'^##(?!#)\s+(.*?)\s*$')
 POST_MERGE = re.compile(r'(?:\d+(?:\.\d+)*\.?\s+)?post-merge(?![\w-])', re.I)  # the title of the group of proof tasks
 COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
-VERIFY_WITH = re.compile(r'\bVerify with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
+VERIFY_WITH = re.compile(r'\bVerify\s+with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
 BACKTICKED = re.compile(r'`([^`\n]+)`')
 
 
@@ -165,9 +165,10 @@ def tasks_of(text: str) -> list[Task]:
     """Each task of TEXT, a tasks.md, in order. A task under a `## Post-merge` heading is a proof task."""
     found: list[list] = []
     proof = open_task = False
-    for index, line in enumerate(text.split('\n')):
+    lines = text.split('\n')
+    for index, (line, outside) in enumerate(zip(lines, prose_flags(lines))):
         match = TASK_LINE.match(line.rstrip('\r'))
-        group = TASK_GROUP.match(line)
+        group = TASK_GROUP.match(line) if outside else None  # a `##` line of a fence is no heading
         if match:
             found.append([match.group(1), match.group(2).strip(), proof, [index]])
             open_task = True
@@ -179,6 +180,35 @@ def tasks_of(text: str) -> list[Task]:
             if group:
                 proof = bool(POST_MERGE.match(group.group(1)))
     return [Task(number, body, marked, tuple(lines)) for number, body, marked, lines in found]
+
+
+LIST_ITEM = re.compile(r'(?:[-*+]|\d+[.)])\s')  # a list item at the first column, so no sub-item of a task
+
+
+def post_merge_problems(text: str) -> list[str]:
+    """What makes a `## Post-merge` group of TEXT, a tasks.md, lose a proof: a list item that tasks_of() does not read
+    as a task, and a group with no task."""
+    problems: list[str] = []
+    title, held = None, 0
+
+    def close():
+        if title is not None and not held:
+            problems.append(f'the group `## {title}` holds no task')
+
+    lines = text.split('\n')
+    for line, outside in zip(lines, prose_flags(lines)):
+        if not outside:
+            continue
+        group = TASK_GROUP.match(line)
+        if group:
+            close()
+            title, held = (group.group(1), 0) if POST_MERGE.match(group.group(1)) else (None, 0)
+        elif title is not None and TASK_LINE.match(line.rstrip('\r')):
+            held += 1
+        elif title is not None and LIST_ITEM.match(line):
+            problems.append(f'`{line.strip()}` under `## {title}` is not read as a task; write `- [ ] <number> <text>`')
+    close()
+    return problems
 
 
 def covers_of(body: str) -> list[str] | None:
@@ -987,18 +1017,21 @@ def by_content_only(path: str, folder: str) -> bool:
     return path == EXEMPT_FILE or path.startswith(f'{folder}/')
 
 
-PROOF_COMMAND = re.compile(r'(\bVerify with\b[^`]*)`[^`]+`', re.I)
+PROOF_COMMAND = re.compile(r'(\bVerify\s+with\b[^`]*)`[^`]+`', re.I)
+COVERS_LABEL = re.compile(r'(\bCovers:)', re.I)
 
 
 def comparable_tasks(text: str) -> str:
-    """TEXT, a tasks.md, as the content rule compares it: each task mark cleared, and the command of each proof task
-    replaced by a fixed mark, so a command that is corrected after the merge keeps the review current."""
+    """TEXT, a tasks.md, as the content rule compares it: each task mark cleared, each proof task on one line, and the
+    command of a proof task, which stands before `Covers:`, replaced by a fixed mark. So a command that is corrected
+    after the merge keeps the review current, however its lines are wrapped."""
     lines = clear_task_marks(text).split('\n')
-    for task in tasks_of('\n'.join(lines)):
+    for task in reversed(tasks_of('\n'.join(lines))):  # from the last one, so an earlier index stays right
         if task.proof:
-            first, last = task.lines[0], task.lines[-1] + 1
-            masked = PROOF_COMMAND.sub(r'\1`proof`', '\n'.join(lines[first:last]), count=1)
-            lines[first:last] = masked.split('\n') + [''] * (last - first - 1 - masked.count('\n'))
+            joined = ' '.join([lines[task.lines[0]].rstrip(), *(lines[index].strip() for index in task.lines[1:])])
+            parts = COVERS_LABEL.split(joined, maxsplit=1)
+            parts[0] = PROOF_COMMAND.sub(r'\1`proof`', parts[0], count=1)
+            lines[task.lines[0]:task.lines[-1] + 1] = [''.join(parts)]
     return '\n'.join(lines)
 
 
@@ -1022,7 +1055,7 @@ def change_paths(repo_root: Path, change_root: Path) -> tuple[str, str]:
 
 def reviewed_files(repo_root: Path, change_root: Path, head: str, default_branch: str) -> list[dict]:
     """One row for each file of covered_files() at HEAD, with its content_id(): the tasks.md of the change by its
-    text with the marks cleared, and `absent` for a covered file that HEAD lacks. A file that by_content_only() does
+    comparable_tasks(), and `absent` for a covered file that HEAD lacks. A file that by_content_only() does
     not name also has its patch_id() from the merge base. Raises ValueError when git fails or HEAD has no merge base with
     DEFAULT_BRANCH, so a record always holds the files of the change."""
     review, tasks = change_paths(repo_root, change_root)
@@ -1063,7 +1096,7 @@ def change_dir_files(repo_root: Path, change_root: Path, revs, also=()) -> list[
 
 def change_dir_rows(repo_root: Path, change_root: Path, head: str) -> list[dict]:
     """One row for each file of change_dir_files() at HEAD, with its content_id(): the tasks.md of the change by its
-    text with the marks cleared. Raises ValueError when git fails."""
+    comparable_tasks(). Raises ValueError when git fails."""
     _, tasks = change_paths(repo_root, change_root)
     return [{'path': path, 'content': content_id(repo_root, head, path, marks=path == tasks)}
             for path in change_dir_files(repo_root, change_root, (head,))]

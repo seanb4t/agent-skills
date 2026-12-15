@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A post-merge group holds the proof tasks
-A task under a `##` heading of `tasks.md` whose title begins `Post-merge`, after an optional group number, is a proof task. `spec_check.py` SHALL fail a proof task that does not hold exactly one `Verify with` command, or that covers no requirement.
+A task under a `##` heading of `tasks.md` whose title begins `Post-merge`, after an optional group number, is a proof task. `spec_check.py` SHALL fail a proof task that does not hold exactly one `Verify with` command, or that covers no requirement. It SHALL also fail a list item of a post-merge group that is not read as a task, a group with no task, and a proof task whose number another task has.
 
 #### Scenario: A complete proof group
 - **WHEN** each task under `## 3. Post-merge` holds one command and names a requirement in `Covers:`
@@ -43,7 +43,7 @@ A task under a `##` heading of `tasks.md` whose title begins `Post-merge`, after
 - **THEN** it tells the controller to run no command of a proof task in the implementation phase
 
 ### Requirement: The merge accepts a post-merge row only for its proof task
-IF a matrix row has status `post-merge`, and `covered_by` does not name a proof task that covers a requirement with that scenario, THEN the merge SHALL add a `blocker` row. A retry SHALL keep the status of a row that it does not grade again.
+IF a matrix row has status `post-merge`, and `covered_by` does not name a proof task that covers each requirement with that scenario, THEN the merge SHALL add a `blocker` row. A retry SHALL keep the status of a row that it does not grade again.
 
 #### Scenario: A retry keeps a post-merge row
 - **WHEN** a retry grades another requirement than the one of a `post-merge` row
@@ -73,7 +73,7 @@ The implementation merge SHALL write `## Post-merge proofs` in `review.md` with 
 - **THEN** `review.md` has no `## Post-merge proofs` section
 
 ### Requirement: The proof command records a run after the change lands
-`review_merge.py proof` SHALL read `<exit code> <command>` lines from `--runs`, and match them before any secret filter. For each proof task whose command has a line, it SHALL record that command, the exit code of the last such line and the current commit. It SHALL refuse, and write nothing, unless the current commit descends from the landing commit on the default branch.
+`review_merge.py proof` SHALL read `<exit code> <command>` lines from `--runs`, and match them before any secret filter. For each proof task whose command has a line, it SHALL record that command, the exit code of the last such line and the current commit. It SHALL refuse, and write nothing, unless the current commit descends from the landing commit on the default branch, the default branch holds the current commit, `tasks.md` is committed, and `--runs` holds a line.
 
 #### Scenario: Before the merge
 - **WHEN** `proof` runs on the branch of the change, and the default branch holds no landing commit
@@ -112,7 +112,7 @@ The implementation merge SHALL write `## Post-merge proofs` in `review.md` with 
 - **THEN** its row holds exit code 1
 
 ### Requirement: The gate asks for each proof
-The gate SHALL deny an archive unless each proof task of `tasks.md` has a row with exit code 0, the command that the task holds now with white space joined, and a commit that descends from the landing commit and that the current commit descends from.
+The gate SHALL deny an archive unless each proof task of `tasks.md` has a row with exit code 0, the command that the task holds now with white space joined, and a commit that descends from the landing commit and that the current commit descends from. It SHALL also deny while `review.md` lists a proof task that `tasks.md` at the current commit does not hold, or a post-merge group holds a list item that is not read as a task.
 
 #### Scenario: No proof yet
 - **WHEN** the change landed, and no row holds a result
