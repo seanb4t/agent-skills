@@ -153,7 +153,7 @@ An evidence item has one of three forms, with no other key.
 | `artifact`, `heading`, `quote` | a change artifact. `artifact` is the path under the change root, such as `design.md`. `heading` is the heading line without its leading hashes |
 | `dependency`, `path`, `line`, `quote` | a file of a pinned dependency. `dependency` is the module and its version as `<module>@<version>`. `path` is the path inside the module |
 
-A matrix row has exactly the keys `scenario`, `covered_by` and `status`, and a `reason` if you need one. `status` is the word `covered`, `partial` or `missing`, a string. It is never a boolean, and no key is named `covered`. `scenario` is the text of the `#### Scenario:` heading alone, with no capability name and no other prefix. Only the merge of the controller writes `verified`.
+A matrix row has exactly the keys `scenario`, `covered_by` and `status`, and a `reason` if you need one. `status` is the word `covered`, `partial`, `missing` or `post-merge`, a string. It is never a boolean, and no key is named `covered`. `scenario` is the text of the `#### Scenario:` heading alone, with no capability name and no other prefix. Only the merge of the controller writes `verified`.
 
 `osr-verify` grades matrix rows by this table:
 
@@ -165,6 +165,8 @@ A scenario is not covered because a test has its name. A scenario about
 model-driven behavior (what an agent reports, what the controller writes)
 has no unit test. If a recorded run on a fixture proves it, grade it
 `partial`. If no record exists, grade it `missing`.
+
+A scenario that only a proof task can prove has the status `post-merge`, and its `covered_by` is the number of that task.
 
 A complete example:
 

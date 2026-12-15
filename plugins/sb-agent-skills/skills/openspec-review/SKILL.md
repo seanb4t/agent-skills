@@ -308,7 +308,8 @@ The tests run twice, and you write every run to
 `<handoff-dir>/verification-runs.txt`, one line each: `<exit code> <command>`.
 
 1. Before the agent, so that `osr-verify` reads the results: run the
-   `Verify with` command of each task of `tasks.md`. In a retry, also run
+   `Verify with` command of each task of `tasks.md`. Run no command of a proof
+   task: a task under a `## Post-merge` heading runs after the merge. In a retry, also run
    each test of the `## Coverage matrix` of `review.md` with status
    `covered` or `partial`.
 2. After the agents: read the `matrix` of `osr-verify.json`, or of every

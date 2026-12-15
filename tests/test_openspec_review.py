@@ -24,7 +24,8 @@ SLACK_SHORT = 'xoxb' + '-1234567890-abc'
 OPENSSH_KEY = '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----'
 RSA_KEY = '-----BEGIN ' + 'RSA PRIVATE KEY-----'
 JWT = 'eyJhbGciOiJIUzI1NiJ9' + '.eyJzdWIiOiIxIn0.sig'
-REVIEW_LINE = 'Before the final task group, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker.'
+REVIEW_LINE = ('After the last task outside the post-merge group, and before the change merges, run /sb-agent-skills:openspec-review <change> implementation '
+               'and treat changes-requested as a blocker.')
 
 
 def package_schema_dir():
@@ -351,6 +352,32 @@ class AgentContractTests(unittest.TestCase):
         models = {name: entry['claude']['model'] for name, entry in self.osr().items()}
         self.assertEqual(models, {'osr-verify': 'opus', 'osr-plan-approach': 'opus', 'osr-plan-fit': 'sonnet',
                                   'osr-plan-edges': 'opus'})
+
+    def rendered(self, name):
+        return (ROOT / f'plugins/sb-agent-skills/agents/{name}.md').read_text()
+
+    def test_the_verify_agent_holds_the_post_merge_rule(self):
+        text = self.rendered('osr-verify')
+        self.assertIn('A proof task is a task under a `## Post-merge` heading of `tasks.md`.', text)
+        self.assertIn('write its matrix row with status `post-merge`', text)
+        self.assertIn('Grade the code as for any other requirement.', text)
+        self.assertIn('each untested scenario has a `post-merge` row, the grade is `MET`', text)
+        self.assertIn('`covered`, `partial`, `missing` or `post-merge`', text)
+
+    def test_the_edges_agent_counts_a_proof_task_as_a_proof(self):
+        self.assertIn('is a planned proof of the scenarios that it covers', self.rendered('osr-plan-edges'))
+
+    def test_the_skill_runs_no_proof_before_the_merge(self):
+        skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
+        self.assertIn('Run no command of a proof task', skill)
+
+    def test_the_guidance_places_the_review_before_the_merge(self):
+        setup = SCRIPTS.parents[1] / 'openspec-review-setup/SKILL.md'
+        for path in (FORK / 'schema.yaml', setup):
+            with self.subTest(path.name):
+                text = ' '.join(path.read_text().split())
+                self.assertIn('After the last task outside the post-merge group', text)
+                self.assertNotIn('final task group', text)
 
     def test_the_controller_time_passes_the_generated_at_rule(self):
         skill = (SCRIPTS.parent / 'SKILL.md').read_text()

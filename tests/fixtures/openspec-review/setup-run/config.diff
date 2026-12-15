@@ -16,7 +16,7 @@ index de2a267..e9eb2a4 100644
 +operations:
 +  apply:
 +    guidance:
-+      - Before the final task group, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker
++      - After the last task outside the post-merge group, and before the change merges, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker
 +  archive:
 +    guidance:
 +      - Archive only with an implementation-phase review.md whose verdict is not changes-requested; the sb plugin's gate refuses otherwise
