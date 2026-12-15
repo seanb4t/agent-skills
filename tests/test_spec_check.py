@@ -332,7 +332,7 @@ class ProofTaskTests(SpecCheckBase):
         self.assertTrue(line.startswith('proof tasks.md 2.1 '), line)
 
     def test_a_list_item_that_is_no_task_in_the_proof_group(self):
-        for item in ('- [ ] 2.2. Run more.', '- [ ] run more', '* [ ] 2.2 run more', '- [ ] **2.2** run more'):
+        for item in ('- [ ] 2.2. Run more.', '- [ ] run more', '* [ ] 2.2 run more', '- [ ] **2.2** run more', '-[ ] 2.2 run more'):
             with self.subTest(item):
                 self.edit_group(f'{self.PROOF}{item}\n')
                 line, = self.lines('proof')

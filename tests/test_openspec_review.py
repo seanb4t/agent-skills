@@ -5590,6 +5590,11 @@ class GateTests(unittest.TestCase):
         self.tasks_after_review('Verify\n  with `live\n  --check`.', 'Verify\n  with `live --check --wait`.')
         self.assertIsNone(self.stale())
 
+    def test_a_corrected_command_of_a_task_that_names_covers_first_is_not_stale(self):
+        self.PROOF_TASKS = self.PROOF_TASKS.replace('2.1 prove.', '2.1 Check the `Covers:` names.')
+        self.tasks_after_review('`live --check`', '`live --check --wait`')
+        self.assertIsNone(self.stale())
+
     def test_a_span_after_covers_is_reviewed_content(self):
         self.PROOF_TASKS = self.PROOF_TASKS.replace('`live --check`. Covers: One', 'the run. Covers: `One`')
         self.tasks_after_review('Covers: `One`', 'Covers: `Two`')

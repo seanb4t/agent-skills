@@ -182,7 +182,7 @@ def tasks_of(text: str) -> list[Task]:
     return [Task(number, body, marked, tuple(lines)) for number, body, marked, lines in found]
 
 
-LIST_ITEM = re.compile(r'(?:[-*+]|\d+[.)])\s')  # a list item at the first column, so no sub-item of a task
+LIST_ITEM = re.compile(r'(?:[-*+]|\d+[.)])\s|[-*+]\[')  # a list item at the first column, so no sub-item of a task
 
 
 def post_merge_problems(text: str) -> list[str]:
@@ -1018,7 +1018,6 @@ def by_content_only(path: str, folder: str) -> bool:
 
 
 PROOF_COMMAND = re.compile(r'(\bVerify\s+with\b[^`]*)`[^`]+`', re.I)
-COVERS_LABEL = re.compile(r'(\bCovers:)', re.I)
 
 
 def comparable_tasks(text: str) -> str:
@@ -1029,9 +1028,9 @@ def comparable_tasks(text: str) -> str:
     for task in reversed(tasks_of('\n'.join(lines))):  # from the last one, so an earlier index stays right
         if task.proof:
             joined = ' '.join([lines[task.lines[0]].rstrip(), *(lines[index].strip() for index in task.lines[1:])])
-            parts = COVERS_LABEL.split(joined, maxsplit=1)
-            parts[0] = PROOF_COMMAND.sub(r'\1`proof`', parts[0], count=1)
-            lines[task.lines[0]:task.lines[-1] + 1] = [''.join(parts)]
+            covers = COVERS.search(joined)  # the list of the task starts at its last Covers:, as covers_of() reads it
+            end = covers.start(1) if covers else len(joined)
+            lines[task.lines[0]:task.lines[-1] + 1] = [PROOF_COMMAND.sub(r'\1`proof`', joined[:end], count=1) + joined[end:]]
     return '\n'.join(lines)
 
 
