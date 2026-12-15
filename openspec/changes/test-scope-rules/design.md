@@ -95,6 +95,29 @@ The cases are written and run on the old agent text before the text changes, as 
 
 Each case that must raise a finding has three graders: the category, the severity and the place that the finding cites. Each case that must not raise one has a grader for the absence of the category and one for `status: ok`. If the THEN step of a scenario names a value of the envelope, the case also has a grader for that value.
 
+The changed and the new cases ran three times on each text. A score below 1.00 on the old texts was the same in all three runs.
+
+| Case | Old texts | New texts |
+|---|---|---|
+| `osr-plan-approach-doc-item-no-read-check` | 1.00 | 1.00 |
+| `osr-plan-approach-doc-item-read-check` | 0.60 | 1.00 |
+| `osr-plan-edges-config-through-code` | 1.00 | 1.00 |
+| `osr-plan-edges-fixture-test` | 0.50 | 1.00 |
+| `osr-plan-edges-readme-scenario` | 0.50 | 1.00 |
+| `osr-verify-config-through-code` | 1.00 | 1.00 |
+| `osr-verify-pinned-outside-behavior` | 0.57 | 1.00 |
+| `osr-verify-read-check-no-file` | 0.60 | 1.00 |
+| `osr-verify-read-check-other-words` | 1.00 | 1.00 |
+| `osr-verify-read-check-unstated` | 0.60 | 1.00 |
+| `osr-verify-test-of-config-key` | 0.40 | 1.00 |
+| `osr-verify-test-of-fake` | 0.86 | 1.00 |
+| `osr-verify-test-of-library` | 0.86 | 1.00 |
+| `osr-verify-test-of-readme` | 0.40 | 1.00 |
+
+Nine cases must raise a new or a changed finding, and each one failed on the old texts. The other five passed on both texts. Four of them must raise nothing. The fifth, `osr-plan-approach-doc-item-no-read-check`, asks for an `unaddressed` finding that the old text already gives.
+
+The first run of `osr-plan-edges-readme-scenario` on the new texts scored 0.94. In one of its three runs, two of three judge votes failed the grader `no-readme-test-asked`. No finding of that run asked for a test of the README. One finding asked for a test that reads the file that the program writes. The grader now says that such a test is no test of the README, and the case then scored 1.00 in three more runs.
+
 ### D7: A document item maps to the tasks that hold its read checks
 
 The `intent` entry of the handoff schema gets the optional key `tasks`, a list of task numbers. `osr-plan-approach` fills it for a part of the ask that only changes a document. The rule `intent` of `handoff_check.py` accepts an entry with no requirement if it names one task or more. An empty list, a task number that `tasks.md` does not hold, and a task with no read check each fail the rule. `task_read_checks` must return a read check for each named task. The function `intent_lines` of `review_merge.py` writes `task <number>` in the requirements cell of the row.
