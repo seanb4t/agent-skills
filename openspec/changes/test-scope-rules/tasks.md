@@ -18,7 +18,7 @@
 
 - [x] 3.1 Set `not-our-code` to `blocker` in `verify_categories` of the handoff schema. In `agents/bodies/osr-verify.md`, move it to `blocker` and name the three kinds. Remove the sentence about outside behavior, and name the two allowed kinds of test. Run `mise run render`. Change `test_not_our_code`, and remove the assertions of `tests/test_suite_agents.py` on the changed sentences. Make sure that the test fails with the old severity. Verify with `mise run test tests/`. Covers: The verify pass checks that each new test can fail
 - [x] 3.2 Add the class `out-of-scope-test` to `agents/bodies/osr-plan-edges.md`, with the three kinds, the two allowed kinds, the two severities and the action. Add the sentence that no other finding asks for such a test. Run `mise run render`. Make sure that the rendered files are current. Verify with `mise run test tests/test_agent_definitions.py`. Verify by a read of `agents/bodies/osr-plan-edges.md`: it names the three kinds of test that are out of scope. Verify by a read of `agents/bodies/osr-plan-edges.md`: it allows a test that runs the code on a file that the code reads at run time. Covers: The edges reviewer reports a planned test that is out of scope
-- [ ] 3.3 After the operator approves the cost, run each `osr-verify`, `osr-plan-edges` and `osr-plan-approach` case three times on the new agent texts. Record the scores in D6 of `design.md`. Make sure that no case scores lower than on the old texts, and report each case below 3 of 3. Verify with `mise run eval 'osr-*'`. Covers: The verify pass reads each read check; A document item maps to the tasks that hold its read checks; The edges reviewer reports a planned test that is out of scope; The verify pass checks that each new test can fail
+- [x] 3.3 After the operator approves the cost, run each `osr-verify`, `osr-plan-edges` and `osr-plan-approach` case three times on the new agent texts. Record the scores in D6 of `design.md`. Make sure that no case scores lower than on the old texts, and report each case below 3 of 3. Verify with `mise run eval 'osr-*'`. Covers: The verify pass reads each read check; A document item maps to the tasks that hold its read checks; The edges reviewer reports a planned test that is out of scope; The verify pass checks that each new test can fail
 
 ## 4. The lint
 
@@ -33,4 +33,4 @@
 ## 6. Integration
 
 - [x] 6.1 Run each check, as CI does. Make sure that every check passes. Verify with `mise run check`. Covers: none
-- [ ] 6.2 Run /sb-agent-skills:openspec-review test-scope-rules implementation. Make sure that the verdict is not `changes-requested`. Verify with `openspec validate test-scope-rules --strict`. Covers: none
+- [x] 6.2 Run /sb-agent-skills:openspec-review test-scope-rules implementation. Make sure that the verdict is not `changes-requested`. Verify with `openspec validate test-scope-rules --strict`. Covers: none
