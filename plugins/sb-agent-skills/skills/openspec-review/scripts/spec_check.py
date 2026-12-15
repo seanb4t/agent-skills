@@ -52,7 +52,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from openspec_review_lib import COVERS, covers_of, post_merge_problems, tasks_of, verify_commands_of  # noqa: E402
+from openspec_review_lib import (  # noqa: E402
+    COVERS, covers_of, post_merge_problems, read_checks_of, tasks_of, verify_commands_of,
+)
 
 DESIGN_SECTIONS = ('## Requirement map', '## Reuse', '## Invariants', '## Not covered')
 CHECKED_OPERATIONS = ('ADDED', 'MODIFIED')  # the requirements that need a map row and a task
@@ -277,8 +279,13 @@ def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
                 if name not in names:
                     lines.append(out('covers', 'tasks.md', number, f'Covers: names "{name}", which is no requirement of the change'))
                 covered.add(name)
-        if not VERIFY.search(body[:covers.start(1)] if covers else body):
-            lines.append(out('verify', 'tasks.md', number, 'the task holds no `Verify with` and a backticked command'))
+        checks = read_checks_of(task)
+        if not all(check.whole for check in checks):
+            lines.append(out('verify', 'tasks.md', number, 'a read check holds `Verify by a read of`, a path in backticks, '
+                             'a colon and a statement'))
+        elif not checks and not VERIFY.search(body[:covers.start(1)] if covers else body):
+            lines.append(out('verify', 'tasks.md', number, 'the task holds no `Verify with` and a backticked command, and '
+                             'no read check'))
         if task.proof:
             commands = len(verify_commands_of(body))
             if commands != 1:

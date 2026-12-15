@@ -19,6 +19,7 @@
   "deep": {"lens": "second-opinion", "agent": "osr-second-opinion"},
   "verify_categories": {
     "open-task": {"severity": "blocker", "consequence": "unmet-requirement"},
+    "unstated-document": {"severity": "blocker", "consequence": "unmet-requirement"},
     "decision-drift": {"severity": "should-fix", "consequence": "drift"},
     "invariant-elsewhere": {"severity": "blocker", "consequence": "wrong-behaviour"},
     "mock-echo": {"severity": "blocker", "consequence": "false-test", "test": true},
@@ -173,7 +174,8 @@
       "properties": {
         "item": {"type": "string", "minLength": 1},
         "source": {"enum": ["goal", "what-changes"]},
-        "requirements": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        "requirements": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "tasks": {"type": "array", "items": {"type": "string", "minLength": 1}}
       }
     },
     "row": {

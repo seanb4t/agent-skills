@@ -147,7 +147,10 @@ TASK_LINE = re.compile(r'^- \[.\] (\d+(?:\.\d+)*)\s+(.*)$')
 TASK_GROUP = re.compile(r'^##(?!#)\s+(.*?)\s*$')
 POST_MERGE = re.compile(r'(?:\d+(?:\.\d+)*\.?\s+)?post-merge(?![\w-])', re.I)  # the title of the group of proof tasks
 COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
-VERIFY_WITH = re.compile(r'\bVerify\s+with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
+TASK_PART_END = r'(?=\bVerify\s+by\s+a\s+read\s+of\b|\bVerify\s+with\b|\bCovers:|$)'  # where one verification of a task ends
+VERIFY_WITH = re.compile(r'\bVerify\s+with\b(.*?)' + TASK_PART_END, re.I | re.S)
+READ_CHECK = re.compile(r'\bVerify\s+by\s+a\s+read\s+of\b(.*?)' + TASK_PART_END, re.I | re.S)
+READ_CHECK_PARTS = re.compile(r'\s*`([^`\n]+)`\s*(?::(.*))?', re.S)  # the path, then a colon and the statement
 BACKTICKED = re.compile(r'`([^`\n]+)`')
 
 
@@ -221,9 +224,42 @@ def covers_of(body: str) -> list[str] | None:
 
 
 def verify_commands_of(body: str) -> list[str]:
-    """The backticked commands after `Verify with` in one task, each run of white space as one space."""
-    verify = VERIFY_WITH.search(body)
-    return [squash(span) for span in BACKTICKED.findall(verify.group(1))] if verify else []
+    """The backticked commands after each `Verify with` in one task, each run of white space as one space. A read check
+    ends the commands before it, so its path is no command."""
+    return [squash(span) for verify in VERIFY_WITH.finditer(body) for span in BACKTICKED.findall(verify.group(1))]
+
+
+@dataclass(frozen=True)
+class ReadCheck:
+    """One read check of a task: the task number, the path of the document and the statement that the document must
+    make. The path or the statement is empty when the read check does not hold it."""
+    task: str
+    path: str
+    statement: str
+
+    @property
+    def whole(self) -> bool:
+        return bool(self.path) and bool(re.search(r'\w', self.statement))
+
+
+def read_checks_of(task: Task) -> list[ReadCheck]:
+    """The read checks of one task: `Verify by a read of`, a path in backticks, a colon and a statement. A statement
+    ends before the next verification and before `Covers:`."""
+    checks = []
+    for found in READ_CHECK.finditer(task.body):
+        parts = READ_CHECK_PARTS.match(found.group(1))
+        checks.append(ReadCheck(task.number, parts.group(1).strip() if parts else '',
+                                squash(parts.group(2) or '') if parts else ''))
+    return checks
+
+
+def task_read_checks(change_root: Path) -> list[ReadCheck]:
+    """The read checks of each task of the change's tasks.md, in order. A missing tasks.md gives none."""
+    try:
+        text = (change_root / 'tasks.md').read_text(errors='replace')
+    except OSError:
+        return []
+    return [check for task in tasks_of(text) for check in read_checks_of(task)]
 
 
 PROOF_COLUMNS = ('task', 'requirements', 'reviewed', 'ran', 'exit', 'commit')

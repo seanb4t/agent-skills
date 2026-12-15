@@ -44,7 +44,7 @@ The alternative was an entry that `openspec-review-setup` writes into `openspec/
 
 A read check is one sentence of a task: `Verify by a read of`, a path in backticks, a colon and a statement. An example is ``Verify by a read of `README.md`: it says how to turn the export on.`` A task can hold a command, read checks, or both. A task that only changes a document has `Covers: none`.
 
-`openspec_review_lib.py` gets the function `task_read_checks`, next to `task_verify_commands`. It returns the task number, the path and the statement of each read check. It reads the joined body of each task, so it finds a read check on an indented continuation line. For that, `tasks_of` moves from `spec_check.py` into `openspec_review_lib.py`. A statement ends before the next `Verify` and before `Covers:`, so `Covers: none` is never a statement. The rule `verify` of `spec_check.py` passes a task that holds a command or a read check. It refuses a read check with no statement.
+`openspec_review_lib.py` gets the function `task_read_checks`, next to `task_verify_commands`. It returns the task number, the path and the statement of each read check. It reads the joined body of each task from `tasks_of`, so it finds a read check on an indented continuation line. A statement ends before the next `Verify` and before `Covers:`, so `Covers: none` is never a statement. `verify_commands_of` ends the commands of a task at a read check, so the path of a read check is never a command. The rule `verify` of `spec_check.py` passes a task that holds a command or a read check. It refuses a read check with no statement.
 
 The statement says what the reader learns, not which words the document holds. So a person can reword the document later, and nothing fails.
 
@@ -143,7 +143,7 @@ No part of this change calls engram, codegraph or GitHub. If the variable `SB_AG
 
 - The schema text follows the additions in `plugins/sb-agent-skills/schemas/spec-driven-reviewed/schema.yaml`.
 - The house rule is in `plugins/sb-agent-skills/skills/house-rules/SKILL.md`.
-- `task_read_checks` follows `task_verify_commands` in `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`. It uses `tasks_of`, which moves there from `spec_check.py`. `plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py` and `handoff_check.py` both call it.
+- `task_read_checks` follows `task_verify_commands` in `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`. It uses `tasks_of` of that file. `plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py` and `handoff_check.py` both call it.
 - The agent texts are `agents/bodies/osr-plan-approach.md`, `agents/bodies/osr-plan-edges.md` and `agents/bodies/osr-verify.md`. `scripts/render_agents.py` writes the files of the plugin from them.
 - The severities of `not-our-code` and `unstated-document` are in `plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json`. `plugins/sb-agent-skills/skills/openspec-review/scripts/handoff_check.py` already holds a finding to the severity of its category.
 - The intent table is `intent_lines` in `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`.

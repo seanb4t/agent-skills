@@ -305,6 +305,40 @@ class TaskTests(SpecCheckBase):
         self.edit('tasks.md', ' Verify with `pytest tests/test_gate.py -k no_head`.', '\n  Verify with `pytest tests/test_gate.py -k no_head`.')
         self.passes('verify')
 
+    COMMAND = ' Verify with `pytest tests/test_gate.py -k no_head`.'
+    READ = ' Verify by a read of `README.md`: it says how to turn the export on.'
+
+    def test_a_read_check_alone(self):
+        self.edit('tasks.md', self.COMMAND, self.READ)
+        self.passes('verify')
+
+    def test_a_command_and_a_read_check(self):
+        self.edit('tasks.md', self.COMMAND, self.COMMAND + self.READ)
+        self.passes('verify')
+
+    def test_a_read_check_on_a_continuation_line(self):
+        self.edit('tasks.md', self.COMMAND, '\n ' + self.READ)
+        self.passes('verify')
+
+    def test_a_read_check_with_no_statement(self):
+        for read in (' Verify by a read of `README.md`.', ' Verify by a read of `README.md`:', ' Verify by a read of the README: it names the flag.'):
+            with self.subTest(read=read):
+                self.setUp()
+                self.edit('tasks.md', self.COMMAND, read)  # `Covers:` follows, so the second form reads `README.md`: Covers:
+                line, = self.lines('verify')
+                self.assertTrue(line.startswith('verify tasks.md 1.2 '), line)
+                self.assertIn('read check', line)
+
+    def test_a_command_beside_a_read_check_with_no_statement(self):
+        self.edit('tasks.md', self.COMMAND, self.COMMAND + ' Verify by a read of `README.md`.')
+        line, = self.lines('verify')
+        self.assertTrue(line.startswith('verify tasks.md 1.2 '), line)
+
+    def test_a_read_check_with_no_statement_after_a_whole_one(self):
+        self.edit('tasks.md', self.COMMAND, self.READ + ' Verify by a read of `docs/export.md`.')
+        line, = self.lines('verify')
+        self.assertTrue(line.startswith('verify tasks.md 1.2 '), line)
+
 
 class ProofTaskTests(SpecCheckBase):
     PROOF = f'- [ ] 2.1 Run the proof. Verify with `gate --live`. Covers: {STALE}\n'
