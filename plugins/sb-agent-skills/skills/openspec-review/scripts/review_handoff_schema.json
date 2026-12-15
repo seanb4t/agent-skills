@@ -30,7 +30,7 @@
     "masked-check": {"severity": "blocker", "consequence": "false-test", "test": true},
     "vacuous-gate": {"severity": "blocker", "consequence": "false-test", "test": true},
     "weak-assertion": {"severity": "should-fix", "consequence": "false-test", "test": true},
-    "not-our-code": {"severity": "should-fix", "consequence": "false-test", "test": true},
+    "not-our-code": {"severity": "blocker", "consequence": "false-test", "test": true},
     "unproven-wait": {"severity": "blocker", "consequence": "false-test", "test": true}
   },
   "lenses": {"spec-lint": "spe", "plan-approach": "pap", "plan-fit": "pfi", "plan-edges": "ped", "verify": "ver", "second-opinion": "sop"},

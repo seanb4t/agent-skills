@@ -196,7 +196,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         for category, severity in (('decision-drift', 'should-fix'), ('invariant-elsewhere', 'blocker'), ('open-task', 'blocker'),
                                    ('mock-echo', 'blocker'), ('tautology', 'blocker'), ('no-assertion', 'blocker'),
                                    ('disabled', 'blocker'), ('constant', 'blocker'), ('masked-check', 'blocker'),
-                                   ('vacuous-gate', 'blocker'), ('weak-assertion', 'should-fix'), ('not-our-code', 'should-fix')):
+                                   ('vacuous-gate', 'blocker'), ('weak-assertion', 'should-fix')):
             self.assertRegex(body, rf'\| `{category}` \| `{severity}` \|')
         self.assertIn('Write only the severities `blocker` and `should-fix`', text)
         self.assertIn('"The fix is small."', text)
@@ -218,8 +218,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         _, body = self.claude('osr-verify')
         self.assertIn('| `defect` | `blocker` when it breaks a requirement, a scenario or the ask, else `should-fix` |', body)
         self.assertIn('Without such a requirement or scenario, the input is never a `defect`.', body)
-        self.assertIn('Two kinds of test are not `not-our-code`: a test that runs the code of the project through a library, and a '
-                      'test that pins outside behavior which a requirement or `design.md` relies on.', body)
 
     def test_verify_names_what_a_wait_proves(self):
         _, body = self.claude('osr-verify')

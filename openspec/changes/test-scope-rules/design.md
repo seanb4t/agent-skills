@@ -164,6 +164,7 @@ None.
 - A read check that holds. The review records no line for it.
 - A test in a branch with no OpenSpec change that the lint does not nominate. One example is a test that reads a prose file through a helper of another file. Another is a test that names the file on one line and reads it on the next.
 - A test that asserts a phrase of a configuration file, in the lint. `doc-text-test` reads prose files only, and `osr-verify` judges that test.
+- A write that has the form of a read. `Path('notes.md').open('w')` and bats `cat > notes.md` each get a `doc-text-test` nomination, and the judge drops it.
 - A test in Ruby that reads a prose file. D5 names no read form for that language.
 - A changed line of a Rust unit test whose hunk holds no test attribute. An example is an edit in the middle of a long test function.
 - A Rust test that starts `cargo` on one line and gives it `test` on the next.

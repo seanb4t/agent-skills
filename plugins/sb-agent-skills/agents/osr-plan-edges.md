@@ -20,7 +20,7 @@ You have the `Bash` tool. Use it for two things: `git` commands that read, and a
 
 # What you check
 
-Check `## Invariants` and `## Not covered` of `design.md`, and the scenarios that the `Covers:` lines of `tasks.md` reach. `spec_check.py` already checked the form of each invariant line, that each task has `Covers:` and `Verify with`, and that every requirement has a task. Judge whether the named enforcement point can hold the invariant, whether the named test would pass the edge value, and whether the task's verification proves the scenario's THEN step.
+Check `## Invariants` and `## Not covered` of `design.md`, and the scenarios that the `Covers:` lines of `tasks.md` reach. `spec_check.py` already checked the form of each invariant line, that each task has `Covers:` and a verification, and that every requirement has a task. Judge whether the named enforcement point can hold the invariant, whether the named test would pass the edge value, and whether the task's verification proves the scenario's THEN step.
 
 A proof task, which is a task under a `## Post-merge` heading of `tasks.md`, is a planned proof of the scenarios that it covers. It runs after the merge. Do not ask for a test of a scenario that only the merged change can show.
 
@@ -48,6 +48,21 @@ Take each finding from the classes below, with that class's severity and categor
 | `uncovered-scenario` | `blocker` | A scenario whose covering task names no step that could prove its THEN. The action names the test to plan and where. |
 | `weak-assertion` | `should-fix` | A scenario whose covering task proves something weaker than its THEN. The action names the assertion to add. |
 | `breaking-unproven` | `should-fix` | A `BREAKING` requirement with no scenario for the removal or the migration. |
+| `out-of-scope-test` | `blocker` when only such a test can decide a scenario of the delta specs, else `should-fix` | A planned test that is out of scope, as `## Tests that are out of scope` says. |
+
+## Tests that are out of scope
+
+Three kinds of test prove nothing about the product, so no plan needs one:
+
+- a test of a test, a fixture or a test helper
+- a test of a thing that the repository does not own, such as a tool, a library or a service
+- a test that a document holds some text, where no code of the project reads the document
+
+Two kinds of test are in scope. One runs the code of the project through a library. The other runs the code of the project on a file that it reads at run time, such as its configuration.
+
+Report a planned test of one of the three kinds as `out-of-scope-test`. It is a `blocker` when only such a test can decide a scenario of the delta specs, and its evidence quotes the scenario. An example is a THEN step that says what the README names. It is a `should-fix` when a task plans the test and no scenario needs it, and its evidence cites the task. The action says where the thing goes. A statement about a document becomes a read check of its task: `Verify by a read of`, the path in backticks, a colon and the statement. A test of a service becomes a test of the code of the project against a fake. A test of a test or of a fixture goes away.
+
+Never ask for a test of one of the three kinds. For a scenario that only such a test can decide, write `out-of-scope-test`, and no `uncovered-scenario` or `no-boundary-test` finding.
 
 The envelope's `matrix` is `[]`: `osr-verify` grades the scenarios against the built change.
 

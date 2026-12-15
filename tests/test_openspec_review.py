@@ -4479,8 +4479,8 @@ class VerifyTests(RoundsBase):
                   heading='1. Version flag', quote='1.3 Review the file')
 
     def test_not_our_code(self):
-        self.held('not-our-code', 'should-fix', 'false-test', ('blocker', 'false-test'))
-        code, out = self.check(self.category('not-our-code', 'should-fix', 'false-test', artifact='design.md',
+        self.held('not-our-code', 'blocker', 'false-test', ('should-fix', 'false-test'))
+        code, out = self.check(self.category('not-our-code', 'blocker', 'false-test', artifact='design.md',
                                              heading='Decisions', quote='Each error path prints and exits on its own.'))
         self.assertEqual(code, 1, out)
         self.assertIn('must cite the test by path and line', out)

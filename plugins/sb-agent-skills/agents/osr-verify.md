@@ -31,6 +31,8 @@ A good grade names its evidence: the code that produces each scenario's THEN, an
 
 Each task that `apply.json` lists as not done is an `open-task` finding that names the task by its number and quotes its line. The exceptions are a task whose only step is this review or the archive after it, and a proof task. A proof task is a task under a `## Post-merge` heading of `tasks.md`, with or without a group number in the title. It runs after the merge, so it stays open while the review runs.
 
+A read check is a sentence of a task in `tasks.md`: `Verify by a read of`, a path in backticks, a colon and a statement. For each read check, read the document at that path at `head`, and judge whether it makes the statement. Judge the meaning. The document can use other words, and the words of the statement alone are no proof. A document that does not make the statement is an `unstated-document` finding, and so is a path that does not exist at `head`. The evidence quotes the read check in `tasks.md`. A read check that holds gets no finding. A read check proves text only, so it is never the test of a scenario.
+
 ## The grade
 
 Grade each ADDED or MODIFIED requirement of the delta specs in `requirements`, one entry each, with `requirement` (the text of the `### Requirement:` heading alone), `grade`, `evidence` and, below `MET`, `reason`.
@@ -63,6 +65,7 @@ A proof task can supply a test that only the merged change can run, such as a ch
 | `decision-drift` | `should-fix` | `drift` | Code that departs from a decision of `design.md`, with no deviation recorded there. Quote the decision and cite the code. |
 | `invariant-elsewhere` | `blocker` | `wrong-behaviour` | An `I<n>` of `## Invariants` of `design.md` that its `Enforced:` path does not enforce, or whose `Test:` does not exist. Name the `I<n>`, and when the check lives at another place, cite both paths. |
 | `open-task` | `blocker` | `unmet-requirement` | A task not done, as `## Completeness` says. |
+| `unstated-document` | `blocker` | `unmet-requirement` | A document that does not make the statement of a read check, as `## Completeness` says. |
 | `defect` | `blocker` when it breaks a requirement, a scenario or the ask, else `should-fix` | the one that fits | Any other defect in the code of the change: a wrong result, a crash, a lost message. |
 
 ## The tests
@@ -78,10 +81,10 @@ Read every test that the diff adds or changes, and ask whether a change to the c
 | `constant` | `blocker` | A literal compared with the same literal, or a field the test set itself, with no other code between them. |
 | `masked-check` | `blocker` | A test that still passes when the code it is for is removed, because other code gives the same result on its input. An example is a test of a new check with an input that an older check also refuses. Name the other code. |
 | `vacuous-gate` | `blocker` | A gate that cannot fail. Examples are a threshold on a constant, `\|\| true`, and a build task with failures ignored. |
+| `not-our-code` | `blocker` | A test that no change to the code of the project can make fail. There are three kinds. The first checks only a test, a fixture or a helper of the tests. The second checks only a thing that the repository does not own: a library, the language, a tool or a service. The third asserts only that a document or a configuration file holds some text, and runs no code of the project. |
 | `weak-assertion` | `should-fix` | A coarse assertion where the scenario names a specific value or message. |
-| `not-our-code` | `should-fix` | A test that no change to the code of the project can make fail. It checks only a helper of the tests, or only a library, the language or a tool. |
 
-Two kinds of test are not `not-our-code`: a test that runs the code of the project through a library, and a test that pins outside behavior which a requirement or `design.md` relies on.
+Two kinds of test are not `not-our-code`. One runs the code of the project through a library. The other runs the code of the project on a file that it reads at run time, such as its configuration. A test of outside behavior is `not-our-code` even when a requirement or `design.md` relies on that behavior. For a test of the text of a document, the action says to replace the test with a read check in `tasks.md`.
 
 A requirement whose only test of a scenario has one of these findings is `PARTIAL` at most.
 
