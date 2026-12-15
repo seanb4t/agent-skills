@@ -1,0 +1,31 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Nominations are separate from gates
+The script SHALL list, apart from the gates, lines it nominates for judgement: tests that appear to exercise third-party behaviour, tests that appear to test a test, tests that appear to read a prose document, and prose that appears not to follow the simple-english rules. Nominations SHALL carry no verdict; the skill SHALL send them to the typed-decisions capability or to the operator.
+
+#### Scenario: Third-party test
+- **WHEN** the diff adds a test that asserts the exit code of `terraform plan`
+- **THEN** the line appears under `nominations` with the reason `third-party-behaviour`, not under a gate
+
+#### Scenario: A test that imports a test
+- **WHEN** the diff adds `from test_export import build_rows` to a file whose name matches the test pattern
+- **THEN** the line appears under `nominations` with the reason `test-of-test`, not under a gate
+
+#### Scenario: A test that runs the test runner
+- **WHEN** the diff adds `subprocess.run(['pytest', 'tests/test_export.py'])` to a test file
+- **THEN** the line appears under `nominations` with the reason `test-of-test`
+
+#### Scenario: A test that reads a prose document
+- **WHEN** the diff adds `text = Path('README.md').read_text()` to a test file
+- **THEN** the line appears under `nominations` with the reason `doc-text-test`
+- **AND** the script exits 0
+
+#### Scenario: A test that writes a prose document
+- **WHEN** the diff adds `(tmp / 'notes.md').write_text('draft')` to a test file
+- **THEN** the report holds no `doc-text-test` nomination
+
+#### Scenario: A read of a prose document outside a test
+- **WHEN** the diff adds `text = Path('README.md').read_text()` to a file that does not match the test pattern
+- **THEN** the report holds no `doc-text-test` nomination
