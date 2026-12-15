@@ -317,6 +317,27 @@ class TestScopeScenarioTests(unittest.TestCase):
         diff = added('tests/test_notes.py', ["    open('notes.md', 'w')", "    open('notes.md', 'r')"])
         self.assertEqual(reasons(diff), [('tests/test_notes.py', 2, 'doc-text-test')])
 
+    def test_method_open_of_a_prose_document_to_write_is_not_nominated(self):
+        diff = added('tests/test_notes.py', ["    with (tmp / 'notes.md').open('w') as handle:", "    Path('README.md').open()"])
+        self.assertEqual(reasons(diff), [('tests/test_notes.py', 2, 'doc-text-test')])
+
+    def test_runner_name_as_an_argument_of_another_tool(self):
+        diff = added('tests/test_env.py', ["    proc = subprocess.run(['pip', 'install', 'pytest'])",
+                                           '    assert proc.returncode == 0'])
+        self.assertIn(('tests/test_env.py', 1, 'third-party-behaviour'), reasons(diff))
+
+    def test_tool_with_test_as_a_later_argument(self):
+        diff = added('tests/test_build.py', ["    subprocess.run(['cargo', 'build', '--features', 'test'])",
+                                             "    subprocess.run(['cargo', 'test'])"])
+        self.assertEqual(reasons(diff), [('tests/test_build.py', 2, 'test-of-test')])
+
+    def test_the_detail_names_what_was_matched(self):
+        diff = added('tests/test_a.py', ['from tests.test_export import build_rows', "    subprocess.run(['go', 'test', './...'])",
+                                         "    text = Path('README.md').read_text()"])
+        self.assertEqual([item['detail'] for item in rl.lint(diff, NOWHERE)['nominations']],
+                         ['imports the test module tests.test_export', 'starts the test runner go test',
+                          'reads the prose file README.md'])
+
     def test_open_with_the_mode_argument(self):
         diff = added('tests/test_notes.py', ["    open('notes.md', mode='w')", "    open('notes.md', mode='rb')"])
         self.assertEqual(reasons(diff), [('tests/test_notes.py', 2, 'doc-text-test')])
@@ -443,6 +464,11 @@ class TestOfTestTests(unittest.TestCase):
 
     def test_other_process_starts_pass(self):
         cases = [('tests/test_a.py', "    subprocess.run(['npm', 'install'], cwd=test_dir)"),
+                 ('tests/test_a.py', "    subprocess.run(['npm', 'publish', '--tag', 'test'])"),
+                 ('tests/test_a.py', "    subprocess.run(['go', 'vet', './...'], env={'MODE': 'test'})"),
+                 ('tests/test_a.py', "    subprocess.run(['pip', 'install', 'pytest-cov'])"),
+                 ('tests/test_a.py', "    subprocess.run(['gofmt', '-l', 'test'])"),
+                 ('pkg/a_test.go', '\tout, err := exec.Command("go", "run", "testdata/gen.go").CombinedOutput()'),
                  ('tests/test_a.py', "    subprocess.run(['git', 'add', 'tests/test_pytest_plugin.py'])"),
                  ('tests/test_a.py', "    subprocess.run([sys.executable, 'scripts/export.py', 'test'])"),
                  ('tests/test_a.py', "    subprocess.run([sys.executable, 'scripts/not_pytest'])"),
@@ -465,6 +491,8 @@ class DocTextTests(unittest.TestCase):
 
     def test_read_forms_of_every_language(self):
         cases = [('tests/test_a.py', "    with open(ROOT / 'LICENSE') as handle:"),
+                 ('tests/test_a.py', "    text = Path('README.md').open(encoding='utf-8').read()"),
+                 ('tests/test_a.py', "    with io.open('README.md', 'r') as handle:"),
                  ('tests/test_a.py', "    open(os.path.join(ROOT, 'docs', 'a.rst'), 'rb')"),
                  ('tests/test_a.py', '    open(os.path.join(ROOT, "CHANGELOG"), mode="r", encoding="utf-8")'),
                  ('pkg/a_test.go', '\tdata, err := os.ReadFile("README.md")'),
@@ -481,6 +509,8 @@ class DocTextTests(unittest.TestCase):
 
     def test_writes_and_other_files_pass(self):
         cases = [('tests/test_a.py', "    text = Path('config.toml').read_text()"),
+                 ('tests/test_a.py', "    with (tmp / 'notes.md').open('w') as handle:"),
+                 ('tests/test_a.py', "    webbrowser.open('docs/guide.md')"),
                  ('tests/test_a.py', "    if path.suffix == '.md': text = path.read_text()"),
                  ('tests/test_a.py', "    open(os.path.join(tmp, 'notes.md'), 'wb')"),
                  ('tests/test_a.py', "    open('notes.md', 'a', encoding='utf-8')"),

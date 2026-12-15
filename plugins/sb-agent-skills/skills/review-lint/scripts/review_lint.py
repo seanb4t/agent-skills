@@ -127,13 +127,18 @@ TEST_IMPORT = [
     (SCRIPT_SUFFIX, re.compile(r'(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["\'`]'
                                r'(?P<name>[^"\'`]*\.(?:test|spec)(?:\.[cm]?[jt]sx?)?)["\'`]')),
 ]
-# A runner name is a whole argument or a whole word of a command line, so `tests/test_pytest.py` is none.
+# A runner name is a whole argument, the last part of a path or a whole word of a command line, so `.bin/vitest` is one
+# and `tests/test_pytest.py` is none. `test` makes a tool a runner only as its next argument, or after `run`.
 ARGUMENT_END = r'(?=["\'`\s]|$)'
+NEXT_ARGUMENT = r'["\'`]?\s*(?:,\s*&?\[?|\)\s*\.args?\(\s*&?\[?)?\s*["\'`]?'
 RUNNER = re.compile(r'(?<=["\'`\s/])(?:(?P<name>pytest|jest|vitest|bats)' + ARGUMENT_END
-                    + r'|(?P<tool>go|cargo|npm|pnpm|yarn)' + ARGUMENT_END + r'.*?(?<=["\'`\s])test' + ARGUMENT_END + r')')
+                    + r'|(?P<tool>go|cargo|npm|pnpm|yarn)' + ARGUMENT_END + NEXT_ARGUMENT
+                    + r'(?:run' + ARGUMENT_END + NEXT_ARGUMENT + r')?test' + ARGUMENT_END + r')')
 RUNNER_START = [re.compile(CALL), re.compile(BATS_RUN)]
+LAUNCHERS = {'npx', 'npm', 'pnpm', 'yarn', 'uv', 'mise'}  # the tools of TOOLS that start a runner by its name
 
-PROSE_FILE = re.compile(r'[\w./*-]*[\w*-]\.(?:mdx?|rst|adoc|txt)(?![\w.])|(?<![\w.-])(?:README|CHANGELOG|LICENSE)(?![\w.-])')
+PROSE_FILE = re.compile(r'(?<![\w./*-])[\w./*-]*[\w*-]\.(?:mdx?|rst|adoc|txt)(?![\w.])'
+                        r'|(?<![\w.-])(?:README|CHANGELOG|LICENSE)(?![\w.-])')
 PROSE_READ = [
     (re.compile(r'\.py$'), re.compile(r'\bread_text\b')),
     (re.compile(r'\.go$'), re.compile(r'\bReadFile\b')),
@@ -143,7 +148,8 @@ PROSE_READ = [
 ]
 OPEN_CALL = re.compile(r'\bopen\s*\(')
 KEYWORD_ARGUMENT = re.compile(r'^(\w+)\s*=(?!=)\s*(.*)$', re.S)
-READ_MODE = re.compile(r'^[A-Za-z]*["\']r')
+READ_MODE = re.compile(r'^[A-Za-z]*(["\'])r[bt+]*\1$')
+MODULE_OPEN = re.compile(r'\b(?:io|codecs)\.$')  # a module whose `open` takes the arguments of the builtin
 
 MODAL = re.compile(r'\b(should|may|might|could|would|shall|ought)\b')
 PASSIVE = re.compile(r'\b(is|are|was|were|be|been|being)\s+(\w+ly\s+)?\w+ed\b')
@@ -340,11 +346,19 @@ def test_import_or_runner(path, text):
         match = suffix.search(path) and pattern.search(text)
         if match:
             return 'imports the test module {}'.format(match.groupdict().get('from') or match.group('name'))
+    runner = started_runner(text)
+    if runner:
+        return 'starts the test runner {}'.format(runner.group('name') or runner.group('tool') + ' test')
+    return None
+
+
+def started_runner(text):
+    """The match of the runner name on a line that starts a process, else None."""
     for pattern in RUNNER_START:
         start = pattern.search(text)
         runner = start and RUNNER.search(text, start.end())
         if runner:
-            return 'starts the test runner {}'.format(runner.group('name') or runner.group('tool') + ' test')
+            return runner
     return None
 
 
@@ -375,8 +389,14 @@ def arguments(text, start):
 
 
 def opens_to_read(text):
-    """Whether the line calls Python's `open(` with no mode or with a literal mode that starts with `r`."""
+    """Whether the line opens a file to read: a call of `open(` with no mode or with a literal mode that starts with `r`.
+
+    The mode is the `mode=` argument. Without one it is the second argument of the builtin, and the first argument of a
+    method named `open`, such as `Path.open`.
+    """
     for call in OPEN_CALL.finditer(text):
+        before = text[:call.start()]
+        place = 0 if before.endswith('.') and not MODULE_OPEN.search(before) else 1
         positional, mode = [], None
         for argument in arguments(text, call.end()):
             keyword = KEYWORD_ARGUMENT.match(argument)
@@ -384,8 +404,8 @@ def opens_to_read(text):
                 positional.append(argument)
             elif keyword.group(1) == 'mode':
                 mode = keyword.group(2)
-        if mode is None and len(positional) > 1:
-            mode = positional[1]
+        if mode is None and len(positional) > place:
+            mode = positional[place]
         if mode is None or READ_MODE.match(mode):
             return True
     return False
@@ -416,8 +436,9 @@ def check_third_party(hunk, out):
     pending = []
     for line in added_test_code(hunk):
         run = next((match for match in (pattern.search(line.text) for pattern in TOOL_RUN) if match), None)
-        if run and test_import_or_runner(hunk.path, line.text):
-            run = None  # check_test_scope nominates the start of a test runner, and a line gets one nomination
+        runner = run and started_runner(line.text)
+        if runner and (runner.group('tool') == run.group('tool') or (runner.group('name') and run.group('tool') in LAUNCHERS)):
+            run = None  # the tool starts a test runner, and check_test_scope nominates that line as test-of-test
         if run:
             pending.append([line, run.group('tool'), ASSERT_WINDOW + 1])
         if ASSERTION.search(line.text) and RESULT.search(line.text) and pending:

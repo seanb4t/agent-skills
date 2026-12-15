@@ -62,6 +62,18 @@ The script SHALL list, apart from the gates, lines it nominates for judgement: t
 - **WHEN** the diff adds `open('README.md', encoding='utf-8')` to a test file
 - **THEN** the line appears under `nominations` with the reason `doc-text-test`
 
+#### Scenario: A runner name as an argument of another tool
+- **WHEN** the diff adds `subprocess.run(['pip', 'install', 'pytest'])` to a test file, and the next line asserts its return code
+- **THEN** the line appears under `nominations` with the reason `third-party-behaviour`
+
+#### Scenario: A tool with test as a later argument
+- **WHEN** the diff adds `subprocess.run(['cargo', 'build', '--features', 'test'])` to a test file
+- **THEN** the line does not appear with the reason `test-of-test`
+
+#### Scenario: A method named open that writes a prose document
+- **WHEN** the diff adds `(tmp / 'notes.md').open('w')` to a test file
+- **THEN** the line does not appear with the reason `doc-text-test`
+
 #### Scenario: A test that runs the test runner through the interpreter
 - **WHEN** the diff adds `subprocess.run([sys.executable, '-m', 'pytest', 'tests/a.py'])` to a test file
 - **THEN** the line appears under `nominations` with the reason `test-of-test`
