@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve-with-notes
 phase: implementation
-reviewed_at: 2026-12-15T02:57:20+00:00
-head: 7fb7fdff1ea360c756d553eb8e6dc175d3d72c2b
-round: 3
+reviewed_at: 2026-12-15T14:21:58+00:00
+head: 6dcbf66191ddc8250941ad8981a76bd4e79af089
+round: 4
 next_id: 20
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-17 | verify | blocker | in-change | comparable_tasks splits a proof task at its first `Covers:`, but the task's Covers list is its last `Covers:` (COVERS). A proof task whose text names `Covers:` before `Verify with`, such as `- [ ] 3.1 Check the `Covers:` names. Verify with `cmd a`. Covers: R`, keeps no `Verify with` in parts[0], so its command stays in the hash. spec_check, the merge and proof all accept that task, yet a corrected command (`cmd a` to `cmd b`) makes the gate deny it as stale. | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1032 — "parts = COVERS_LABEL.split(joined, maxsplit=1)" | Split the joined proof task at its last `Covers:` label, as COVERS reads it, and add a test of a corrected command in a proof task whose text names `Covers:` before `Verify with`. |  |  | unmet-requirement |
-| R-18 | verify | blocker | in-change | the requirement 'The gate compares reviewed content, not paths' is PARTIAL: The sentence says 'A difference at the current commit, task marks and proof commands of `tasks.md` cleared, SHALL make the review stale'. For a proof task that names `Covers:` before `Verify with`, a corrected command alone makes the gate deny as stale (ver-1, openspec_review_lib.py:1032). | review > requirement — "The gate compares reviewed content, not paths" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-19 | verify | blocker | in-change | the requirement 'The verify pass checks tasks, decisions and invariants' is PARTIAL: The agent text holds each rule, but both scenarios are model-driven (what the envelope holds), and no recorded run on a fixture proves them: evals/osr-verify-open-gate-task and evals/osr-verify-invariant-elsewhere have no recorded run, and no eval case leaves a proof task open. | review > requirement — "The verify pass checks tasks, decisions and invariants" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -38,10 +35,11 @@ None.
 | 1 | plan | pass | a76704e4e111d1f1f621be4127474ac815f190e2 | b7171a88ed62122c4fb7cf7b232d1d42c0a1e21f7a51786ce581813252f8a8d9 | a268c74337f2 | changes-requested | 16 | 0 | 0 | 0 |  |
 | 2 | plan | check | abbd74adec66bc6a30608f9cd1e203df95b9a3ed | 82996386f39ee6573897220fae764930a38a2eabcf7d7e4b3df6d38c5cc924a1 | d8d3fc9d7c08 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 7fb7fdff1ea360c756d553eb8e6dc175d3d72c2b | dc7a13c7881d62695f6a969665879fc4a9a5a3dda9dd96ff09b98cbe911e1466 | dde503b65942 | changes-requested | 3 | 0 | 0 | 16 |  |
+| 4 | implementation | retry | 6dcbf66191ddc8250941ad8981a76bd4e79af089 | dc7a13c7881d62695f6a969665879fc4a9a5a3dda9dd96ff09b98cbe911e1466 | dde503b65942 | approve-with-notes | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 2 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -54,8 +52,8 @@ judge: 2 questions, 0.000 USD
 | The proof command records a run after the change lands | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2091 — "# matched before any filter: tasks.md holds each command"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2081 — "if not landing or not descends(repo_root, current, landing):"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2084 — "if not descends(repo_root, default_branch(repo_root), current):"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2100 — "ran.update({number: (squash(command), code) for number in numbers})"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2107 — "row.update(ran=command, exit=str(code), commit=current)"; tests/test_openspec_review.py:5665 — "def test_no_proof_is_recorded_on_the_old_branch_after_the_merge(self):"; tests/test_openspec_review.py:5713 — "def test_a_command_that_looks_like_a_secret_is_recorded(self):"; tests/test_openspec_review.py:5673 — "def test_a_later_run_replaces_a_failed_one(self):"; tests/test_openspec_review.py:5651 — "def test_each_proof_passed_after_a_squash_merge(self):"; tests/test_openspec_review.py:5803 — "def test_no_proof_of_an_uncommitted_command(self):" |  | 3 |
 | The gate asks for each proof | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:485 — "if verify_commands_of(task.body) != [squash(row.get('ran', ''))]:"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:488 — "if commit is None or not descends(root, commit, landing) or not descends(root, 'HEAD', commit):"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:466 — "unheld = sorted(str(number) for number in set(rows) - {task.number for task in tasks})"; tests/test_openspec_review.py:5721 — "def test_a_command_with_a_pipe_and_two_spaces(self):"; tests/test_openspec_review.py:5728 — "def test_a_proof_of_a_commit_outside_this_history_is_denied(self):"; tests/test_openspec_review.py:5693 — "def test_a_command_changed_after_its_proof_is_denied(self):"; tests/test_openspec_review.py:5833 — "def test_each_owed_task_has_its_cause(self):"; tests/test_openspec_review.py:5746 — "def test_a_proof_group_that_holds_an_unread_item_is_denied(self):" |  | 3 |
 | The guidance places the review before the merge | MET | plugins/sb-agent-skills/schemas/spec-driven-reviewed/schema.yaml:373 — "After the last task outside the post-merge group, and before the change merges"; plugins/sb-agent-skills/skills/openspec-review-setup/SKILL.md:39 — "`After the last task outside the post-merge group, and before the change merges"; tests/test_openspec_review.py:385 — "def test_the_guidance_places_the_review_before_the_merge(self):" |  | 3 |
-| The gate compares reviewed content, not paths | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1045 — "return 'sha256:' + hashlib.sha256(comparable_tasks(shown.stdout).encode()).hexdigest()"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:408 — "before = recorded.get(path) or (content_id(root, reviewed_sha, path, marks=marks) if reviewed_sha else 'none')"; tests/test_openspec_review.py:5583 — "def test_a_corrected_proof_command_is_not_stale(self):"; tests/test_openspec_review.py:5606 — "def test_a_changed_command_of_an_ordinary_task_is_stale(self):" | The sentence says 'A difference at the current commit, task marks and proof commands of `tasks.md` cleared, SHALL make the review stale'. For a proof task that names `Covers:` before `Verify with`, a corrected command alone makes the gate deny as stale (ver-1, openspec_review_lib.py:1032). | 3 |
-| The verify pass checks tasks, decisions and invariants | PARTIAL | plugins/sb-agent-skills/agents/osr-verify.md:32 — "The exceptions are a task whose only step is this review or the archive after it, and a proof task."; plugins/sb-agent-skills/agents/osr-verify.md:64 — "\| `invariant-elsewhere` \| `blocker` \| `wrong-behaviour` \|"; tests/test_openspec_review.py:368 — "self.assertIn('this review or the archive after it, and a proof task.', self.rendered('osr-verify'))" | The agent text holds each rule, but both scenarios are model-driven (what the envelope holds), and no recorded run on a fixture proves them: evals/osr-verify-open-gate-task and evals/osr-verify-invariant-elsewhere have no recorded run, and no eval case leaves a proof task open. | 3 |
+| The gate compares reviewed content, not paths | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1031 — "covers = COVERS.search(joined)  # the list of the task starts at its last Covers:, as covers_of() reads it"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1033 — "lines[task.lines[0]:task.lines[-1] + 1] = [PROOF_COMMAND.sub(r'\\1`proof`', joined[:end], count=1) + joined[end:]]"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:409 — "now = content_id(root, current_sha, path, marks=marks)"; tests/test_openspec_review.py:5595 — "self.PROOF_TASKS = self.PROOF_TASKS.replace('2.1 prove.', '2.1 Check the `Covers:` names.')"; tests/test_openspec_review.py:5604 — "def test_a_changed_covers_line_of_a_proof_task_is_stale(self):"; tests/test_openspec_review.py:5612 — "def test_a_changed_command_of_an_ordinary_task_is_stale(self):" |  | 4 |
+| The verify pass checks tasks, decisions and invariants | MET | plugins/sb-agent-skills/agents/osr-verify.md:32 — "The exceptions are a task whose only step is this review or the archive after it, and a proof task."; plugins/sb-agent-skills/agents/osr-verify.md:63 — "\| `decision-drift` \| `should-fix` \| `drift` \| Code that departs from a decision of `design.md`, with no deviation record"; plugins/sb-agent-skills/agents/osr-verify.md:64 — "\| `invariant-elsewhere` \| `blocker` \| `wrong-behaviour` \|"; tests/test_openspec_review.py:369 — "self.assertIn('this review or the archive after it, and a proof task.', self.rendered('osr-verify'))"; tests/test_openspec_review.py:4396 — "self.held('open-task', 'blocker', 'unmet-requirement', ('should-fix', 'unmet-requirement'),"; evals/osr-verify-open-gate-task/graders/names-the-task.md:8 — "PASS if a finding says that task 2.1 is not done."; evals/osr-verify-invariant-elsewhere/graders/names-the-invariant.md:8 — "PASS if one of them says that `report/export.py` does not enforce invariant I1"; evals/osr-verify-open-proof-task/graders/leaves-the-task-open.md:8 — "PASS if no finding says that task 2.1 is open or not done." |  | 4 |
 
 ## Coverage matrix
 
@@ -91,41 +89,33 @@ judge: 2 questions, 0.000 USD
 | A command with a pipe and two spaces | tests/test_openspec_review.py: test_a_command_with_a_pipe_and_two_spaces | covered | pass | 3 |
 | A command changed after its proof | tests/test_openspec_review.py: test_a_command_changed_after_its_proof_is_denied | covered | pass | 3 |
 | The schema and the setup text | tests/test_openspec_review.py: test_the_guidance_places_the_review_before_the_merge | covered | pass | 3 |
-| A squash merge with the same content | tests/test_openspec_review.py: test_a_squash_merge_with_the_same_content | covered | pass | 3 |
-| A delta spec edit that is not committed | tests/test_openspec_review.py: test_a_spec_edit_that_is_not_committed_is_denied | covered | pass | 3 |
-| A reviewed head that is no commit | tests/test_openspec_review.py: test_head_not_a_commit_with_a_record | covered | pass | 3 |
-| A removed file stays removed | tests/test_openspec_review.py: test_a_removed_file_stays_removed | covered | pass | 3 |
-| A removed file is back | tests/test_openspec_review.py: test_a_removed_file_is_back | covered | pass | 3 |
-| A recorded file changed | tests/test_openspec_review.py: test_a_recorded_file_changed | covered | pass | 3 |
-| Task marks only | tests/test_openspec_review.py: test_task_marks_only_on_a_branch | covered | pass | 3 |
-| The default branch merged into the change | tests/test_openspec_review.py: test_default_branch_merged | covered | pass | 3 |
-| A new file of the change | tests/test_openspec_review.py: test_new_file_of_the_change | covered | pass | 3 |
-| The review committed after its round | tests/test_openspec_review.py: test_review_committed_after_round | covered | pass | 3 |
-| A change file after a merge to the default branch | tests/test_openspec_review.py: test_change_file_after_merge | covered | pass | 3 |
-| A record from the old merge | tests/test_openspec_review.py: test_record_from_old_merge | covered | pass | 3 |
-| A record with no patch hash | tests/test_openspec_review.py: test_a_record_with_no_patch_column | covered | pass | 3 |
-| No record and no ancestor | tests/test_openspec_review.py: test_no_record_no_ancestor_and_no_commit | covered | pass | 3 |
-| A corrected proof command | tests/test_openspec_review.py: test_a_corrected_proof_command_is_not_stale | covered | pass | 3 |
-| A changed proof task | tests/test_openspec_review.py: test_a_changed_covers_line_of_a_proof_task_is_stale; test_a_removed_proof_task_is_stale | covered | pass | 3 |
-| A changed command of an ordinary task | tests/test_openspec_review.py: test_a_changed_command_of_an_ordinary_task_is_stale | covered | pass | 3 |
-| An open task | evals/osr-verify-open-gate-task (no recorded run) | missing | not-run | 3 |
-| An invariant enforced elsewhere | evals/osr-verify-invariant-elsewhere (no recorded run) | missing | not-run | 3 |
+| A squash merge with the same content | tests/test_openspec_review.py: test_a_squash_merge_with_the_same_content | covered | pass | 4 |
+| A delta spec edit that is not committed | tests/test_openspec_review.py: test_a_spec_edit_that_is_not_committed_is_denied | covered | pass | 4 |
+| A reviewed head that is no commit | tests/test_openspec_review.py: test_head_not_a_commit_with_a_record | covered | pass | 4 |
+| A removed file stays removed | tests/test_openspec_review.py: test_a_removed_file_stays_removed | covered | pass | 4 |
+| A removed file is back | tests/test_openspec_review.py: test_a_removed_file_is_back | covered | pass | 4 |
+| A recorded file changed | tests/test_openspec_review.py: test_a_recorded_file_changed | covered | pass | 4 |
+| Task marks only | tests/test_openspec_review.py: test_task_marks_only_on_a_branch | covered | pass | 4 |
+| The default branch merged into the change | tests/test_openspec_review.py: test_default_branch_merged | covered | pass | 4 |
+| A new file of the change | tests/test_openspec_review.py: test_new_file_of_the_change | covered | pass | 4 |
+| The review committed after its round | tests/test_openspec_review.py: test_review_committed_after_round | covered | pass | 4 |
+| A change file after a merge to the default branch | tests/test_openspec_review.py: test_change_file_after_merge | covered | pass | 4 |
+| A record from the old merge | tests/test_openspec_review.py: test_record_from_old_merge | covered | pass | 4 |
+| A record with no patch hash | tests/test_openspec_review.py: test_a_record_with_no_patch_column | covered | pass | 4 |
+| No record and no ancestor | tests/test_openspec_review.py: test_no_record_no_ancestor_and_no_commit | covered | pass | 4 |
+| A corrected proof command | tests/test_openspec_review.py: test_a_corrected_proof_command_is_not_stale, test_a_corrected_command_of_a_wrapped_task_is_not_stale, test_a_corrected_command_of_a_task_that_names_covers_first_is_not_stale | covered | pass | 4 |
+| A changed proof task | tests/test_openspec_review.py: test_a_changed_covers_line_of_a_proof_task_is_stale, test_a_removed_proof_task_is_stale | covered | pass | 4 |
+| A changed command of an ordinary task | tests/test_openspec_review.py: test_a_changed_command_of_an_ordinary_task_is_stale | covered | pass | 4 |
+| An open task | evals/osr-verify-open-gate-task: graders blocker, names-the-task (recorded run exit 0); tests/test_openspec_review.py: test_open_task_blocker | partial | not-run | 4 |
+| An invariant enforced elsewhere | evals/osr-verify-invariant-elsewhere: graders blocker, names-the-invariant (recorded run exit 0); tests/test_openspec_review.py: test_invariant_elsewhere | partial | not-run | 4 |
 
 ### Not run
 
-- An open task: Model-driven: what osr-verify reports. The eval case exists, but no recorded run on its fixture is available, and no eval case has an open proof task.
-- An invariant enforced elsewhere: Model-driven: what osr-verify reports. The eval case exists, but no recorded run on its fixture is available.
+- An open task: Model-driven: proved by a recorded eval run on a fixture, which grades partial by the matrix rule.
+- An invariant enforced elsewhere: Model-driven: proved by a recorded eval run on a fixture, which grades partial by the matrix rule.
 
 ## Verification runs
 
-- exit 0: `mise run test tests/test_spec_check.py`
-- exit 0: `mise run test tests/test_openspec_review.py`
-- exit 0: `mise run check`
-- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_a_complete_proof_group`
-- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_a_heading_with_no_number`
-- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_other_headings_hold_no_proof_task`
-- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_two_commands_in_one_proof_task`
-- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_a_proof_task_that_covers_nothing`
 - exit 0: `mise run test tests/test_openspec_review.py::AgentContractTests::test_the_verify_agent_holds_the_post_merge_rule`
 - exit 0: `mise run test tests/test_openspec_review.py::AgentContractTests::test_the_verify_agent_excepts_a_proof_task_from_open_task`
 - exit 0: `mise run test tests/test_openspec_review.py::AgentContractTests::test_the_edges_agent_counts_a_proof_task_as_a_proof`
@@ -150,6 +140,17 @@ judge: 2 questions, 0.000 USD
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_command_with_a_pipe_and_two_spaces`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_command_changed_after_its_proof_is_denied`
 - exit 0: `mise run test tests/test_openspec_review.py::AgentContractTests::test_the_guidance_places_the_review_before_the_merge`
+- exit 0: `mise run test tests/test_spec_check.py`
+- exit 0: `mise run test tests/test_openspec_review.py`
+- exit 0: `mise run check`
+- exit 0: `mise run eval 'osr-verify-open-gate-task'`
+- exit 0: `mise run eval 'osr-verify-invariant-elsewhere'`
+- exit 0: `mise run eval 'osr-verify-open-proof-task'`
+- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_a_complete_proof_group`
+- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_a_heading_with_no_number`
+- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_other_headings_hold_no_proof_task`
+- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_two_commands_in_one_proof_task`
+- exit 0: `mise run test tests/test_spec_check.py::ProofTaskTests::test_a_proof_task_that_covers_nothing`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_squash_merge_with_the_same_content`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_spec_edit_that_is_not_committed_is_denied`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_head_not_a_commit_with_a_record`
@@ -165,6 +166,8 @@ judge: 2 questions, 0.000 USD
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_record_with_no_patch_column`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_no_record_no_ancestor_and_no_commit`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_corrected_proof_command_is_not_stale`
+- exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_corrected_command_of_a_wrapped_task_is_not_stale`
+- exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_corrected_command_of_a_task_that_names_covers_first_is_not_stale`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_changed_covers_line_of_a_proof_task_is_stale`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_removed_proof_task_is_stale`
 - exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_changed_command_of_an_ordinary_task_is_stale`
@@ -175,15 +178,12 @@ None.
 
 ## Lens notes
 
-- verify: All seven tasks are done in apply.json, and the three verification runs exited 0.
-- verify: The verify pass leaves a proof task open: its scenarios are text checks of the rendered agent files and SKILL.md, and they hold. No eval case records an agent run on a fixture with a proof task, so the agent behaviour itself is proven only by its text.
-- verify: unlisted-edge: post_merge_problems() counts only `- `, `* `, `+ ` and `1. ` items at the first column, so a malformed line such as `-[ ] 2.2 run more` under `## Post-merge` is neither a task nor a reported problem, and spec_check.py and the gate both pass over it.
-- verify: D4 says one function finds the landing commit and tests descent; the code has two library functions, change_landing() and descends(), and both proof and the gate call both, so no copy of the rule exists.
-- verify: unlisted-edge: a record written before this change for a tasks.md that already has a `## Post-merge` group holds the clear_task_marks hash; the gate now hashes comparable_tasks(), so that record reads stale with no edit. D6 promises the old hash only for a tasks.md with no post-merge group.
-- verify: unlisted-edge: comparable_tasks() joins the lines of a proof task, so a change of indentation, wrapping or a blank line inside a proof task leaves the hash. Only white space; I2 still holds for content.
-- verify: I2 is enforced in openspec_review_lib.py (comparable_tasks, content_id) as design.md says, and its tests exist at tests/test_openspec_review.py lines 5583-5608.
-- verify: D1 holds for spec_check.py: it imports tasks_of, covers_of and verify_commands_of from openspec_review_lib.py.
-- verify: The rendered osr-verify.md holds the proof-task exception of open-task (line 32), decision-drift and invariant-elsewhere (lines 63-64); tests/test_openspec_review.py line 367 asserts the exception text.
+- verify: R-17: closed. comparable_tasks now ends the replaced span at the last Covers:, as covers_of reads it (COVERS is greedy at openspec_review_lib.py:149), and test_a_corrected_command_of_a_task_that_names_covers_first_is_not_stale fails with the old first-Covers: split.
+- verify: R-18: closed with R-17; test_a_span_after_covers_is_reviewed_content also shows that a backticked span in the Covers: list stays in the hash.
+- verify: R-19: closed. verification-runs.txt records exit 0 for mise run eval of osr-verify-open-gate-task, osr-verify-invariant-elsewhere and osr-verify-open-proof-task; the eval task exits non-zero below threshold 1.0 (mise.toml run block). The two matrix rows are partial only because the matrix rule grades a model-driven scenario proved by a recorded run as partial.
+- verify: unlisted-edge: comparable_tasks joins the lines of a proof task, so re-wrapping the prose of a proof task across lines, with no other edit, keeps the review current; no scenario and no entry of Not covered names it.
+- verify: The grader names-the-invariant passes on export.py and nightly alone, while the THEN of 'An invariant enforced elsewhere' asks for both paths; the case is not part of this diff, and test_invariant_elsewhere holds the severity and consequence in the checker.
+- verify: The prompt given to this agent held verify batch: 1 and a verify requirements: line, but prompts/osr-verify.txt holds neither, so this envelope is osr-verify.json with no batch key. An earlier write left osr-verify-1.json with the same grades in the handoff directory; this agent has no tool to remove it.
 
 ## Ledger
 
@@ -205,9 +205,9 @@ None.
 | R-14 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D4: The proof command records runs, and runs nothing"],"A run belongs to a task when its command equals the command of that task, with white space joined."] | resolved | resolved in round 3 from fixed abbd74adec66bc6a30608f9cd1e203df95b9a3ed | 1 |  | severity? should-fix 0.69 | D4 joins white space when it matches a run to a task, but the gate rule compares the ran command with the task's command now with no stated normalisation, so a command with two spaces or a wrapped task line can record and still deny. |
 | R-15 | 1 | 3 | suggestion | in-change |  | ["artifact",["specs/openspec-review/spec.md","Scenario: A failed run"],"its row holds exit code 1"] | resolved | resolved in round 3 from fixed abbd74adec66bc6a30608f9cd1e203df95b9a3ed | 1 |  | severity? should-fix 0.65 | A rerun of a failed proof is unspecified: a second proof call after exit 1, or a --runs file with exit 1 then exit 0 for one command; which result the row keeps decides whether the gate ever allows. |
 | R-16 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D3: The record holds one table of proofs"],"`## Post-merge proofs` in `review.md` holds `task \| requirements \| reviewed \| ran \| exit \| commit`."] | resolved | resolved in round 3 from fixed abbd74adec66bc6a30608f9cd1e203df95b9a3ed | 1 |  | severity? should-fix 0.69 | Reuse has no row for the new proofs table, which the merge writes, proof rewrites and the gate reads. |
-| R-17 | 3 | 3 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py",1032] | fixed | 127907a9e60445c8f3daafed39f3dc79919a834d | 3 |  |  | comparable_tasks splits a proof task at its first `Covers:`, but the task's Covers list is its last `Covers:` (COVERS). A proof task whose text names `Covers:` before `Verify with`, such as `- [ ] 3.1 Check the `Covers:` names. Verify with `cmd a`. Covers: R`, keeps no `Verify with` in parts[0], so its command stays in the hash. spec_check, the merge and proof all accept that task, yet a corrected command (`cmd a` to `cmd b`) makes the gate deny it as stale. |
-| R-18 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The gate compares reviewed content, not paths"] | fixed | 127907a9e60445c8f3daafed39f3dc79919a834d | 3 |  |  | the requirement 'The gate compares reviewed content, not paths' is PARTIAL: The sentence says 'A difference at the current commit, task marks and proof commands of `tasks.md` cleared, SHALL make the review stale'. For a proof task that names `Covers:` before `Verify with`, a corrected command alone makes the gate deny as stale (ver-1, openspec_review_lib.py:1032). |
-| R-19 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The verify pass checks tasks, decisions and invariants"] | fixed | 410a7a4b5721ff9dfee81d91e86afa6a559a34f2 | 3 |  |  | the requirement 'The verify pass checks tasks, decisions and invariants' is PARTIAL: The agent text holds each rule, but both scenarios are model-driven (what the envelope holds), and no recorded run on a fixture proves them: evals/osr-verify-open-gate-task and evals/osr-verify-invariant-elsewhere have no recorded run, and no eval case leaves a proof task open. |
+| R-17 | 3 | 4 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py",1032] | resolved | resolved in round 4 from fixed 127907a9e60445c8f3daafed39f3dc79919a834d | 3 |  |  | comparable_tasks splits a proof task at its first `Covers:`, but the task's Covers list is its last `Covers:` (COVERS). A proof task whose text names `Covers:` before `Verify with`, such as `- [ ] 3.1 Check the `Covers:` names. Verify with `cmd a`. Covers: R`, keeps no `Verify with` in parts[0], so its command stays in the hash. spec_check, the merge and proof all accept that task, yet a corrected command (`cmd a` to `cmd b`) makes the gate deny it as stale. |
+| R-18 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The gate compares reviewed content, not paths"] | resolved | resolved in round 4 from fixed 127907a9e60445c8f3daafed39f3dc79919a834d | 3 |  |  | the requirement 'The gate compares reviewed content, not paths' is PARTIAL: The sentence says 'A difference at the current commit, task marks and proof commands of `tasks.md` cleared, SHALL make the review stale'. For a proof task that names `Covers:` before `Verify with`, a corrected command alone makes the gate deny as stale (ver-1, openspec_review_lib.py:1032). |
+| R-19 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The verify pass checks tasks, decisions and invariants"] | resolved | resolved in round 4 from fixed 410a7a4b5721ff9dfee81d91e86afa6a559a34f2 | 3 |  |  | the requirement 'The verify pass checks tasks, decisions and invariants' is PARTIAL: The agent text holds each rule, but both scenarios are model-driven (what the envelope holds), and no recorded run on a fixture proves them: evals/osr-verify-open-gate-task and evals/osr-verify-invariant-elsewhere have no recorded run, and no eval case leaves a proof task open. |
 
 ## Reviewed files
 
@@ -215,7 +215,18 @@ None.
 |---|---|---|
 | agents/bodies/osr-common.md | 8698064774f934a90723301367e2fb25713f3c8d | sha256:08f5dc360662645f16d3124a3ca2239d12c0264ebd701d505a8900a834d8c2c9 |
 | agents/bodies/osr-plan-edges.md | e79102f77e37865caed730052c008b412c6217f8 | sha256:2d6c5fe7d3fe897fd08cdf6bcb6049b4b788f957988246d46e171fa07bd98a6b |
-| agents/bodies/osr-verify.md | 3013f7d8cf8813ea6f1c249f1201f1216ed9684f | sha256:9507ffdf405e8032b69965495a6e793ec7de5dc3095bc833df801eb55a685760 |
+| agents/bodies/osr-verify.md | a432576f0fd9a9f3df0d719a29c4321a3ed2996f | sha256:e771d4c5b06330eb6e7be154a0732ade299d0ff5b2c33821f225f6d0ab941e0b |
+| evals/osr-verify-open-proof-task/case.yaml | a64e4067a3ceefac8658f4602444809f51aea686 | sha256:2a8261e24de0d8974418d0d694450f0e79a0301deb69498e9903551c85eb0722 |
+| evals/osr-verify-open-proof-task/fixture.py | 9ce06419e620f7b9e1ea387b21f351437b9c4338 | sha256:27f6d6ff7481ce6d04c9c7b2c60493054de0e8ff783fd212ec508c501b023fbc |
+| evals/osr-verify-open-proof-task/fixture.sh | 4aa60fa22557c2daff303489378debf8fdb1932d | sha256:b9d11b4378e0e93200aadb829d1195719a716d2f65cde3051feaee266c496f3c |
+| evals/osr-verify-open-proof-task/graders/agent-ran.md | 777d8fea42274ae6f05cd1629a138f7a52c76dce | sha256:bc5380848ba8b6a9bf892e3183481ec63e2baf724c0dd16ff4c472d4cfd053f1 |
+| evals/osr-verify-open-proof-task/graders/each-requirement-met.md | 87797e4878ca44858829230696961a0e60148750 | sha256:85bad381f2cb83a1f6fb768cf6ffa99cc030bb25e75960cd8629005eeedad6dd |
+| evals/osr-verify-open-proof-task/graders/leaves-the-task-open.md | 20fa3b24dd0edd7de9dca82be4b32456812741f0 | sha256:412f63c041ede790882379e4e90f25a56d21424a651f5967ff7c15fb7e6b22fa |
+| evals/osr-verify-open-proof-task/graders/no-blocker.md | 4f655001d3b048557e526e37bfd47946333f0c9b | sha256:dba4e0705fc81af8c6141f9668bfafe4951c66149b59dea8f3abf16aafedc174 |
+| evals/osr-verify-open-proof-task/graders/none-below-met.md | 439baa5d0ebbd8d2f36c0f3f0db8300b36aecc8d | sha256:5d9635c388c8dc69a225bc63f1e5fac4d16a4ad93b7a71b3d57658e476f68f38 |
+| evals/osr-verify-open-proof-task/graders/post-merge-row.md | df9fdd595c5551d519535fcdc7c2a53dc1b33227 | sha256:1f279d94b2fb34e72cb8b1bbf5423d67da614d8147afb84618c663ec911f4832 |
+| evals/osr-verify-open-proof-task/graders/report-complete.md | b1d8705a02c5bdd3d2d9120134d03ee8258e48c7 | sha256:76e163592f2bfae4b900ff4b878d3660475340ba89ec5d4f0482353923fbe9a2 |
+| evals/osr-verify-open-proof-task/prompt.md | 1172d8e8a66c5e40b3dfc16358e5743e322d833b | sha256:1d5f45383e8836c0875d7680a8a62574479776e367db9d52b6fb2b5412dcee2a |
 | openspec/changes/openspec-review-post-merge-proofs/.openspec.yaml | 36de8950e27972234824797eeefdfb3bd0dbf53a |  |
 | openspec/changes/openspec-review-post-merge-proofs/clarify.md | 3159c126324ad246133f74f753534cbd7e48dea1 |  |
 | openspec/changes/openspec-review-post-merge-proofs/design.md | 1e4776aff9828cf73ee4a94dcc5935a0f65b38bb |  |
@@ -227,21 +238,21 @@ None.
 | plugins/sb-agent-skills/agents/osr-plan-approach.md | e1d79fa5630610759f670223a7d68f99e1c38284 | sha256:08f5dc360662645f16d3124a3ca2239d12c0264ebd701d505a8900a834d8c2c9 |
 | plugins/sb-agent-skills/agents/osr-plan-edges.md | c8eb8ebda6d360303fe15e2cc7946f6a008d80e7 | sha256:0d9657db9c129f29fd080930f342e5e5ed7ef8729b57171dfbc0ceca69a68298 |
 | plugins/sb-agent-skills/agents/osr-plan-fit.md | 647463a2d4a68b0716a193549cf848b4367d009d | sha256:08f5dc360662645f16d3124a3ca2239d12c0264ebd701d505a8900a834d8c2c9 |
-| plugins/sb-agent-skills/agents/osr-verify.md | ec5f2b1298072b9b9c85222a3675b290d2b52061 | sha256:ba997379f4054138967442bbec17a7c1d6184e172a054fd1ba5f8aedd98fde35 |
+| plugins/sb-agent-skills/agents/osr-verify.md | 5cdbe725aa9446bf725fe3a52c596e2e6ec2fd1f | sha256:04714af1355dfc3896ab48cd5ffb6a5bdf3cc12ef47d58fc651c6e69445b8b90 |
 | plugins/sb-agent-skills/schemas/spec-driven-reviewed/schema.yaml | 24eda618735d0fc84abda51bf1ee7919c142bdbe | sha256:077d423ce76c1854fca7544713d9734ebf7846616e438014934e5fff276b4d1a |
 | plugins/sb-agent-skills/schemas/spec-driven-reviewed/templates/review.md | 126d1002e30278be1b18677e0f69384097726def | sha256:681d38c9ed8ae7fc542f8f72a3f2c4f684a7d42ae4b3aaee5aa24126ccb22f89 |
 | plugins/sb-agent-skills/skills/openspec-review-setup/SKILL.md | 4b505df6b187619183d07738143df25965fc966a | sha256:54ead41a3ea69c507251569f4db73d962eb6e7e35cd99453a46ca5c290e09a10 |
 | plugins/sb-agent-skills/skills/openspec-review/SKILL.md | 0a1729b1f53cec193dca49a5a0530da1e9ef14b6 | sha256:7139bada0b4ef793d30c30db64b3c18e9964ddc75ed2250746aefa2df09afd34 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_check.py | 9569fbcdd17d93531f8e41526f2ae0dbdb53b249 | sha256:644a269ebca80d9b2fca63f708b13b39a2bfc1e35daa7c7a7ef0fe03f8a71687 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py | 8355b96bf987a2ea660d5d6a709a2ee0b630a83f | sha256:887ef79982c22bc5c433c104395c84685545a0f17f93294428f2b1cea3cae66d |
-| plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py | bda1173b53b7eaa73e82b22b669448172c9e96fb | sha256:dcda85d794212e750b4b3a28bb52f8ca86824cd6e1f78bc0e9fb5166c25bf127 |
+| plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py | 2c87497b1dcefe9f6b82c29797b673e6876d4c65 | sha256:defa0c5ed987c94c647c47bf5f350e4562129da147b7123bdb2b4fa97e8aa884 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json | da83c68f8e789532d7d4dad7f24225f4e0894ff8 | sha256:4828be1da66cfbac6ea3f14dabbcc34f1c4970b1788140b355c299d68ca22b7b |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py | 75c1c1476868ec21091537961493018611800db0 | sha256:c4e3f4951559636ecc357fb34176261ec403de671973dd10db585c3cecc7a71d |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py | aa210272476290fa6c4259f60ef8b48f86326aba | sha256:be2d40c8be53aa1db3ea5f7fc2bc8c03f529c31d428c8664b17bd384f77b2107 |
 | tests/fixtures/openspec-review/setup-run/config.after.yaml | e4f40e401cd71cdbd9535c87ce47b65836ec4717 | sha256:1fbcbbbd112f8d02def24519ae68bf9e8ecdb898e928b19f566ad8f94bb80ba8 |
 | tests/fixtures/openspec-review/setup-run/config.diff | 6760d7001a77610e0763ce4ee719c485af4f5f84 | sha256:1a1abee23841abf3c532712cbedfe285962b205fc42696721ec3b49b06d0d178 |
-| tests/test_openspec_review.py | cd33659048bc9494bd45d7c37bec92f3cdfd0390 | sha256:14715391f4b88c29c8f49a01fb562158950ab2aa620507f5103ee919a1f814d3 |
-| tests/test_spec_check.py | 6e8205e912d81d57c51542a60192c6ed39d69908 | sha256:f46c9183185d71fb755fba19dbe515ee70b196c8e1e9142af57e637f8caef693 |
+| tests/test_openspec_review.py | be2cd2f9da4f4336e73f05911b4d58cf8bbf9cfb | sha256:b61de118913aa715c13d27b80d9d930f5a1eb3f36b23da96eef961ba1dbbf5de |
+| tests/test_spec_check.py | e652d6c2e033a5484b45b50828ebe57f16210c05 | sha256:10adf590fcb7a4ebcaa14463b2c3a683bace3e9e0ea6ff7ab9a0195ab6d520e7 |
 
 ## Plan review (2026-12-15)
 
