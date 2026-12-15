@@ -29,3 +29,20 @@ The script SHALL list, apart from the gates, lines it nominates for judgement: t
 #### Scenario: A read of a prose document outside a test
 - **WHEN** the diff adds `text = Path('README.md').read_text()` to a file that does not match the test pattern
 - **THEN** the report holds no `doc-text-test` nomination
+
+#### Scenario: A test that imports the test library
+- **WHEN** the diff adds `import pytest` and `@pytest.mark.parametrize('n', [1, 2])` to a test file
+- **THEN** the report holds no `test-of-test` nomination
+
+#### Scenario: A test that opens a prose document to write
+- **WHEN** the diff adds `open('notes.md', 'w')` to a test file
+- **THEN** the report holds no `doc-text-test` nomination
+
+#### Scenario: A shell test that reads a prose document
+- **WHEN** the diff adds `grep -q 'export' README.md` to a file whose name ends in `.bats`
+- **THEN** the line appears under `nominations` with the reason `doc-text-test`
+
+#### Scenario: A line that starts a test runner through a package tool
+- **WHEN** the diff adds `subprocess.run(['npm', 'test'])` to a test file, and the next line asserts its return code
+- **THEN** the line appears once under `nominations`, with the reason `test-of-test`
+

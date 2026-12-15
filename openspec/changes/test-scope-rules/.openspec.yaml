@@ -11,3 +11,6 @@ goal: |
   and code, and review-time verification: the reviews catch a violation and fail it.
   I want the skills/config we provide from this repo ( it is a plugin providing review, etc ) to
   make sure _other_ repos don't do this
+  I'd been thinking about this test for static file content. Can we .. require that an agent
+  verify it's presence as part of a review/validation, but reject _tests_ that do the same? That
+  way it's a one time PR/Review/Validation thing, not a lifetime fragile test?

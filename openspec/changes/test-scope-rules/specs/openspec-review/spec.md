@@ -17,6 +17,45 @@ WHEN a plan asks for a test that is out of scope, `osr-plan-edges` SHALL report 
 - **WHEN** a task plans a test in which the code of the project refuses its configuration file with a key removed
 - **THEN** the envelope holds no `out-of-scope-test` finding
 
+### Requirement: The verify pass reads each read check
+`osr-verify` SHALL read, at `head`, the document that each read check of `tasks.md` names. If the document does not make the statement of the read check, or the path does not exist, it SHALL report an `unstated-document` `blocker` with consequence `unmet-requirement`. The evidence SHALL quote the read check. It SHALL judge the meaning of the document, and SHALL NOT ask for the words of the statement.
+
+#### Scenario: A document that does not make the statement
+- **WHEN** a task holds ``Verify by a read of `README.md`: it says how to turn the export on.``, and the README at `head` does not name the export
+- **THEN** the `osr-verify` envelope holds an `unstated-document` `blocker` whose evidence quotes the read check
+
+#### Scenario: A document that makes the statement in other words
+- **WHEN** a task holds the same read check, and the README at `head` holds a section that gives the flag `--export`
+- **THEN** the envelope holds no `unstated-document` finding
+
+#### Scenario: A read check of a path that does not exist
+- **WHEN** a read check names `docs/export.md`, and no such file exists at `head`
+- **THEN** the envelope holds an `unstated-document` `blocker` whose evidence quotes the read check
+
+#### Scenario: The checker holds the severity of a failed read check
+- **WHEN** `handoff_check.py` reads an `unstated-document` finding with `severity: should-fix`
+- **THEN** it exits 1 and says that the finding must be a `blocker` with consequence `unmet-requirement`
+
+### Requirement: A document item maps to the tasks that hold its read checks
+WHEN a part of the ask only changes the text of a document, `osr-plan-approach` SHALL name, in the `tasks` key of its intent entry, each task whose read check carries that part. `handoff_check.py` SHALL accept an intent entry with no requirement if each task that it names holds a read check in `tasks.md`. The merge SHALL write the task numbers in the row of `## Intent`.
+
+#### Scenario: A document item with a read check
+- **WHEN** `proposal.md` lists `The README says how to turn the export on`, and task 2.3 holds a read check of `README.md` with that statement
+- **THEN** the intent entry of that item holds no requirement and names task `2.3`
+- **AND** the envelope holds no `unaddressed` finding that quotes the item
+
+#### Scenario: A document item with no read check
+- **WHEN** `proposal.md` lists the same item, and no task holds a read check for it
+- **THEN** the envelope holds an `unaddressed` `blocker` that quotes the item
+
+#### Scenario: An entry that names a task with no read check
+- **WHEN** `handoff_check.py` reads an intent entry with no requirement that names task `2.1`, task 2.1 holds no read check, and no `unaddressed` `blocker` quotes the item
+- **THEN** it exits 1 and names the rule `intent` and the task
+
+#### Scenario: The intent table names the tasks
+- **WHEN** the merge reads an intent entry with no requirement and the task `2.3`
+- **THEN** the row of that item in `## Intent` holds `task 2.3`
+
 ## MODIFIED Requirements
 
 ### Requirement: The verify pass checks that each new test can fail
@@ -53,3 +92,18 @@ WHEN a plan asks for a test that is out of scope, `osr-plan-edges` SHALL report 
 #### Scenario: A test of a file that the product reads
 - **WHEN** a new test asserts that the code of the project refuses its configuration file with a key removed
 - **THEN** the envelope holds no `not-our-code` finding
+
+### Requirement: The plan pass checks the proposal's intent
+`osr-plan-approach` SHALL map the `goal` of `.openspec.yaml`, if any, and each `## What Changes` item of `proposal.md` to the requirements that carry it, in an `intent` list. A part of the goal or an item that nothing carries SHALL be a `blocker` with category `unaddressed` and consequence `unmet-requirement`. A requirement that no item asks for SHALL be a `should-fix` with category `unasked` and consequence `next-change`. The merge SHALL write the list as `## Intent` in `review.md`.
+
+#### Scenario: An item with no requirement
+- **WHEN** `proposal.md` lists `A small change skips the plan agents`, and no delta spec carries it
+- **THEN** the `osr-plan-approach` envelope holds an `unaddressed` `blocker` that quotes that item
+
+#### Scenario: A goal the proposal drops
+- **WHEN** the `goal` asks that the review verify what was built, and no requirement grades the implementation
+- **THEN** the envelope holds an `unaddressed` `blocker` that quotes the goal
+
+#### Scenario: The intent table
+- **WHEN** the merge reads an `osr-plan-approach` envelope with an `intent` list of four items
+- **THEN** `review.md` holds `## Intent` with four rows, each with the item and its requirement names

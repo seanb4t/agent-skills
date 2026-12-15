@@ -19,3 +19,7 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words.
 ### Q4: Does the plugin give the rule to an agent that writes code with no OpenSpec change, such as through the session hook?
 
 **Answer:** No.
+
+### Q5: How does a review prove that a document says what the change asked for?
+
+**Answer:** A reviewing agent reads the document once, in the implementation review. A test that does the same is refused. So the proof belongs to one pull request, and no test stays in the repository.
