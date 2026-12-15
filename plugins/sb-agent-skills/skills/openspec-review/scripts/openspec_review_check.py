@@ -16,7 +16,8 @@ The rules are review_reason() of openspec_review_gate.py with `check`: the recor
 of the implementation phase, its lens map holds the lenses of that phase, its verdict is not
 changes-requested and equals the verdict that its tables compute, and no file under the change root differs
 from its reviewed content at the current commit. The change's review.md does not count, its tasks.md compares
-with the marks cleared, and no exempt path applies. A file's reviewed content is its row in
+with the task marks cleared and the command of each proof task left out, and no exempt path applies. No post-merge
+proof is asked for, because none can exist before the merge. A file's reviewed content is its row in
 `## Reviewed files`, else its content at the recorded `head`. Edits that are not committed are not looked at.
 --repo-root is the directory that holds openspec/; without it, the nearest one at or above the working
 directory. Every exception inside the decision exits 1 with the error text. Standard library only.

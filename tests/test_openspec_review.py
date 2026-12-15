@@ -24,7 +24,8 @@ SLACK_SHORT = 'xoxb' + '-1234567890-abc'
 OPENSSH_KEY = '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----'
 RSA_KEY = '-----BEGIN ' + 'RSA PRIVATE KEY-----'
 JWT = 'eyJhbGciOiJIUzI1NiJ9' + '.eyJzdWIiOiIxIn0.sig'
-REVIEW_LINE = 'Before the final task group, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker.'
+REVIEW_LINE = ('After the last task outside the post-merge group, and before the change merges, run /sb-agent-skills:openspec-review <change> implementation '
+               'and treat changes-requested as a blocker.')
 
 
 def package_schema_dir():
@@ -166,7 +167,7 @@ class SchemaDriftTests(unittest.TestCase):
         text = (FORK / 'templates/review.md').read_text()
         for lens in ('spec-lint', 'plan-approach', 'plan-fit', 'plan-edges', 'verify'):
             self.assertIn(f'  {lens}: ', text)
-        for heading in ('## Findings', '## Coverage matrix', '### Not run', '## Verification runs', '## Dropped', '## Plan review'):
+        for heading in ('## Findings', '## Coverage matrix', '### Not run', '## Verification runs', '## Dropped', '## Plan review', '## Post-merge proofs'):
             self.assertIn(heading, text)
 
     def test_the_review_template_names_every_consequence(self):
@@ -351,6 +352,44 @@ class AgentContractTests(unittest.TestCase):
         models = {name: entry['claude']['model'] for name, entry in self.osr().items()}
         self.assertEqual(models, {'osr-verify': 'opus', 'osr-plan-approach': 'opus', 'osr-plan-fit': 'sonnet',
                                   'osr-plan-edges': 'opus'})
+
+    def rendered(self, name):
+        return (ROOT / f'plugins/sb-agent-skills/agents/{name}.md').read_text()
+
+    def test_the_verify_agent_holds_the_post_merge_rule(self):
+        text = self.rendered('osr-verify')
+        self.assertIn('A proof task is a task under a `## Post-merge` heading of `tasks.md`, with or without a group number in the title.', text)
+        self.assertIn('write its matrix row with status `post-merge`', text)
+        self.assertIn('A scenario that a test can check before the merge never gets a `post-merge` row', text)
+        self.assertIn('Grade the code as for any other requirement.', text)
+        self.assertIn('each untested scenario has a `post-merge` row, the grade is `MET`', text)
+        self.assertIn('`covered`, `partial`, `missing` or `post-merge`', text)
+
+    def test_the_verify_agent_excepts_a_proof_task_from_open_task(self):
+        self.assertIn('this review or the archive after it, and a proof task.', self.rendered('osr-verify'))
+
+    def test_the_edges_agent_counts_a_proof_task_as_a_proof(self):
+        self.assertIn('is a planned proof of the scenarios that it covers', self.rendered('osr-plan-edges'))
+
+    def test_the_skill_runs_no_proof_before_the_merge(self):
+        skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
+        self.assertIn('Run no command of a proof task', skill)
+
+    def test_the_skill_records_the_proofs_after_the_merge(self):
+        skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
+        self.assertIn('## 9. After the merge', skill)
+        step = skill.split('## 9. After the merge')[1]
+        self.assertIn('git fetch origin', step)
+        self.assertIn('review_merge.py proof --change-root', step)
+        self.assertIn('tests for the change itself', step)
+
+    def test_the_guidance_places_the_review_before_the_merge(self):
+        setup = SCRIPTS.parents[1] / 'openspec-review-setup/SKILL.md'
+        for path in (FORK / 'schema.yaml', setup):
+            with self.subTest(path.name):
+                text = ' '.join(path.read_text().split())
+                self.assertIn('After the last task outside the post-merge group', text)
+                self.assertNotIn('final task group', text)
 
     def test_the_controller_time_passes_the_generated_at_rule(self):
         skill = (SCRIPTS.parent / 'SKILL.md').read_text()
@@ -3655,6 +3694,104 @@ class VerifyTests(RoundsBase):
     def requirements(self):
         return {row['requirement']: row for row in self.table('Requirements')}
 
+    # ---- proof tasks of a post-merge group
+
+    PENDING = [{'scenario': 'Version flag', 'covered_by': '1.1', 'status': 'covered'},
+               {'scenario': 'Unknown flag', 'covered_by': '2.1', 'status': 'post-merge'}]
+
+    def proof_group(self, *tasks):
+        """Append a post-merge group with TASKS, else one proof task of the honest requirement, and commit."""
+        tasks = tasks or (f'- [ ] 2.1 Prove it live. Verify with `live --check | rg ok`. Covers: {HONEST_REQUIREMENT}',)
+        with (self.change / 'tasks.md').open('a') as handle:
+            handle.write('\n## 2. Post-merge\n\n' + '\n'.join(tasks) + '\n')
+        return self.commit()
+
+    def second_requirement(self):
+        spec, = (self.change / 'specs').rglob('spec.md')
+        with spec.open('a') as handle:
+            handle.write('\n### Requirement: The tool prints help\nThe tool SHALL print help.\n\n'
+                         '#### Scenario: Help flag\n- **WHEN** the user runs it\n- **THEN** it prints help\n')
+        return self.commit()
+
+    def proof_findings(self):
+        return [row for row in self.rows() if 'post-merge row' in row[4]]
+
+    def test_a_post_merge_row_for_its_proof_task_approves(self):
+        head = self.proof_group()
+        result = self.ok(self.round_at(head, matrix=self.PENDING))
+        self.assertIn('verdict: approve\n', result.stdout)
+        self.assertEqual(self.proof_findings(), [])
+        row, = [row for row in self.table('Coverage matrix') if row['scenario'] == 'Unknown flag']
+        self.assertEqual((row['status'], row.get('verified', '')), ('post-merge', ''))
+        self.assertEqual(self.table('Post-merge proofs'), [
+            {'task': '2.1', 'requirements': HONEST_REQUIREMENT, 'reviewed': 'live --check | rg ok', 'ran': '', 'exit': '', 'commit': ''}])
+
+    def test_the_proofs_table_holds_one_row_for_each_proof_task(self):
+        head = self.proof_group(f'- [ ] 2.1 One. Verify with `one`. Covers: {HONEST_REQUIREMENT}',
+                                f'- [ ] 2.2 Two. Verify with `two`. Covers: {HONEST_REQUIREMENT}')
+        self.ok(self.round_at(head, matrix=self.PENDING))
+        self.assertEqual([(row['task'], row['reviewed']) for row in self.table('Post-merge proofs')],
+                         [('2.1', 'one'), ('2.2', 'two')])
+
+    def test_no_proof_task_gives_no_proofs_section(self):
+        self.ok(self.round_at(self.a))
+        self.assertNotIn('## Post-merge proofs', self.review())
+
+    def test_a_post_merge_row_for_an_ordinary_task_blocks(self):
+        self.proof_group()
+        tasks = self.change / 'tasks.md'
+        old = '1.2 Add a test for the unknown flag'
+        self.assertIn(old, tasks.read_text())
+        tasks.write_text(tasks.read_text().replace(old, f'{old}. Covers: {HONEST_REQUIREMENT}'))
+        head = self.commit()
+        matrix = [self.PENDING[0], dict(self.PENDING[1], covered_by='1.2')]
+        result = self.ok(self.round_at(head, matrix=matrix))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        row, = self.proof_findings()
+        self.assertIn('Unknown flag', row[4])
+
+    def test_a_post_merge_row_for_another_requirement_blocks(self):
+        self.second_requirement()
+        head = self.proof_group()
+        matrix = [*self.PENDING, {'scenario': 'Help flag', 'covered_by': '2.1', 'status': 'post-merge'}]
+        result = self.ok(self.round_at(head, grades=[grade(), grade('The tool prints help')], matrix=matrix))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        row, = self.proof_findings()
+        self.assertIn('Help flag', row[4])
+
+    def test_a_verified_cell_of_the_agent_is_dropped_from_a_post_merge_row(self):
+        head = self.proof_group()
+        result = self.ok(self.round_at(head, matrix=[self.PENDING[0], dict(self.PENDING[1], verified='not-run')]))
+        self.assertIn('verdict: approve\n', result.stdout)
+        row, = [row for row in self.table('Coverage matrix') if row['scenario'] == 'Unknown flag']
+        self.assertEqual(row.get('verified', ''), '')
+
+    def test_a_scenario_of_two_requirements_needs_a_task_that_covers_both(self):
+        spec, = (self.change / 'specs').rglob('spec.md')
+        with spec.open('a') as handle:
+            handle.write('\n### Requirement: The tool prints help\nThe tool SHALL print help.\n\n'
+                         '#### Scenario: Unknown flag\n- **WHEN** the user runs it\n- **THEN** it prints help\n')
+        self.commit()
+        head = self.proof_group()
+        result = self.ok(self.round_at(head, grades=[grade(), grade('The tool prints help')], matrix=self.PENDING))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        self.assertEqual(len(self.proof_findings()), 1)
+
+    def test_a_retry_keeps_a_post_merge_row(self):
+        self.second_requirement()
+        head = self.proof_group()
+        help_row = {'scenario': 'Help flag', 'covered_by': '1.1', 'status': 'covered'}
+        failed = grade('The tool prints help', word='NOT MET', evidence=(), reason='no help is printed')
+        self.ok(self.round_at(head, grades=[grade(), failed], matrix=[*self.PENDING, help_row]))
+        ident, = [row[0] for row in self.rows() if 'is NOT MET' in row[4]]
+        fixed = self.code(20)
+        self.ok(self.triage(ident, 'fixed', '--evidence', fixed))
+        result = self.ok(self.round_at(fixed, grades=[grade('The tool prints help')], matrix=[help_row]))
+        self.assertIn('retry', result.stdout)
+        self.assertIn('verdict: approve\n', result.stdout)
+        row, = [row for row in self.table('Coverage matrix') if row['scenario'] == 'Unknown flag']
+        self.assertEqual((row['status'], row.get('verified', '')), ('post-merge', ''))
+
     # ---- 4.1 the tests run first, and osr-verify reads the change through OpenSpec
 
     def test_tests_run_first(self):
@@ -5425,6 +5562,292 @@ class GateTests(unittest.TestCase):
         self.on_main(lambda: write('a/**', 'base/**'))
         self.take_in_main()
         self.assert_stale('openspec/review.json')
+
+    PROOF_TASKS = ('# Tasks\n\n## 1. Build\n\n- [ ] 1.1 build. Verify with `make test`. Covers: One\n\n'
+                   '## 2. Post-merge\n\n- [ ] 2.1 prove. Verify with `live --check`. Covers: One\n')
+
+    def tasks_after_review(self, old, new):
+        """A record of a branch whose tasks.md holds PROOF_TASKS, then one commit that replaces OLD with NEW."""
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS)
+        self.head = self.commit('tasks')
+        self.git('checkout', '-q', '-b', 'work')
+        (self.repo / 'code.py').write_text('x = 1\n')
+        head = self.commit('code')
+        self.record(head)
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.replace(old, new))
+        self.commit('edit tasks')
+
+    def stale(self):
+        review = self.alpha / 'review.md'
+        return LIB.load_module('openspec_review_gate', GATE).stale_reason(self.repo, 'alpha', review, LIB.read_frontmatter(review.read_text())['head'])
+
+    def test_a_corrected_proof_command_is_not_stale(self):
+        self.tasks_after_review('`live --check`', '`live --check --wait`')
+        self.assertIsNone(self.stale())
+
+    def test_a_corrected_command_of_a_wrapped_task_is_not_stale(self):
+        wrapped = self.PROOF_TASKS.replace('Verify with `live --check`.', 'Verify\n  with `live\n  --check`.')
+        self.PROOF_TASKS = wrapped
+        self.tasks_after_review('Verify\n  with `live\n  --check`.', 'Verify\n  with `live --check --wait`.')
+        self.assertIsNone(self.stale())
+
+    def test_a_corrected_command_of_a_task_that_names_covers_first_is_not_stale(self):
+        self.PROOF_TASKS = self.PROOF_TASKS.replace('2.1 prove.', '2.1 Check the `Covers:` names.')
+        self.tasks_after_review('`live --check`', '`live --check --wait`')
+        self.assertIsNone(self.stale())
+
+    def test_a_span_after_covers_is_reviewed_content(self):
+        self.PROOF_TASKS = self.PROOF_TASKS.replace('`live --check`. Covers: One', 'the run. Covers: `One`')
+        self.tasks_after_review('Covers: `One`', 'Covers: `Two`')
+        self.assertIn('tasks.md', self.stale())
+
+    def test_a_changed_covers_line_of_a_proof_task_is_stale(self):
+        self.tasks_after_review('`live --check`. Covers: One', '`live --check`. Covers: Two')
+        self.assertIn('tasks.md', self.stale())
+
+    def test_a_removed_proof_task_is_stale(self):
+        self.tasks_after_review('- [ ] 2.1 prove. Verify with `live --check`. Covers: One\n', '')
+        self.assertIn('tasks.md', self.stale())
+
+    def test_a_changed_command_of_an_ordinary_task_is_stale(self):
+        self.tasks_after_review('`make test`', '`true`')
+        self.assertIn('tasks.md', self.stale())
+
+    def proved_branch(self, tasks=None, table=True):
+        """A branch `work` whose tasks.md holds TASKS, with a record that lists its proof tasks and no result."""
+        (self.alpha / 'tasks.md').write_text(tasks or self.PROOF_TASKS)
+        self.head = self.commit('tasks')
+        self.git('checkout', '-q', '-b', 'work')
+        (self.repo / 'code.py').write_text('x = 1\n')
+        head = self.commit('code')
+        rows = [{'task': task.number, 'requirements': 'One', 'reviewed': ' '.join(LIB.verify_commands_of(task.body)),
+                 'ran': '', 'exit': '', 'commit': ''} for task in LIB.proof_tasks_of((self.alpha / 'tasks.md').read_text())]
+        proofs = '\n## Post-merge proofs\n\n' + '\n'.join(LIB.table_lines(LIB.PROOF_COLUMNS, rows)) + '\n' if table else ''
+        reviewed = LIB.reviewed_files_table(LIB.reviewed_files(self.repo, self.alpha, head, 'main'))
+        self.write_review(GOOD_REVIEW + proofs + '\n## Reviewed files\n\n' + '\n'.join(reviewed) + '\n', head=head)
+        self.commit('record')
+
+    def prove(self, *runs):
+        path = self.tmp / 'proof-runs.txt'
+        path.write_text(''.join(f'{line}\n' for line in runs))
+        return subprocess.run(['uv', 'run', '--quiet', '--script', str(MERGE), 'proof', '--change-root', str(self.alpha),
+                               '--repo-root', str(self.repo), '--runs', str(path)], capture_output=True, text=True, timeout=120)
+
+    def proved(self, *runs):
+        result = self.prove(*runs)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def not_proved(self, *runs):
+        """A refused proof command leaves review.md as it was. Returns its message."""
+        before = (self.alpha / 'review.md').read_text()
+        result = self.prove(*runs)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual((self.alpha / 'review.md').read_text(), before)
+        return result.stderr
+
+    def proofs(self):
+        return {row['task']: row for row in LIB.proof_rows((self.alpha / 'review.md').read_text())}
+
+    def assert_owed(self, *numbers):
+        reason = self.decision('openspec archive alpha')
+        self.assertIsNotNone(reason)
+        self.assertIn(f'proof task(s) {", ".join(numbers)}', reason)
+
+    def test_each_proof_passed_after_a_squash_merge(self):
+        self.proved_branch()
+        landed = self.land()
+        self.assert_owed('2.1')
+        self.proved('0 live --check')
+        row = self.proofs()['2.1']
+        self.assertEqual((row['reviewed'], row['ran'], row['exit'], row['commit']), ('live --check', 'live --check', '0', landed))
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_no_proof_is_recorded_on_the_branch_of_the_change(self):
+        self.proved_branch()
+        self.assertIn('has not landed', self.not_proved('0 live --check'))
+        self.assert_owed('2.1')
+
+    def test_no_proof_is_recorded_on_the_old_branch_after_the_merge(self):
+        self.proved_branch()
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--squash', 'work')
+        self.commit('land')
+        self.git('checkout', '-q', 'work')
+        self.assertIn('has not landed', self.not_proved('0 live --check'))
+
+    def test_a_later_run_replaces_a_failed_one(self):
+        self.proved_branch()
+        self.land()
+        self.proved('1 live --check')
+        self.assertEqual(self.proofs()['2.1']['exit'], '1')
+        self.assert_owed('2.1')
+        self.proved('1 live --check', '0 live --check')
+        self.assertEqual(self.proofs()['2.1']['exit'], '0')
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_corrected_command_is_recorded_with_the_reviewed_one(self):
+        self.proved_branch()
+        self.land()
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.replace('`live --check`', '`live --check --wait`'))
+        self.commit('correct the proof')
+        self.proved('0 live --check --wait')
+        row = self.proofs()['2.1']
+        self.assertEqual((row['reviewed'], row['ran']), ('live --check', 'live --check --wait'))
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_command_changed_after_its_proof_is_denied(self):
+        self.proved_branch()
+        self.land()
+        self.proved('0 live --check')
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.replace('`live --check`', '`true`'))
+        self.commit('change the proof')
+        self.assert_owed('2.1')
+
+    def test_a_run_of_no_proof_task_is_refused(self):
+        self.proved_branch()
+        self.land()
+        self.assertIn('make test', self.not_proved('0 make test'))
+
+    def test_a_task_with_no_run_stays_empty(self):
+        self.proved_branch(self.PROOF_TASKS + '- [ ] 2.2 prove more. Verify with `live --more`. Covers: One\n')
+        self.land()
+        self.assertIn('2.2', self.proved('0 live --check'))
+        self.assertEqual(self.proofs()['2.2']['exit'], '')
+        self.assert_owed('2.2')
+
+    def test_a_command_that_looks_like_a_secret_is_recorded(self):
+        command = 'kubectl --to' + 'ken=abc123' + 'def456 get pods'  # filtered() would replace this line
+        self.proved_branch(self.PROOF_TASKS.replace('live --check', command))
+        self.land()
+        self.proved(f'0 {command}')
+        self.assertEqual(self.proofs()['2.1']['ran'], command)
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_command_with_a_pipe_and_two_spaces(self):
+        command = r'live  --check | rg "a\|b"'
+        self.proved_branch(self.PROOF_TASKS.replace('live --check', command))
+        self.land()
+        self.proved(f'0 {command}')
+        self.assertIsNone(self.decision('openspec archive alpha'))
+
+    def test_a_proof_of_a_commit_outside_this_history_is_denied(self):
+        self.proved_branch()
+        landed = self.land()
+        self.proved('0 live --check')
+        other = self.git('commit-tree', '-p', landed, '-m', 'aside', f'{landed}^{{tree}}').stdout.strip()
+        review = self.alpha / 'review.md'
+        review.write_text(review.read_text().replace(f'| 0 | {landed} |', f'| 0 | {other} |'))
+        self.assert_owed('2.1')
+
+    def test_a_recorded_proof_task_that_head_does_not_hold_is_denied(self):
+        self.proved_branch()
+        self.land()
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.split('## 2. Post-merge')[0])
+        self.commit('drop the group')
+        reason = LIB.load_module('openspec_review_gate', GATE).proof_reason(self.repo, self.alpha / 'review.md')
+        self.assertIn('2.1', reason)
+        self.assertIn('does not hold', reason)
+
+    def test_a_proof_group_that_holds_an_unread_item_is_denied(self):
+        self.proved_branch(self.PROOF_TASKS + '- [ ] 2.2. prove more. Verify with `live --more`. Covers: One\n')
+        self.land()
+        self.proved('0 live --check')
+        self.assertIn('2.2.', self.decision('openspec archive alpha'))
+
+    def test_tasks_that_head_cannot_give_are_denied(self):
+        self.proved_branch()
+        self.git('rm', '-q', '--cached', str(self.alpha / 'tasks.md'))
+        self.git('commit', '-qm', 'untrack')
+        self.assertIn('cannot read', LIB.load_module('openspec_review_gate', GATE).proof_reason(self.repo, self.alpha / 'review.md'))
+
+    def test_the_check_mode_asks_for_no_proof(self):
+        self.proved_branch()
+        self.assertIsNone(LIB.load_module('openspec_review_gate', GATE).review_reason(self.repo, 'alpha', check=True))
+
+    def test_a_table_that_does_not_parse_is_denied(self):
+        self.proved_branch()
+        self.land()
+        review = self.alpha / 'review.md'
+        text = review.read_text()
+        self.assertIn('| 2.1 | One |', text)
+        review.write_text(text.replace('| 2.1 | One |', '| 2.1 | One | extra |'))
+        self.assertIn('cannot read the post-merge proofs', self.decision('openspec archive alpha'))
+
+    def test_a_proof_of_a_commit_before_the_landing_is_denied(self):
+        self.proved_branch()
+        before = self.git('rev-parse', 'main').stdout.strip()
+        landed = self.land()
+        self.proved('0 live --check')
+        review = self.alpha / 'review.md'
+        review.write_text(review.read_text().replace(f'| 0 | {landed} |', f'| 0 | {before} |'))
+        self.assert_owed('2.1')
+
+    def test_a_pass_followed_by_a_fail_records_the_fail(self):
+        self.proved_branch()
+        self.land()
+        self.proved('0 live --check', '1 live --check')
+        self.assertEqual(self.proofs()['2.1']['exit'], '1')
+        self.proved('0 live --check')
+        self.proved('1 live --check')
+        self.assertEqual(self.proofs()['2.1']['exit'], '1')
+
+    def test_two_tasks_with_one_command_both_get_the_run(self):
+        self.proved_branch(self.PROOF_TASKS + '- [ ] 2.2 prove more. Verify with `live --check`. Covers: One\n')
+        self.land()
+        self.proved('0 live --check')
+        self.assertEqual([self.proofs()[n]['exit'] for n in ('2.1', '2.2')], ['0', '0'])
+
+    def test_no_proof_of_a_commit_that_the_default_branch_does_not_hold(self):
+        self.proved_branch()
+        self.land()
+        self.git('checkout', '-q', '-b', 'fix')
+        (self.repo / 'code.py').write_text('x = 2\n')
+        self.commit('a fix on a branch')
+        self.assertIn('default branch', self.not_proved('0 live --check'))
+
+    def test_no_proof_of_an_uncommitted_command(self):
+        self.proved_branch()
+        self.land()
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.replace('`live --check`', '`true`'))
+        self.assertIn('commit', self.not_proved('0 true'))
+
+    def test_an_empty_runs_file_records_nothing(self):
+        self.proved_branch()
+        self.land()
+        self.assertIn('no run', self.not_proved())
+
+    def test_a_record_with_no_frontmatter_is_refused(self):
+        self.proved_branch()
+        review = self.alpha / 'review.md'
+        review.write_text('# Review\n')
+        self.assertIn('REFUSED', self.not_proved('0 live --check'))
+
+    def test_a_secret_in_an_unmatched_run_is_not_printed(self):
+        self.proved_branch()
+        self.land()
+        self.assertNotIn(SLACK_TOKEN, self.not_proved(f'0 send {SLACK_TOKEN}'))
+
+    def test_the_proof_command_names_a_corrected_command(self):
+        self.proved_branch()
+        self.land()
+        self.assertNotIn('differs', self.proved('0 live --check'))
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.replace('`live --check`', '`true`'))
+        self.commit('correct')
+        self.assertIn('differs from the reviewed command', self.proved('0 true'))
+
+    def test_each_owed_task_has_its_cause(self):
+        self.proved_branch(self.PROOF_TASKS + '- [ ] 2.2 prove more. Verify with `live --more`. Covers: One\n')
+        self.land()
+        self.proved('3 live --check')
+        reason = self.decision('openspec archive alpha')
+        self.assertIn('2.1: exit 3', reason)
+        self.assertIn('2.2: no run', reason)
+
+    def test_a_record_with_no_proofs_table_is_denied(self):
+        self.proved_branch(table=False)
+        self.land()
+        self.assert_owed('2.1')
 
     def land(self, *merge):
         """Land `work` on main, as one squash commit unless MERGE names other flags, and delete the branch."""

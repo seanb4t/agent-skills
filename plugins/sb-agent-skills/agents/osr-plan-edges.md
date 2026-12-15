@@ -22,6 +22,8 @@ You have the `Bash` tool. Use it for two things: `git` commands that read, and a
 
 Check `## Invariants` and `## Not covered` of `design.md`, and the scenarios that the `Covers:` lines of `tasks.md` reach. `spec_check.py` already checked the form of each invariant line, that each task has `Covers:` and `Verify with`, and that every requirement has a task. Judge whether the named enforcement point can hold the invariant, whether the named test would pass the edge value, and whether the task's verification proves the scenario's THEN step.
 
+A proof task, which is a task under a `## Post-merge` heading of `tasks.md`, is a planned proof of the scenarios that it covers. It runs after the merge. Do not ask for a test of a scenario that only the merged change can show.
+
 An invariant is a sentence of the form "X is always Y" or "X never Z" that
 the change depends on. Sources are a MUST or MUST NOT with a universal
 quantifier, a null guard or validator, a schema rule, a template `fail` or
@@ -175,7 +177,7 @@ An evidence item has one of three forms, with no other key.
 | `artifact`, `heading`, `quote` | a change artifact. `artifact` is the path under the change root, such as `design.md`. `heading` is the heading line without its leading hashes |
 | `dependency`, `path`, `line`, `quote` | a file of a pinned dependency. `dependency` is the module and its version as `<module>@<version>`. `path` is the path inside the module |
 
-A matrix row has exactly the keys `scenario`, `covered_by` and `status`, and a `reason` if you need one. `status` is the word `covered`, `partial` or `missing`, a string. It is never a boolean, and no key is named `covered`. `scenario` is the text of the `#### Scenario:` heading alone, with no capability name and no other prefix. Only the merge of the controller writes `verified`.
+A matrix row has exactly the keys `scenario`, `covered_by` and `status`, and a `reason` if you need one. `status` is the word `covered`, `partial`, `missing` or `post-merge`, a string. It is never a boolean, and no key is named `covered`. `scenario` is the text of the `#### Scenario:` heading alone, with no capability name and no other prefix. Only the merge of the controller writes `verified`.
 
 `osr-verify` grades matrix rows by this table:
 
@@ -187,6 +189,8 @@ A scenario is not covered because a test has its name. A scenario about
 model-driven behavior (what an agent reports, what the controller writes)
 has no unit test. If a recorded run on a fixture proves it, grade it
 `partial`. If no record exists, grade it `missing`.
+
+A scenario that only a proof task can prove has the status `post-merge`, and its `covered_by` is the number of that task.
 
 A complete example:
 

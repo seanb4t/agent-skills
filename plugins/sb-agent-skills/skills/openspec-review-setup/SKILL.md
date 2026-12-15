@@ -36,7 +36,7 @@ Read `openspec/config.yaml`. Make these edits by hand, and no other:
 1. Set `schema: spec-driven-reviewed`. If the file says
    `schema: spec-driven-reviewed` already, say so and skip to step 3.
 2. Under `operations.apply.guidance`, add one entry:
-   `Before the final task group, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker`.
+   `After the last task outside the post-merge group, and before the change merges, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker`.
    If the file lacks `operations:` or `apply:`, create them.
 3. Under `operations.archive.guidance`, add one entry:
    `Archive only with an implementation-phase review.md whose verdict is not changes-requested; the gate of the plugin refuses otherwise`.

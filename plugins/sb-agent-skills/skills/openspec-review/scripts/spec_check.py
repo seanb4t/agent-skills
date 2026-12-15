@@ -29,6 +29,9 @@ Its own rules, one per thing OpenSpec does not check:
                    placeholder or a URL, and no path
   covers           each task has a `Covers:` list of requirement names of the change, split by `;`, or
                    `none`
+  proof            each task under a `## Post-merge` heading holds exactly one `Verify with` command and
+                   covers at least one requirement, and no other task has its number. Each such group holds a
+                   task, and each list item of the group is read as one
   untasked         each ADDED or MODIFIED requirement is named by a task's `Covers:`
   verify           each task holds `Verify with` and a backticked command
   breaking         a REMOVED requirement needs `BREAKING` in proposal.md
@@ -48,6 +51,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from openspec_review_lib import COVERS, covers_of, post_merge_problems, tasks_of, verify_commands_of  # noqa: E402
+
 DESIGN_SECTIONS = ('## Requirement map', '## Reuse', '## Invariants', '## Not covered')
 CHECKED_OPERATIONS = ('ADDED', 'MODIFIED')  # the requirements that need a map row and a task
 SPEC_OPERATIONS = ('MODIFIED', 'REMOVED', 'RENAMED')  # the deltas that need an existing capability
@@ -57,9 +63,7 @@ GOAL = re.compile(r'^goal:[ \t]*(.*)$', re.M)
 DECISION = re.compile(r'\bD(\d+)\b')
 DECISION_HEADING = re.compile(r'^###\s+D(\d+)\b', re.M)
 INVARIANT = re.compile(r'^(I\d+):')
-TASK = re.compile(r'^- \[.\] (\d+(?:\.\d+)*)\s+(.*)$')
-COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
-VERIFY = re.compile(r'\bVerify with\b[^`]*`[^`]+`', re.I)
+VERIFY = re.compile(r'\bVerify\s+with\b[^`]*`[^`]+`', re.I)
 TOKEN = re.compile(r'`([^`\n]+)`')
 MARKER = re.compile(r'\((?:new|removed)\)')
 COMMENT = re.compile(r'<!--.*?-->', re.S)  # a template's placeholder answers nothing
@@ -247,34 +251,24 @@ def citation_rule(design: str | None, repo_root: Path) -> list[str]:
     return lines
 
 
-def tasks_of(text: str) -> list[tuple[str, str]]:
-    """Each task of tasks.md as (number, text), its indented continuation lines joined."""
-    tasks: list[list[str]] = []
-    open_task = False
-    for line in text.splitlines():
-        match = TASK.match(line)
-        if match:
-            tasks.append([match.group(1), match.group(2).strip()])
-            open_task = True
-        elif open_task and line[:1] in (' ', '\t') and line.strip():
-            tasks[-1][1] += ' ' + line.strip()
-        elif line.strip():
-            open_task = False
-    return [(number, body) for number, body in tasks]
-
-
 def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
     path = change / 'tasks.md'
     if not path.is_file():
         return [out('covers', 'tasks.md', '-', 'tasks.md is missing')]
     lines, covered = [], set()
-    for number, body in tasks_of(path.read_text()):
+    text = path.read_text()
+    tasks = tasks_of(text)
+    lines += [out('proof', 'tasks.md', '-', problem) for problem in post_merge_problems(text)]
+    for number in sorted({task.number for task in tasks if task.proof}):
+        if sum(task.number == number for task in tasks) > 1:
+            lines.append(out('proof', 'tasks.md', number, 'another task has the same number as this proof task'))
+    for task in tasks:
+        number, body = task.number, task.body
         covers = COVERS.search(body)
-        if not covers:
+        listed = covers_of(body)
+        if listed is None:
             lines.append(out('covers', 'tasks.md', number, 'the task has no Covers: line'))
         else:
-            listed = [name.strip().rstrip('.').strip() for name in covers.group(1).split(';')]
-            listed = [name for name in listed if name]
             if not listed:
                 lines.append(out('covers', 'tasks.md', number, 'Covers: names no requirement; write `none` for a task that changes no behaviour'))
             for name in listed:
@@ -285,6 +279,12 @@ def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
                 covered.add(name)
         if not VERIFY.search(body[:covers.start(1)] if covers else body):
             lines.append(out('verify', 'tasks.md', number, 'the task holds no `Verify with` and a backticked command'))
+        if task.proof:
+            commands = len(verify_commands_of(body))
+            if commands != 1:
+                lines.append(out('proof', 'tasks.md', number, f'a proof task holds exactly one `Verify with` command, and this one holds {commands}'))
+            if all(name.lower() == 'none' for name in listed or []):
+                lines.append(out('proof', 'tasks.md', number, 'the proof task covers no requirement'))
     for name in checked:
         if name not in covered:
             lines.append(out('untasked', 'tasks.md', f'"{name}"', 'no task covers the requirement'))

@@ -19,7 +19,7 @@ A good grade names its evidence: the code that produces each scenario's THEN, an
 
 ## Completeness
 
-Each task that `apply.json` lists as not done is an `open-task` finding that names the task by its number and quotes its line. The one exception is a task whose only step is this review or the archive after it: it stays open while the review runs.
+Each task that `apply.json` lists as not done is an `open-task` finding that names the task by its number and quotes its line. The exceptions are a task whose only step is this review or the archive after it, and a proof task. A proof task is a task under a `## Post-merge` heading of `tasks.md`, with or without a group number in the title. It runs after the merge, so it stays open while the review runs.
 
 ## The grade
 
@@ -33,7 +33,7 @@ Two questions give the grade:
 | grade | when |
 |---|---|
 | `MET` | Yes to both questions, for the whole sentence and for each scenario. |
-| `PARTIAL` | Some of the behavior holds and some does not, or a scenario has no test that fails without its behavior. |
+| `PARTIAL` | Some of the behavior holds and some does not, or a scenario has no test that fails without its behavior and no `post-merge` row. |
 | `NOT MET` | None of the behavior holds, or nothing at `head` produces it. |
 
 To lower a grade because the code breaks the sentence, quote the sentence in `reason`, and name one input that it covers with the wrong result. If you cannot name one, the sentence holds. An input that `## Not covered` of `design.md` lists lowers no grade.
@@ -43,6 +43,8 @@ A requirement that the code breaks is never `MET` with a finding beside it. Lowe
 `MET` needs at least one evidence item at the code and one at the test. The merge reads a `MET` entry with no evidence as `NOT MET`, and makes each `PARTIAL` and `NOT MET` entry a blocker, so write no finding for the grade itself.
 
 Write one `matrix` row for each `#### Scenario:` heading of the requirements you grade, by the table under `# Envelope`.
+
+A proof task can supply a test that only the merged change can run, such as a check against a running system. A scenario that a test can check before the merge never gets a `post-merge` row: its missing test is a gap, and the grade is `PARTIAL`. When the only missing part of a scenario is a test that a proof task covers, write its matrix row with status `post-merge`, and put the task number alone in `covered_by`. The `Covers:` line of that task names the requirement. Grade the code as for any other requirement. When the code holds and each untested scenario has a `post-merge` row, the grade is `MET`, and the line of the proof task is the test evidence.
 
 ## Coherence
 

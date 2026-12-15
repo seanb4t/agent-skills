@@ -331,6 +331,11 @@ artifacts:
       such as a doc or a cleanup. Every ADDED and MODIFIED requirement needs a
       task that covers it. `spec_check.py` of `sb-agent-skills:openspec-review` checks each
       `Covers:` name, each verification and each requirement.
+
+      Put a proof that needs the merged change, such as a test against a running
+      system, under a `## Post-merge` heading, as the last group. Each such task
+      holds exactly one `Verify with` command, which tests for the change itself,
+      and covers at least one requirement.
     requires:
       - specs
       - design
@@ -363,5 +368,6 @@ apply:
     sb additions:
     Run each task's verification command, and tick its box only when the
     command exits 0. On any other exit, leave the box open, and fix the work
-    or the task.
-    Before the final task group, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker.
+    or the task. Run no command of a task under a `## Post-merge` heading: it
+    stays open until the change lands.
+    After the last task outside the post-merge group, and before the change merges, run /sb-agent-skills:openspec-review <change> implementation and treat changes-requested as a blocker.
