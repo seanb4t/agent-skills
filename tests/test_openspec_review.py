@@ -167,7 +167,7 @@ class SchemaDriftTests(unittest.TestCase):
         text = (FORK / 'templates/review.md').read_text()
         for lens in ('spec-lint', 'plan-approach', 'plan-fit', 'plan-edges', 'verify'):
             self.assertIn(f'  {lens}: ', text)
-        for heading in ('## Findings', '## Coverage matrix', '### Not run', '## Verification runs', '## Dropped', '## Plan review'):
+        for heading in ('## Findings', '## Coverage matrix', '### Not run', '## Verification runs', '## Dropped', '## Plan review', '## Post-merge proofs'):
             self.assertIn(heading, text)
 
     def test_the_review_template_names_every_consequence(self):
@@ -370,6 +370,14 @@ class AgentContractTests(unittest.TestCase):
     def test_the_skill_runs_no_proof_before_the_merge(self):
         skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
         self.assertIn('Run no command of a proof task', skill)
+
+    def test_the_skill_records_the_proofs_after_the_merge(self):
+        skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
+        self.assertIn('## 9. After the merge', skill)
+        step = skill.split('## 9. After the merge')[1]
+        self.assertIn('git fetch origin', step)
+        self.assertIn('review_merge.py proof --change-root', step)
+        self.assertIn('tests for the change itself', step)
 
     def test_the_guidance_places_the_review_before_the_merge(self):
         setup = SCRIPTS.parents[1] / 'openspec-review-setup/SKILL.md'

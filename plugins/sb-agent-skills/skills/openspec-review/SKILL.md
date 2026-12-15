@@ -513,3 +513,28 @@ After a plan round with no open `blocker`, recommend the implementation:
 implementation round with no open `blocker`, recommend the archive gate. Never
 recommend a second pass. The operator can ask for one with
 `--full --reason <why>`.
+
+## 9. After the merge
+
+A task under a `## Post-merge` heading of `tasks.md` is a proof task. The
+change owes its proof, and the archive gate asks for it. When `review.md` has a
+`## Post-merge proofs` table and the change is on the default branch:
+
+1. Run `git fetch origin`, then check out the default branch at its newest
+   commit. A commit of the change branch does not count.
+2. Run the `Verify with` command of each proof task, and write one
+   `<exit code> <command>` line for each run to a runs file. A command must be
+   one that tests for the change itself, so that it fails on a system that does
+   not hold the change.
+3. Record the runs:
+
+```bash
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py proof --change-root <change root> \
+  --repo-root <repository root> --runs <runs file>
+```
+
+It writes each command, exit code and commit into the table. It starts no
+agent. A task with no line stays empty, and a later run replaces a failed one.
+If a command is wrong, correct it in `tasks.md`, commit, and run `proof` with
+the new command. The table keeps the reviewed command beside the one that ran.
+Commit `review.md` through a pull request, then archive.
