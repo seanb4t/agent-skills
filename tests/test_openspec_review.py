@@ -3655,6 +3655,81 @@ class VerifyTests(RoundsBase):
     def requirements(self):
         return {row['requirement']: row for row in self.table('Requirements')}
 
+    # ---- proof tasks of a post-merge group
+
+    PENDING = [{'scenario': 'Version flag', 'covered_by': '1.1', 'status': 'covered'},
+               {'scenario': 'Unknown flag', 'covered_by': '2.1', 'status': 'post-merge'}]
+
+    def proof_group(self, *tasks):
+        """Append a post-merge group with TASKS, else one proof task of the honest requirement, and commit."""
+        tasks = tasks or (f'- [ ] 2.1 Prove it live. Verify with `live --check | rg ok`. Covers: {HONEST_REQUIREMENT}',)
+        with (self.change / 'tasks.md').open('a') as handle:
+            handle.write('\n## 2. Post-merge\n\n' + '\n'.join(tasks) + '\n')
+        return self.commit()
+
+    def second_requirement(self):
+        spec, = (self.change / 'specs').rglob('spec.md')
+        with spec.open('a') as handle:
+            handle.write('\n### Requirement: The tool prints help\nThe tool SHALL print help.\n\n'
+                         '#### Scenario: Help flag\n- **WHEN** the user runs it\n- **THEN** it prints help\n')
+        return self.commit()
+
+    def proof_findings(self):
+        return [row for row in self.rows() if 'post-merge row' in row[4]]
+
+    def test_a_post_merge_row_for_its_proof_task_approves(self):
+        head = self.proof_group()
+        result = self.ok(self.round_at(head, matrix=self.PENDING))
+        self.assertIn('verdict: approve\n', result.stdout)
+        self.assertEqual(self.proof_findings(), [])
+        row, = [row for row in self.table('Coverage matrix') if row['scenario'] == 'Unknown flag']
+        self.assertEqual((row['status'], row.get('verified', '')), ('post-merge', ''))
+        self.assertEqual(self.table('Post-merge proofs'), [
+            {'task': '2.1', 'requirements': HONEST_REQUIREMENT, 'reviewed': 'live --check | rg ok', 'ran': '', 'exit': '', 'commit': ''}])
+
+    def test_the_proofs_table_holds_one_row_for_each_proof_task(self):
+        head = self.proof_group(f'- [ ] 2.1 One. Verify with `one`. Covers: {HONEST_REQUIREMENT}',
+                                f'- [ ] 2.2 Two. Verify with `two`. Covers: {HONEST_REQUIREMENT}')
+        self.ok(self.round_at(head, matrix=self.PENDING))
+        self.assertEqual([(row['task'], row['reviewed']) for row in self.table('Post-merge proofs')],
+                         [('2.1', 'one'), ('2.2', 'two')])
+
+    def test_no_proof_task_gives_no_proofs_section(self):
+        self.ok(self.round_at(self.a))
+        self.assertNotIn('## Post-merge proofs', self.review())
+
+    def test_a_post_merge_row_for_an_ordinary_task_blocks(self):
+        head = self.proof_group()
+        matrix = [self.PENDING[0], dict(self.PENDING[1], covered_by='1.2')]
+        result = self.ok(self.round_at(head, matrix=matrix))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        row, = self.proof_findings()
+        self.assertIn('Unknown flag', row[4])
+
+    def test_a_post_merge_row_for_another_requirement_blocks(self):
+        self.second_requirement()
+        head = self.proof_group()
+        matrix = [*self.PENDING, {'scenario': 'Help flag', 'covered_by': '2.1', 'status': 'post-merge'}]
+        result = self.ok(self.round_at(head, grades=[grade(), grade('The tool prints help')], matrix=matrix))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        row, = self.proof_findings()
+        self.assertIn('Help flag', row[4])
+
+    def test_a_retry_keeps_a_post_merge_row(self):
+        self.second_requirement()
+        head = self.proof_group()
+        help_row = {'scenario': 'Help flag', 'covered_by': '1.1', 'status': 'covered'}
+        failed = grade('The tool prints help', word='NOT MET', evidence=(), reason='no help is printed')
+        self.ok(self.round_at(head, grades=[grade(), failed], matrix=[*self.PENDING, help_row]))
+        ident, = [row[0] for row in self.rows() if 'is NOT MET' in row[4]]
+        fixed = self.code(20)
+        self.ok(self.triage(ident, 'fixed', '--evidence', fixed))
+        result = self.ok(self.round_at(fixed, grades=[grade('The tool prints help')], matrix=[help_row]))
+        self.assertIn('retry', result.stdout)
+        self.assertIn('verdict: approve\n', result.stdout)
+        row, = [row for row in self.table('Coverage matrix') if row['scenario'] == 'Unknown flag']
+        self.assertEqual((row['status'], row.get('verified', '')), ('post-merge', ''))
+
     # ---- 4.1 the tests run first, and osr-verify reads the change through OpenSpec
 
     def test_tests_run_first(self):

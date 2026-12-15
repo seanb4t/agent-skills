@@ -196,6 +196,21 @@ def verify_commands_of(body: str) -> list[str]:
     return [squash(span) for span in BACKTICKED.findall(verify.group(1))] if verify else []
 
 
+PROOF_COLUMNS = ('task', 'requirements', 'reviewed', 'ran', 'exit', 'commit')
+
+
+def proof_tasks_of(text: str) -> list[Task]:
+    """The proof tasks of TEXT, a tasks.md."""
+    return [task for task in tasks_of(text) if task.proof]
+
+
+def proof_rows(text: str) -> list[dict] | None:
+    """The rows of `## Post-merge proofs`, or None when review.md has no such section."""
+    if '## Post-merge proofs' not in text.splitlines():
+        return None
+    return markdown_table(section(text, '## Post-merge proofs'))
+
+
 def task_verify_commands(change_root: Path) -> set[str]:
     """The backticked commands after `Verify with` in each task of the change's tasks.md, each run of white space as
     one space. A task with two commands gives both; a missing tasks.md gives none."""

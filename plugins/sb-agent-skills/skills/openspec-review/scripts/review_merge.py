@@ -120,7 +120,7 @@ from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, PASS, RETRY, RETRY_CAP, change_size, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
-    scope_words, task_verify_commands, uncommitted, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
+    scope_words, task_verify_commands, uncommitted, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
 LOW_CONFIDENCE = 0.7
@@ -519,6 +519,21 @@ def requirement_rows(table: list[dict]) -> list[dict]:
     return rows
 
 
+def proof_row_findings(rows: list[dict]) -> list[dict]:
+    """One ctl-proof blocker for each row of ROWS, as unproven_rows() gives them."""
+    found = []
+    for entry in rows:
+        claim = f"the post-merge row '{entry['scenario']}' names no proof task that covers its requirement"
+        action = 'name the proof task that proves the scenario, add one, or test the scenario before the merge'
+        row = {'id': 'ctl-proof', 'src': 'ctl-proof', 'lens': VERIFY_LENS, 'lenses': [VERIFY_LENS], 'severity': 'blocker',
+               'scope': 'in-change', 'consequence': 'unmet-requirement', 'category': 'proof-row', 'claim': claim,
+               'action': action, 'confidence': 1.0, 'parts': [('ctl-proof', claim, action)],
+               'evidence': [{'artifact': 'review', 'heading': 'proof-row', 'quote': entry['scenario'][:200]}]}
+        row['places'] = [location(row)]
+        found.append(row)
+    return found
+
+
 def requirement_lines(table: list[dict]) -> list[str]:
     return table_lines(REQUIREMENT_COLUMNS, table) if table else ['None.']
 
@@ -719,7 +734,7 @@ def verify_rows(matrix: list[dict], runs: list[tuple[int, str]], phase: str, rep
     rows = [dict(row) for row in matrix]
     matched: set[int] = set()
     for row in rows:
-        if phase != 'implementation':
+        if phase != 'implementation' or row['status'] == 'post-merge':  # a proof task proves it after the merge
             continue
         absent = missing_test(row.get('covered_by', ''), repo_root)
         if absent:  # a runner that collects no test exits 0, so the name is checked here
@@ -754,6 +769,28 @@ def ungraded_scope(requirements: list[dict], change_root: Path) -> tuple[list[st
         for scenario in block.scenarios:
             owners.setdefault(scenario, set()).add(block.name)
     return ungraded, {scenario for scenario, names in owners.items() if names <= set(ungraded)}
+
+
+def proof_tasks(change_root: Path) -> list:
+    path = change_root / 'tasks.md'
+    return proof_tasks_of(path.read_text(errors='replace')) if path.is_file() else []
+
+
+def unproven_rows(matrix: list[dict], change_root: Path) -> list[dict]:
+    """Each `post-merge` row of MATRIX whose covered_by names no proof task that covers a requirement with its
+    scenario."""
+    covered = {task.number: set(covers_of(task.body) or []) for task in proof_tasks(change_root)}
+    blocks = delta_requirement_blocks(change_root)
+    return [row for row in matrix if row['status'] == 'post-merge'
+            and not covered.get(row.get('covered_by', '').strip(), set())
+            & {block.name for block in blocks if row['scenario'] in block.scenarios}]
+
+
+def proof_table_rows(change_root: Path) -> list[dict]:
+    """One row of `## Post-merge proofs` for each proof task, with no result yet."""
+    return [{'task': task.number, 'requirements': '; '.join(n for n in covers_of(task.body) or [] if n.lower() != 'none'),
+             'reviewed': ' '.join(verify_commands_of(task.body)[:1]), 'ran': '', 'exit': '', 'commit': ''}
+            for task in proof_tasks(change_root)]
 
 
 def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[int], scenarios: list[str],
@@ -1161,6 +1198,8 @@ def render(change_root: Path, phase: str, head: str, statuses: dict[str, str], f
             '## Judge', '', state['judge'], '']
     if phase == 'implementation':
         out += ['## Requirements', '', *requirement_lines(state['requirements']), '']
+    if state.get('proofs'):
+        out += ['## Post-merge proofs', '', *table_lines(PROOF_COLUMNS, state['proofs']), '']
     out += ['## Coverage matrix', '', *matrix_table(matrix), '', '### Not run', '']
     not_run = [row for row in matrix if row.get('verified') == 'not-run']
     out += [f"- {cell(row['scenario'])}: {cell(row.get('reason', ''))}" for row in not_run] or (['Plan phase: no verification runs.'] if phase == 'plan' else ['None.'])
@@ -1380,6 +1419,7 @@ def merge(args) -> int:
         ungraded, unowned = ungraded_scope(requirements, change_root) if args.phase == 'implementation' else ([], set())
         ctl = controller_rows(matrix, runs, matched, scenarios, incomplete, args.phase, ungraded, unowned)
         ctl += requirement_rows(requirements)
+        ctl += proof_row_findings(unproven_rows(matrix, change_root)) if args.phase == 'implementation' else []
         ctl += unasked_rows(envelopes.get(INTENT_LENS), change_root)
     replaced = [row for row in ledger if row['last'] == round_no] if replacing else []
     rows, repeats, next_id = assign(findings + ctl, ledger, round_no, next_id, replaced, held)
@@ -1425,7 +1465,8 @@ def merge(args) -> int:
             print(f'no Reviewed files record: {error}', file=sys.stderr)
     state = {'reviewed': reviewed, 'ledger': ledger, 'round': round_no, 'next_id': next_id, 'repeats': repeats,
              'rounds': rounds, 'judge': judged, 'requirements': requirements, 'escalation': escalation,
-             'plan_skipped': plan_skipped(rounds)}
+             'plan_skipped': plan_skipped(rounds),
+             'proofs': proof_table_rows(change_root) if args.phase == 'implementation' else []}
     if args.phase == 'plan':
         state['questions'] = questions_lines(envelopes, spec) if envelopes else kept_lines(text, '## Questions')
         state['intent'] = (intent_lines(envelopes[INTENT_LENS]) if INTENT_LENS in envelopes
