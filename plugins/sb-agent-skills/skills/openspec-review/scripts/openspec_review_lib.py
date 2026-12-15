@@ -147,9 +147,12 @@ TASK_LINE = re.compile(r'^- \[.\] (\d+(?:\.\d+)*)\s+(.*)$')
 TASK_GROUP = re.compile(r'^##(?!#)\s+(.*?)\s*$')
 POST_MERGE = re.compile(r'(?:\d+(?:\.\d+)*\.?\s+)?post-merge(?![\w-])', re.I)  # the title of the group of proof tasks
 COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
-TASK_PART_END = r'(?=\bVerify\s+by\s+a\s+read\s+of\b|\bVerify\s+with\b|\bCovers:|$)'  # where one verification of a task ends
-VERIFY_WITH = re.compile(r'\bVerify\s+with\b(.*?)' + TASK_PART_END, re.I | re.S)
-READ_CHECK = re.compile(r'\bVerify\s+by\s+a\s+read\s+of\b(.*?)' + TASK_PART_END, re.I | re.S)
+VERIFY_WITH = re.compile(r'\bVerify\s+with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
+# A read check starts and ends at words with their capital letter and outside a code span. So a statement can hold the
+# words `verify with` and the text `Covers: none` in backticks, and a task can name the phrase in backticks.
+READ_CHECK_START = r'(?<!`)\bVerify\s+by\s+a\s+read\s+of\b'
+READ_CHECK = re.compile(READ_CHECK_START + r'(.*?)(?=' + READ_CHECK_START + r'|(?<!`)\bVerify\s+with\b|(?<!`)\bCovers:|$)',
+                        re.S)
 READ_CHECK_PARTS = re.compile(r'\s*`([^`\n]+)`\s*(?::(.*))?', re.S)  # the path, then a colon and the statement
 BACKTICKED = re.compile(r'`([^`\n]+)`')
 
@@ -223,16 +226,23 @@ def covers_of(body: str) -> list[str] | None:
     return [name for name in names if name]
 
 
+def without_read_checks(body: str) -> str:
+    """The text of one task with a space in place of each read check."""
+    return READ_CHECK.sub(' ', body)
+
+
 def verify_commands_of(body: str) -> list[str]:
-    """The backticked commands after each `Verify with` in one task, each run of white space as one space. A read check
-    ends the commands before it, so its path is no command."""
-    return [squash(span) for verify in VERIFY_WITH.finditer(body) for span in BACKTICKED.findall(verify.group(1))]
+    """The backticked commands after `Verify with` in one task, each run of white space as one space. No part of a read
+    check is a command: not its path, and not a backticked word of its statement."""
+    verify = VERIFY_WITH.search(without_read_checks(body))
+    return [squash(span) for span in BACKTICKED.findall(verify.group(1))] if verify else []
 
 
 @dataclass(frozen=True)
 class ReadCheck:
     """One read check of a task: the task number, the path of the document and the statement that the document must
-    make. The path or the statement is empty when the read check does not hold it."""
+    make. The path and the statement mean something only when the read check is whole: a read check of another form can
+    leave both empty."""
     task: str
     path: str
     statement: str
@@ -243,8 +253,8 @@ class ReadCheck:
 
 
 def read_checks_of(task: Task) -> list[ReadCheck]:
-    """The read checks of one task: `Verify by a read of`, a path in backticks, a colon and a statement. A statement
-    ends before the next verification and before `Covers:`."""
+    """The read checks of one task, also the ones that are not whole: `Verify by a read of`, a path in backticks, a
+    colon and a statement. A statement ends before the next verification and before `Covers:`."""
     checks = []
     for found in READ_CHECK.finditer(task.body):
         parts = READ_CHECK_PARTS.match(found.group(1))

@@ -20,8 +20,9 @@ gives to some agents appears in no other agent's envelope, and an agent with rul
 (agent-rules), a `blocker` of an `osr-plan-*` agent has an evidence item of the artifact form that cites a delta spec
 (`specs/<capability>/spec.md`), proposal.md, clarify.md or .openspec.yaml (plan-blocker-basis), an envelope of a plan
 agent holds at most the findings and the questions of the schema's `plan_caps` object (finding-cap), each `intent`
-item that names no requirement has an `unaddressed` blocker that quotes it, and with --change-root each requirement an
-item names is a requirement of the delta specs (intent), and no agent writes a finding of the category `unasked`, which
+item that names no requirement names one or more tasks or has an `unaddressed` blocker that quotes it, and with
+--change-root each requirement an item names is a requirement of the delta specs and each task an item names holds a
+read check in tasks.md (intent), and no agent writes a finding of the category `unasked`, which
 the merge writes from the intent list (intent),
 an `osr-verify` finding of a category in the schema's `verify_categories` object has that category's severity and
 consequence, and a test-honesty category cites a test file and line (verify-category), each `requirements` entry names
@@ -198,15 +199,19 @@ def plan_problems(data: dict, caps: dict, change_root: Path | None) -> list[str]
     for entry in dicts(data.get('intent')):
         item = squash(text(entry.get('item')))
         names = strings(entry.get('requirements'))
+        tasks = strings(entry.get('tasks'))
+        bare = [] if read_tasks is None else [number for number in tasks if number not in read_tasks]
         if not names and not any(quote and (quote in item or item in quote) for quote in quotes):
-            tasks = strings(entry.get('tasks'))
-            bare = [] if read_tasks is None else [number for number in tasks if number not in read_tasks]
             if not tasks:
                 problems.append(f'intent: the {entry.get("source")} item {text(entry.get("item"))[:80]!r} names no requirement and '
                                 'no task, and no unaddressed blocker quotes it')
             for number in bare:
                 problems.append(f'intent: the item {text(entry.get("item"))[:80]!r} names task {number}, which holds no read check '
                                 'in tasks.md, and no unaddressed blocker quotes the item')
+        elif names:
+            for number in bare:
+                problems.append(f'intent: the item {text(entry.get("item"))[:80]!r} names task {number}, which holds no read check '
+                                'in tasks.md')
         for name in names:
             if known is not None and name not in known:
                 problems.append(f'intent: the requirement {name!r} of the item {text(entry.get("item"))[:80]!r} is no '

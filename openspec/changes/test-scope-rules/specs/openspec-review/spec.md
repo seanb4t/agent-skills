@@ -37,7 +37,7 @@ WHEN a plan asks for a test that is out of scope, `osr-plan-edges` SHALL report 
 - **THEN** it exits 1 and says that the finding must be a `blocker` with consequence `unmet-requirement`
 
 ### Requirement: A document item maps to the tasks that hold its read checks
-WHEN a part of the ask only changes the text of a document, `osr-plan-approach` SHALL name, in the `tasks` key of its intent entry, each task whose read check carries that part. `handoff_check.py` SHALL accept an intent entry with no requirement if each task that it names holds a read check in `tasks.md`. The merge SHALL write the task numbers in the row of `## Intent`.
+WHEN a part of the ask only changes the text of a document, `osr-plan-approach` SHALL name, in the `tasks` key of its intent entry, each task whose read check carries that part. `handoff_check.py` SHALL accept an intent entry with no requirement if each task that it names holds a read check in `tasks.md`. It SHALL refuse an entry that names a task with no read check, with or without a requirement. The merge SHALL write the task numbers in the row of `## Intent`.
 
 #### Scenario: A document item with a read check
 - **WHEN** `proposal.md` lists `The README says how to turn the export on`, and task 2.3 holds a read check of `README.md` with that statement
@@ -50,6 +50,10 @@ WHEN a part of the ask only changes the text of a document, `osr-plan-approach` 
 
 #### Scenario: An entry that names a task with no read check
 - **WHEN** `handoff_check.py` reads an intent entry with no requirement that names task `2.1`, task 2.1 holds no read check, and no `unaddressed` `blocker` quotes the item
+- **THEN** it exits 1 and names the rule `intent` and the task
+
+#### Scenario: An entry with a requirement that names a task with no read check
+- **WHEN** `handoff_check.py` reads an intent entry that names a requirement of the change and task `2.1`, and task 2.1 holds no read check
 - **THEN** it exits 1 and names the rule `intent` and the task
 
 #### Scenario: An entry that names a task with a read check

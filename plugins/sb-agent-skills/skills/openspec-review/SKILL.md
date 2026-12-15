@@ -35,7 +35,8 @@ A change goes through eleven stages, in this order:
    the fixed artifacts.
 6. Record: step 8.
 7. The implementation: `/opsx:apply`, which ticks a task only after its
-   `Verify with` command exits 0, then `/sb-agent-skills:suite-review` on the branch with
+   `Verify with` command exits 0 and the document of each of its read checks
+   makes its statement, then `/sb-agent-skills:suite-review` on the branch with
    its fixes committed.
 8. The test runs: step 5, before the agent.
 9. The verify pass: `osr-verify` grades every requirement, steps 1 to 6,
@@ -427,7 +428,8 @@ In the plan phase, show the operator the `## Questions` of `review.md`
 first: `decide` prints each as `question <agent>: <text>`. A plan agent
 asks at most two, and only what changes the built behaviour and what no
 artifact answers. The answers go into `clarify.md`. Then show the
-`## Intent` table, which maps each part of the ask to its requirements.
+`## Intent` table, which maps each part of the ask to its requirements, or
+to the tasks whose read checks carry it.
 
 Show each open row of the latest round with its `judge` cell and one
 recommended action, fix, log or none. Name the rule that gave the action.

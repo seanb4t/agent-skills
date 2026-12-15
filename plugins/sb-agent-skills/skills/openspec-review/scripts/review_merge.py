@@ -1118,7 +1118,8 @@ def questions_lines(envelopes: dict[str, dict], spec: dict) -> list[str]:
 
 def intent_lines(envelope: dict) -> list[str]:
     """`## Intent` as a table: each item of the intent list with its source and what carries it. That is its requirements,
-    then `task <number>` for each task whose read check carries a document item, or `none`."""
+    then `task <number>` for each entry of its `tasks`, or `none`. handoff_check.py makes sure that such a task holds a
+    read check."""
     rows = [{'item': entry['item'], 'source': entry['source'],
              'requirements': '; '.join([*entry['requirements'], *(f'task {number}' for number in entry.get('tasks') or [])])
              or 'none'}

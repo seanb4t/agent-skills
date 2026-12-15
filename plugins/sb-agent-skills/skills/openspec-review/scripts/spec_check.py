@@ -33,7 +33,9 @@ Its own rules, one per thing OpenSpec does not check:
                    covers at least one requirement, and no other task has its number. Each such group holds a
                    task, and each list item of the group is read as one
   untasked         each ADDED or MODIFIED requirement is named by a task's `Covers:`
-  verify           each task holds `Verify with` and a backticked command
+  verify           each task holds `Verify with` and a backticked command, or a read check. A read check
+                   holds `Verify by a read of`, a path in backticks, a colon and a statement, and its path is
+                   inside the repository. A `Verify with` beside a read check still holds a command
   breaking         a REMOVED requirement needs `BREAKING` in proposal.md
   capability       a MODIFIED, REMOVED or RENAMED delta names a capability under openspec/specs/
 
@@ -53,7 +55,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from openspec_review_lib import (  # noqa: E402
-    COVERS, covers_of, post_merge_problems, read_checks_of, tasks_of, verify_commands_of,
+    COVERS, covers_of, post_merge_problems, read_checks_of, tasks_of, verify_commands_of, without_read_checks,
 )
 
 DESIGN_SECTIONS = ('## Requirement map', '## Reuse', '## Invariants', '## Not covered')
@@ -66,6 +68,7 @@ DECISION = re.compile(r'\bD(\d+)\b')
 DECISION_HEADING = re.compile(r'^###\s+D(\d+)\b', re.M)
 INVARIANT = re.compile(r'^(I\d+):')
 VERIFY = re.compile(r'\bVerify\s+with\b[^`]*`[^`]+`', re.I)
+VERIFY_START = re.compile(r'(?<!`)\bVerify\s+with\b')  # the start of a command verification, as an author writes it
 TOKEN = re.compile(r'`([^`\n]+)`')
 MARKER = re.compile(r'\((?:new|removed)\)')
 COMMENT = re.compile(r'<!--.*?-->', re.S)  # a template's placeholder answers nothing
@@ -260,6 +263,7 @@ def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
     lines, covered = [], set()
     text = path.read_text()
     tasks = tasks_of(text)
+    repo_root = change.parents[2]
     lines += [out('proof', 'tasks.md', '-', problem) for problem in post_merge_problems(text)]
     for number in sorted({task.number for task in tasks if task.proof}):
         if sum(task.number == number for task in tasks) > 1:
@@ -283,9 +287,17 @@ def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
         if not all(check.whole for check in checks):
             lines.append(out('verify', 'tasks.md', number, 'a read check holds `Verify by a read of`, a path in backticks, '
                              'a colon and a statement'))
-        elif not checks and not VERIFY.search(body[:covers.start(1)] if covers else body):
-            lines.append(out('verify', 'tasks.md', number, 'the task holds no `Verify with` and a backticked command, and '
-                             'no read check'))
+        else:
+            rest = without_read_checks(body[:covers.start(1)] if covers else body)
+            if not checks and not VERIFY.search(rest):
+                lines.append(out('verify', 'tasks.md', number, 'the task holds no `Verify with` and a backticked command, '
+                                 'and no read check'))
+            elif checks and VERIFY_START.search(rest) and not VERIFY.search(rest):
+                lines.append(out('verify', 'tasks.md', number, 'the task holds `Verify with` and no backticked command'))
+            for check in checks:
+                if not inside(repo_root, check.path):
+                    lines.append(out('verify', 'tasks.md', number, f'the read check names `{check.path}`, which is outside '
+                                     'the repository'))
         if task.proof:
             commands = len(verify_commands_of(body))
             if commands != 1:

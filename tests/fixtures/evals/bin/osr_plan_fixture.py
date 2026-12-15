@@ -13,11 +13,12 @@ The current directory is the empty workspace. The name of the case starts with t
 A case that differs from another one in a single point names that case with LIKE, and gives only the difference in BASE,
 HEAD and EDITS. `osr_verify_fixture.py` gives the format of both.
 
-The `review_merge.py` of the plugin writes the handoff directory, so the agent reads the same input as in a real plan
-pass: its prompt, `head.txt`, `prior.json`, the instructions directory, `diff-files.txt` and `diff-hunks.txt`. The
-builder starts the pass with `--plan-pass`, because a small change gets no plan agent without it. It refuses a plan
-that `spec_check.py` refuses: a real review starts no agent on such a plan. The schema `spec-driven` has no `clarify`
-artifact, so the instructions directory holds no `clarify.json`. An agent reads that as a missing file.
+The builder writes `head.txt` and the first lines of the prompt, as the controller of a real plan pass does. The
+`review_merge.py` of the plugin writes the rest of the handoff directory: the other prompt lines, `prior.json`, the
+instructions directory, `diff-files.txt` and `diff-hunks.txt`. The builder starts the pass with `--plan-pass`, because
+a small change gets no plan agent without it. It refuses a plan that `spec_check.py` refuses: a real review starts no
+agent on such a plan. The schema `spec-driven` has no `clarify` artifact, so the instructions directory holds no
+`clarify.json`. An agent reads that as a missing file. The builder refuses each other artifact with no instructions.
 """
 
 import json
@@ -52,8 +53,10 @@ def prepare(review: Review, agent: str) -> None:
     if failures:
         sys.exit(f'spec_check.py refuses the plan:\n{failures}')
     review.merge('files', *names)
-    if not (handoff / 'instructions/tasks.json').is_file():
-        sys.exit('openspec gave no tasks instructions')
+    gaps = handoff / 'instructions-gaps.txt'
+    missing = [line for line in (gaps.read_text().splitlines() if gaps.is_file() else []) if not line.startswith('clarify')]
+    if missing or not (handoff / 'instructions/tasks.json').is_file():
+        sys.exit('openspec gave no instructions for an artifact: ' + ('; '.join(missing) or 'tasks'))
 
 
 def main(case: str) -> None:
