@@ -306,6 +306,40 @@ class TaskTests(SpecCheckBase):
         self.passes('verify')
 
 
+class ProofTaskTests(SpecCheckBase):
+    PROOF = f'- [ ] 2.1 Run the proof. Verify with `gate --live`. Covers: {STALE}\n'
+
+    def group(self, heading, task=None):
+        self.append('tasks.md', f'\n## {heading}\n\n{task or self.PROOF}')
+
+    def test_a_complete_proof_group(self):
+        self.group('2. Post-merge')
+        self.passes('proof')
+
+    def test_two_commands_in_one_proof_task(self):
+        self.group('2. Post-merge', self.PROOF.replace('`gate --live`', '`gate --live` and `gate --dry`'))
+        line, = self.lines('proof')
+        self.assertTrue(line.startswith('proof tasks.md 2.1 '), line)
+
+    def test_a_proof_task_that_covers_nothing(self):
+        self.group('2. Post-merge', self.PROOF.replace(f'Covers: {STALE}', 'Covers: none'))
+        line, = self.lines('proof')
+        self.assertIn('covers no requirement', line)
+
+    def test_a_heading_with_no_number(self):
+        self.group('Post-merge', self.PROOF.replace(f'Covers: {STALE}', 'Covers: none'))
+        line, = self.lines('proof')
+        self.assertTrue(line.startswith('proof tasks.md 2.1 '), line)
+
+    def test_other_headings_hold_no_proof_task(self):
+        two = self.PROOF.replace('`gate --live`', '`gate --live` and `gate --dry`')
+        self.group('2. Checks before Post-merge', two)
+        self.passes('proof')
+        self.group('3. Post-merge')
+        self.group('4. Docs', two.replace('2.1', '4.1'))
+        self.passes('proof')
+
+
 class BreakingTests(SpecCheckBase):
     def removed(self):
         self.deltas(lambda deltas: deltas.append(self.delta('review-gates', 'REMOVED', 'The gate warns')))

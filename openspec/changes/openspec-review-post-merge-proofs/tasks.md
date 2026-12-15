@@ -2,8 +2,8 @@
 
 ## 1. Proof tasks in tasks.md
 
-- [ ] 1.1 Move the task reader and the `Covers:` split to the library, add the post-merge group, and make `spec_check.py` test each proof task, with tests. Make sure that tests cover `## Post-merge` with no number, a later `Post-merge` in a title, and an ordinary group after the proof group. Verify with `mise run test tests/test_spec_check.py`. Covers: A post-merge group holds the proof tasks
-- [ ] 1.2 Leave the proof command out of the hash of `tasks.md`, with tests. Make sure that a changed `Covers:` line and a changed ordinary command still deny. Verify with `mise run test tests/test_openspec_review.py`. Covers: The gate compares reviewed content, not paths
+- [x] 1.1 Move the task reader and the `Covers:` split to the library, add the post-merge group, and make `spec_check.py` test each proof task, with tests. Make sure that tests cover `## Post-merge` with no number, a later `Post-merge` in a title, and an ordinary group after the proof group. Verify with `mise run test tests/test_spec_check.py`. Covers: A post-merge group holds the proof tasks
+- [x] 1.2 Leave the proof command out of the hash of `tasks.md`, with tests. Make sure that a changed `Covers:` line and a changed ordinary command still deny. Verify with `mise run test tests/test_openspec_review.py`. Covers: The gate compares reviewed content, not paths
 
 ## 2. The review before the merge
 

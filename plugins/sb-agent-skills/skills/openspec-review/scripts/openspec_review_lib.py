@@ -143,9 +143,57 @@ class DeltaRequirement:
     scenarios: tuple[str, ...]
 
 
-TASK_LINE = re.compile(r'^- \[.\] \d+(?:\.\d+)*\s+(.*)$')
+TASK_LINE = re.compile(r'^- \[.\] (\d+(?:\.\d+)*)\s+(.*)$')
+TASK_GROUP = re.compile(r'^##(?!#)\s+(.*?)\s*$')
+POST_MERGE = re.compile(r'(?:\d+(?:\.\d+)*\.?\s+)?post-merge(?![\w-])', re.I)  # the title of the group of proof tasks
+COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
 VERIFY_WITH = re.compile(r'\bVerify with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
 BACKTICKED = re.compile(r'`([^`\n]+)`')
+
+
+@dataclass(frozen=True)
+class Task:
+    """One task of a tasks.md: its number, its text with the indented continuation lines joined, whether its group makes
+    it a proof task, and the indexes of its lines in the text split at each newline."""
+    number: str
+    body: str
+    proof: bool
+    lines: tuple[int, ...]
+
+
+def tasks_of(text: str) -> list[Task]:
+    """Each task of TEXT, a tasks.md, in order. A task under a `## Post-merge` heading is a proof task."""
+    found: list[list] = []
+    proof = open_task = False
+    for index, line in enumerate(text.split('\n')):
+        match = TASK_LINE.match(line.rstrip('\r'))
+        group = TASK_GROUP.match(line)
+        if match:
+            found.append([match.group(1), match.group(2).strip(), proof, [index]])
+            open_task = True
+        elif open_task and line[:1] in (' ', '\t') and line.strip():
+            found[-1][1] += ' ' + line.strip()
+            found[-1][3].append(index)
+        elif line.strip():
+            open_task = False
+            if group:
+                proof = bool(POST_MERGE.match(group.group(1)))
+    return [Task(number, body, marked, tuple(lines)) for number, body, marked, lines in found]
+
+
+def covers_of(body: str) -> list[str] | None:
+    """The names of the `Covers:` list of one task, split at `;`, or None without that list. `none` is one of the names."""
+    covers = COVERS.search(body)
+    if not covers:
+        return None
+    names = (name.strip().rstrip('.').strip() for name in covers.group(1).split(';'))
+    return [name for name in names if name]
+
+
+def verify_commands_of(body: str) -> list[str]:
+    """The backticked commands after `Verify with` in one task, each run of white space as one space."""
+    verify = VERIFY_WITH.search(body)
+    return [squash(span) for span in BACKTICKED.findall(verify.group(1))] if verify else []
 
 
 def task_verify_commands(change_root: Path) -> set[str]:
@@ -155,13 +203,7 @@ def task_verify_commands(change_root: Path) -> set[str]:
         text = (change_root / 'tasks.md').read_text(errors='replace')
     except OSError:
         return set()
-    commands = set()
-    for line in text.splitlines():
-        task = TASK_LINE.match(line)
-        verify = VERIFY_WITH.search(task.group(1)) if task else None
-        if verify:
-            commands.update(' '.join(span.split()) for span in BACKTICKED.findall(verify.group(1)))
-    return commands
+    return {command for task in tasks_of(text) for command in verify_commands_of(task.body)}
 
 
 def delta_requirement_blocks(change_root: Path) -> list[DeltaRequirement]:
@@ -904,14 +946,29 @@ def by_content_only(path: str, folder: str) -> bool:
     return path == EXEMPT_FILE or path.startswith(f'{folder}/')
 
 
+PROOF_COMMAND = re.compile(r'(\bVerify with\b[^`]*)`[^`]+`', re.I)
+
+
+def comparable_tasks(text: str) -> str:
+    """TEXT, a tasks.md, as the content rule compares it: each task mark cleared, and the command of each proof task
+    replaced by a fixed mark, so a command that is corrected after the merge keeps the review current."""
+    lines = clear_task_marks(text).split('\n')
+    for task in tasks_of('\n'.join(lines)):
+        if task.proof:
+            first, last = task.lines[0], task.lines[-1] + 1
+            masked = PROOF_COMMAND.sub(r'\1`proof`', '\n'.join(lines[first:last]), count=1)
+            lines[first:last] = masked.split('\n') + [''] * (last - first - 1 - masked.count('\n'))
+    return '\n'.join(lines)
+
+
 def content_id(repo_root: Path, rev: str, path: str, marks: bool = False) -> str:
-    """The content of PATH at REV: its blob id, or with MARKS the SHA-256 of its text with the task marks cleared,
+    """The content of PATH at REV: its blob id, or with MARKS the SHA-256 of its comparable_tasks() text,
     or ABSENT when REV holds no such file."""
     if marks:
         shown = git(repo_root, 'show', f'{rev}:{path}')
         if shown.returncode:
             return ABSENT
-        return 'sha256:' + hashlib.sha256(clear_task_marks(shown.stdout).encode()).hexdigest()
+        return 'sha256:' + hashlib.sha256(comparable_tasks(shown.stdout).encode()).hexdigest()
     blob = git(repo_root, 'rev-parse', '--verify', '--quiet', f'{rev}:{path}')
     return blob.stdout.strip() if blob.returncode == 0 else ABSENT
 

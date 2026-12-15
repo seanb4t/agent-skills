@@ -5426,6 +5426,40 @@ class GateTests(unittest.TestCase):
         self.take_in_main()
         self.assert_stale('openspec/review.json')
 
+    PROOF_TASKS = ('# Tasks\n\n## 1. Build\n\n- [ ] 1.1 build. Verify with `make test`. Covers: One\n\n'
+                   '## 2. Post-merge\n\n- [ ] 2.1 prove. Verify with `live --check`. Covers: One\n')
+
+    def tasks_after_review(self, old, new):
+        """A record of a branch whose tasks.md holds PROOF_TASKS, then one commit that replaces OLD with NEW."""
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS)
+        self.head = self.commit('tasks')
+        self.git('checkout', '-q', '-b', 'work')
+        (self.repo / 'code.py').write_text('x = 1\n')
+        head = self.commit('code')
+        self.record(head)
+        (self.alpha / 'tasks.md').write_text(self.PROOF_TASKS.replace(old, new))
+        self.commit('edit tasks')
+
+    def stale(self):
+        review = self.alpha / 'review.md'
+        return LIB.load_module('openspec_review_gate', GATE).stale_reason(self.repo, 'alpha', review, LIB.read_frontmatter(review.read_text())['head'])
+
+    def test_a_corrected_proof_command_is_not_stale(self):
+        self.tasks_after_review('`live --check`', '`live --check --wait`')
+        self.assertIsNone(self.stale())
+
+    def test_a_changed_covers_line_of_a_proof_task_is_stale(self):
+        self.tasks_after_review('`live --check`. Covers: One', '`live --check`. Covers: Two')
+        self.assertIn('tasks.md', self.stale())
+
+    def test_a_removed_proof_task_is_stale(self):
+        self.tasks_after_review('- [ ] 2.1 prove. Verify with `live --check`. Covers: One\n', '')
+        self.assertIn('tasks.md', self.stale())
+
+    def test_a_changed_command_of_an_ordinary_task_is_stale(self):
+        self.tasks_after_review('`make test`', '`true`')
+        self.assertIn('tasks.md', self.stale())
+
     def land(self, *merge):
         """Land `work` on main, as one squash commit unless MERGE names other flags, and delete the branch."""
         self.git('checkout', '-q', 'main')
