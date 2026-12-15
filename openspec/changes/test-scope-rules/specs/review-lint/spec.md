@@ -57,3 +57,23 @@ The script SHALL list, apart from the gates, lines it nominates for judgement: t
 #### Scenario: A Rust source line outside a test
 - **WHEN** a hunk of `src/lib.rs` adds `#![doc = include_str!("../README.md")]`, and the hunk holds no test attribute
 - **THEN** the report holds no `doc-text-test` nomination
+
+#### Scenario: A test that opens a prose document to read
+- **WHEN** the diff adds `open('README.md', encoding='utf-8')` to a test file
+- **THEN** the line appears under `nominations` with the reason `doc-text-test`
+
+#### Scenario: A test that runs the test runner through the interpreter
+- **WHEN** the diff adds `subprocess.run([sys.executable, '-m', 'pytest', 'tests/a.py'])` to a test file
+- **THEN** the line appears under `nominations` with the reason `test-of-test`
+
+#### Scenario: A shell test that reads a prose document through run
+- **WHEN** the diff adds `run grep -q export README.md` to a file whose name ends in `.bats`
+- **THEN** the line appears under `nominations` with the reason `doc-text-test`
+
+#### Scenario: A Rust test that runs a tool
+- **WHEN** the diff adds `Command::new("terraform")` to `tests/cli.rs`, and the next line asserts its exit status
+- **THEN** the line appears under `nominations` with the reason `third-party-behaviour`
+
+#### Scenario: Rust code that is compiled only outside a test
+- **WHEN** a hunk of `src/lib.rs` adds `#[cfg(not(test))]`, and below it `let text = include_str!("../README.md");`
+- **THEN** the report holds no `doc-text-test` nomination

@@ -52,6 +52,10 @@ WHEN a part of the ask only changes the text of a document, `osr-plan-approach` 
 - **WHEN** `handoff_check.py` reads an intent entry with no requirement that names task `2.1`, task 2.1 holds no read check, and no `unaddressed` `blocker` quotes the item
 - **THEN** it exits 1 and names the rule `intent` and the task
 
+#### Scenario: An entry that names a task with a read check
+- **WHEN** `handoff_check.py` reads an intent entry with no requirement that names task `2.3`, and task 2.3 holds a read check
+- **THEN** it reports no problem of the rule `intent`
+
 #### Scenario: The intent table names the tasks
 - **WHEN** the merge reads an intent entry with no requirement and the task `2.3`
 - **THEN** the row of that item in `## Intent` holds `task 2.3`
@@ -92,6 +96,10 @@ WHEN a part of the ask only changes the text of a document, `osr-plan-approach` 
 #### Scenario: A test of a file that the product reads
 - **WHEN** a new test asserts that the code of the project refuses its configuration file with a key removed
 - **THEN** the envelope holds no `not-our-code` finding
+
+#### Scenario: A test of the text of a configuration file
+- **WHEN** a new test asserts only that a configuration file holds a key, and runs no code of the project
+- **THEN** the envelope holds a `not-our-code` `blocker` that cites the test's line
 
 ### Requirement: The plan pass checks the proposal's intent
 `osr-plan-approach` SHALL map the `goal` of `.openspec.yaml`, if any, and each `## What Changes` item of `proposal.md` to the requirements that carry it, in an `intent` list. A part of the goal or an item that nothing carries SHALL be a `blocker` with category `unaddressed` and consequence `unmet-requirement`. A requirement that no item asks for SHALL be a `should-fix` with category `unasked` and consequence `next-change`. The merge SHALL write the list as `## Intent` in `review.md`.

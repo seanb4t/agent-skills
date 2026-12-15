@@ -17,6 +17,14 @@
 - **WHEN** a task holds ``Verify by a read of `README.md`.`` with no colon and no statement, and no `Verify with` command
 - **THEN** `spec_check.py` exits 1 and names the task number and the rule `verify`
 
+#### Scenario: A statement that is only the Covers line
+- **WHEN** a task holds ``Verify by a read of `README.md`: Covers: none`` and no `Verify with` command
+- **THEN** `spec_check.py` exits 1 and names the task number and the rule `verify`
+
+#### Scenario: A read check on a continuation line
+- **WHEN** a task holds its read check on an indented line below its first line, and holds no `Verify with` command
+- **THEN** `spec_check.py` passes that task
+
 ## MODIFIED Requirements
 
 ### Requirement: Each task names the requirements it covers and its verification

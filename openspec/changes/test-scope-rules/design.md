@@ -44,7 +44,7 @@ The alternative was an entry that `openspec-review-setup` writes into `openspec/
 
 A read check is one sentence of a task: `Verify by a read of`, a path in backticks, a colon and a statement. An example is ``Verify by a read of `README.md`: it says how to turn the export on.`` A task can hold a command, read checks, or both. A task that only changes a document has `Covers: none`.
 
-`openspec_review_lib.py` gets the function `task_read_checks`, next to `task_verify_commands`. It returns the task number, the path and the statement of each read check. The rule `verify` of `spec_check.py` passes a task that holds a command or a read check. It refuses a read check with no statement.
+`openspec_review_lib.py` gets the function `task_read_checks`, next to `task_verify_commands`. It returns the task number, the path and the statement of each read check. It reads the joined body of each task, so it finds a read check on an indented continuation line. For that, `tasks_of` moves from `spec_check.py` into `openspec_review_lib.py`. A statement ends before the next `Verify` and before `Covers:`, so `Covers: none` is never a statement. The rule `verify` of `spec_check.py` passes a task that holds a command or a read check. It refuses a read check with no statement.
 
 The statement says what the reader learns, not which words the document holds. So a person can reword the document later, and nothing fails.
 
@@ -61,7 +61,9 @@ The text also says that an `uncovered-scenario` or a `no-boundary-test` finding 
 `verify_categories` of the handoff schema holds the severity, so `handoff_check.py` refuses a `not-our-code` finding that is not a `blocker`. The row of the table in the agent text names the three kinds. The sentence that allows a test of outside behavior goes away. Two kinds of test stay allowed, and the text names them:
 
 - a test that runs the code of the project through a library
-- a test of a file that the code of the project reads at run time, such as its configuration
+- a test that runs the code of the project on a file that it reads at run time, such as its configuration
+
+A test that only asserts that such a file holds a phrase or a key runs no code of the project. It is a test of document text.
 
 The operator can keep a test by the disposition `accepted` on its row.
 
@@ -69,19 +71,19 @@ The operator can keep a test by the disposition `accepted` on its row.
 
 Both checks read only added lines of test code. Test code is a file that matches `TEST_PATH` and not `DATA_PATH`, as in `check_third_party`.
 
-Rust keeps unit tests in its source files, and the script reads only the diff. So in a `.rs` file outside `TEST_PATH`, an added line is test code if a test attribute is at or above it in the same hunk. A test attribute is `#[test]`, `#[cfg(test)]` or an attribute that ends in `::test]`. The three nominations share this rule.
+Rust keeps unit tests in its source files, and the script reads only the diff. So in a `.rs` file outside `TEST_PATH`, an added line is test code if a test attribute is at or above it in the same hunk. A test attribute is `#[test]`, `#[cfg(test)]` or an attribute whose path ends in `::test`, with or without arguments. An example is `#[tokio::test(flavor = "multi_thread")]`. `#[cfg(not(test))]` is no test attribute. An attribute on an unchanged line of the hunk counts. The three nominations share this rule.
 
-`test-of-test` nominates two forms. The first is an import of a test module. In Python it is `import test_x` or `from test_x import`. In JavaScript and TypeScript it is an import of a `.test` or `.spec` module. The second is a start of a test runner. It is a process start in one of the call shapes of `TOOL_RUN`, with a runner name on the same line. `TOOL_RUN` gains the Rust shape `Command::new(`, so `third-party-behaviour` reads Rust tests too. The runner names are `pytest`, `jest`, `vitest` and `bats`, and `go`, `cargo`, `npm`, `pnpm` or `yarn` followed by `test`. An import of a test library, such as `import pytest` or `import "testing"`, is no process start, so it gets no nomination.
+`test-of-test` nominates two forms. The first is an import of a test module. In Python it is `import test_x` or `from test_x import`. In JavaScript and TypeScript it is an import of a `.test` or `.spec` module. The second is a start of a test runner. It is a process start in one of the call shapes of `TOOL_RUN`, with a runner name on the same line. The runner name can follow another first element, as in `[sys.executable, '-m', 'pytest']`. `TOOL_RUN` gains the Rust shape `Command::new(`, so `third-party-behaviour` reads Rust tests too. The runner names are `pytest`, `jest`, `vitest` and `bats`, and `go`, `cargo`, `npm`, `pnpm` or `yarn` followed by `test`. An import of a test library, such as `import pytest` or `import "testing"`, is no process start, so it gets no nomination.
 
 `doc-text-test` nominates a line that holds a read form and the name of a prose file. A prose file ends in `.md`, `.mdx`, `.rst`, `.adoc` or `.txt`, or is named `README`, `CHANGELOG` or `LICENSE`.
 
 | Language | Read form |
 |---|---|
-| Python | `read_text`, and `open(` with no mode or with a mode that starts with `r` |
+| Python | `read_text`, and `open(` with no mode or with a mode that starts with `r`. The mode is the second positional argument or the `mode=` argument |
 | Go | `ReadFile` |
 | Rust | `read_to_string`, `fs::read(` and `include_str!` |
 | JavaScript and TypeScript | `readFileSync` and `readFile(` |
-| bats | `cat`, `grep`, `rg`, `head` or `tail` as a command word |
+| bats | `cat`, `grep`, `rg`, `head` or `tail` as a command word: the first word of a line, or the word after `run` or `$(` |
 
 A line that both `test-of-test` and `check_third_party` match gets one nomination, with the reason `test-of-test`. An example is a start of `npm test`.
 
@@ -91,11 +93,11 @@ The check does not ask for an assertion near the read. Tests often read the file
 
 The cases are written and run on the old agent text before the text changes, as in the change `osr-verify-rubric`. A case that passes on the old text proves nothing about the new text. The plan phase gets its first cases, built by a small fixture builder next to the one of `osr-verify`.
 
-Each case that must raise a finding has three graders: the category, the severity and the place that the finding cites. Each case that must not raise one has a grader for the absence of the category and one for `status: ok`.
+Each case that must raise a finding has three graders: the category, the severity and the place that the finding cites. Each case that must not raise one has a grader for the absence of the category and one for `status: ok`. If the THEN step of a scenario names a value of the envelope, the case also has a grader for that value.
 
 ### D7: A document item maps to the tasks that hold its read checks
 
-The `intent` entry of the handoff schema gets the optional key `tasks`, a list of task numbers. `osr-plan-approach` fills it for a part of the ask that only changes a document. The rule `intent` of `handoff_check.py` accepts an entry with no requirement if it names one task or more. `task_read_checks` must return a read check for each named task. The function `intent_lines` of `review_merge.py` writes `task <number>` in the requirements cell of the row.
+The `intent` entry of the handoff schema gets the optional key `tasks`, a list of task numbers. `osr-plan-approach` fills it for a part of the ask that only changes a document. The rule `intent` of `handoff_check.py` accepts an entry with no requirement if it names one task or more. An empty list, a task number that `tasks.md` does not hold, and a task with no read check each fail the rule. `task_read_checks` must return a read check for each named task. The function `intent_lines` of `review_merge.py` writes `task <number>` in the requirements cell of the row.
 
 The agent judges whether the read check carries the item. The script proves only that the task holds a read check. The alternative was to let an agent accept such an item with no record. Then the checker cannot tell a document item from a dropped item.
 
@@ -129,7 +131,7 @@ No part of this change calls engram, codegraph or GitHub. If the variable `SB_AG
 | Requirement | Decision |
 |---|---|
 | A read check is a verification of a task | D2 |
-| Each task names the requirements it covers and its verification | D2 |
+| Each task names the requirements it covers and its verification | D1, D2 |
 | The verify pass reads each read check | D8, D6 |
 | A document item maps to the tasks that hold its read checks | D7, D6 |
 | The plan pass checks the proposal's intent | D7 |
@@ -141,7 +143,7 @@ No part of this change calls engram, codegraph or GitHub. If the variable `SB_AG
 
 - The schema text follows the additions in `plugins/sb-agent-skills/schemas/spec-driven-reviewed/schema.yaml`.
 - The house rule is in `plugins/sb-agent-skills/skills/house-rules/SKILL.md`.
-- `task_read_checks` follows `task_verify_commands` in `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`, and uses its `TASK_LINE`. `plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py` and `handoff_check.py` both call it.
+- `task_read_checks` follows `task_verify_commands` in `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`. It uses `tasks_of`, which moves there from `spec_check.py`. `plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py` and `handoff_check.py` both call it.
 - The agent texts are `agents/bodies/osr-plan-approach.md`, `agents/bodies/osr-plan-edges.md` and `agents/bodies/osr-verify.md`. `scripts/render_agents.py` writes the files of the plugin from them.
 - The severities of `not-our-code` and `unstated-document` are in `plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json`. `plugins/sb-agent-skills/skills/openspec-review/scripts/handoff_check.py` already holds a finding to the severity of its category.
 - The intent table is `intent_lines` in `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`.
@@ -161,6 +163,7 @@ None.
 - A document after the archive of its change. Nothing reads it again, and a later edit can remove the statement.
 - A read check that holds. The review records no line for it.
 - A test in a branch with no OpenSpec change that the lint does not nominate. One example is a test that reads a prose file through a helper of another file. Another is a test that names the file on one line and reads it on the next.
+- A test that asserts a phrase of a configuration file, in the lint. `doc-text-test` reads prose files only, and `osr-verify` judges that test.
 - A test in Ruby that reads a prose file. D5 names no read form for that language.
 - A changed line of a Rust unit test whose hunk holds no test attribute. An example is an edit in the middle of a long test function.
 - A Rust test that starts `cargo` on one line and gives it `test` on the next.
