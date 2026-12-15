@@ -9,6 +9,14 @@ A task under a `##` heading of `tasks.md` whose title begins `Post-merge`, after
 - **WHEN** each task under `## 3. Post-merge` holds one command and names a requirement in `Covers:`
 - **THEN** `spec_check.py` reports no line for that group
 
+#### Scenario: A heading with no number
+- **WHEN** a task with `Covers: none` is under `## Post-merge`
+- **THEN** `spec_check.py` fails and names the task
+
+#### Scenario: Other headings
+- **WHEN** a task with two commands is under `## 3. Checks before Post-merge`, or under `## 4. Docs` after a post-merge group
+- **THEN** `spec_check.py` does not treat it as a proof task
+
 #### Scenario: Two commands in one proof task
 - **WHEN** a proof task holds two backticked commands after `Verify with`
 - **THEN** `spec_check.py` fails and names the task
@@ -18,11 +26,13 @@ A task under a `##` heading of `tasks.md` whose title begins `Post-merge`, after
 - **THEN** `spec_check.py` fails and names the task
 
 ### Requirement: The verify pass leaves a proof task open
-`osr-verify` SHALL raise no `open-task` finding for a proof task. For a scenario whose only missing part is a test that a proof task supplies, it SHALL write a matrix row with status `post-merge` and the task number in `covered_by`. It SHALL grade the code of that requirement as for any other. `osr-plan-edges` SHALL count a proof task as the planned proof of a scenario.
+`osr-verify` SHALL raise no `open-task` finding for a proof task. For a scenario whose only missing part is a test that a proof task supplies, it SHALL write a `post-merge` matrix row that names the task. It SHALL grade a requirement `MET` when its code holds and each untested scenario has such a row, with the task as test evidence. `osr-plan-edges` SHALL count a proof task as a planned proof.
 
 #### Scenario: The verify agent text holds the rule
 - **WHEN** the tests read the rendered `osr-verify.md`
 - **THEN** it names the `post-merge` status, excepts proof tasks from `open-task`, and keeps the code question for them
+- **AND** its grade rule gives `MET` when the code holds and each untested scenario has a `post-merge` row
+- **AND** its list of matrix statuses holds `post-merge`
 
 #### Scenario: The edges agent text holds the rule
 - **WHEN** the tests read the rendered `osr-plan-edges.md`
@@ -34,6 +44,10 @@ A task under a `##` heading of `tasks.md` whose title begins `Post-merge`, after
 
 ### Requirement: The merge accepts a post-merge row only for its proof task
 IF a matrix row has status `post-merge`, and `covered_by` does not name a proof task that covers a requirement with that scenario, THEN the merge SHALL add a `blocker` row. A retry SHALL keep the status of a row that it does not grade again.
+
+#### Scenario: A retry keeps a post-merge row
+- **WHEN** a retry grades another requirement than the one of a `post-merge` row
+- **THEN** the row keeps its status, does not count as `not-run`, and the merge adds no row for it
 
 #### Scenario: A row for its proof task
 - **WHEN** a row with status `post-merge` names a proof task whose `Covers:` holds the requirement of the scenario
@@ -59,11 +73,23 @@ The implementation merge SHALL write `## Post-merge proofs` in `review.md` with 
 - **THEN** `review.md` has no `## Post-merge proofs` section
 
 ### Requirement: The proof command records a run after the change lands
-`review_merge.py proof` SHALL read `<exit code> <command>` lines from `--runs`. For each proof task whose command of `tasks.md` has a line, it SHALL record that command, the exit code and the current commit. It SHALL refuse, and write nothing, unless the current commit descends from the landing commit on the default branch.
+`review_merge.py proof` SHALL read `<exit code> <command>` lines from `--runs`, and match them before any secret filter. For each proof task whose command has a line, it SHALL record that command, the exit code of the last such line and the current commit. It SHALL refuse, and write nothing, unless the current commit descends from the landing commit on the default branch.
 
 #### Scenario: Before the merge
 - **WHEN** `proof` runs on the branch of the change, and the default branch holds no landing commit
 - **THEN** it exits 2, and `review.md` is unchanged
+
+#### Scenario: On the change branch after the merge
+- **WHEN** the change landed, and `proof` runs on a commit of the old change branch
+- **THEN** it exits 2, and `review.md` is unchanged
+
+#### Scenario: A command that looks like a secret
+- **WHEN** a proof command passes a token option, and `--runs` holds that command
+- **THEN** the row of its task records the run
+
+#### Scenario: A later run of one command
+- **WHEN** a command has exit code 1 in an earlier line or call, and exit code 0 in a later one
+- **THEN** its row holds exit code 0
 
 #### Scenario: After a squash merge
 - **WHEN** the change landed as one squash commit, and `proof` runs on the default branch with a run of each command
@@ -86,7 +112,7 @@ The implementation merge SHALL write `## Post-merge proofs` in `review.md` with 
 - **THEN** its row holds exit code 1
 
 ### Requirement: The gate asks for each proof
-The gate SHALL deny an archive unless each proof task of `tasks.md` has a row with exit code 0, the command that the task holds now, and a commit that descends from the landing commit and that the current commit descends from.
+The gate SHALL deny an archive unless each proof task of `tasks.md` has a row with exit code 0, the command that the task holds now with white space joined, and a commit that descends from the landing commit and that the current commit descends from.
 
 #### Scenario: No proof yet
 - **WHEN** the change landed, and no row holds a result
@@ -103,6 +129,10 @@ The gate SHALL deny an archive unless each proof task of `tasks.md` has a row wi
 #### Scenario: A proof of a commit outside this history
 - **WHEN** the commit of a row is no ancestor of the current commit
 - **THEN** the gate denies the archive and names that task
+
+#### Scenario: A command with a pipe and two spaces
+- **WHEN** a proof command holds `|`, `\` and two spaces in a row, and `proof` recorded exit code 0 for it
+- **THEN** the gate does not deny the archive
 
 #### Scenario: A command changed after its proof
 - **WHEN** the command of a proof task changes after its row got exit code 0

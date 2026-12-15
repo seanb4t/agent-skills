@@ -34,4 +34,4 @@ None.
 
 ## Impact
 
-`openspec_review_lib.py`, `spec_check.py`, `review_merge.py`, `openspec_review_gate.py`, `review_handoff_schema.json`, the skill texts of `openspec-review` and `openspec-review-setup`, the agent bodies `osr-verify` and `osr-plan-edges`, and the `spec-driven-reviewed` schema.
+`openspec_review_lib.py`, `spec_check.py`, `review_merge.py`, `openspec_review_gate.py`, `review_handoff_schema.json`, the skill texts of `openspec-review` and `openspec-review-setup`, the agent bodies `osr-verify`, `osr-common` and `osr-plan-edges`, and the `spec-driven-reviewed` schema.
