@@ -1,5 +1,5 @@
 ---
-description: A test that checks only a library is a should-fix, and lowers no grade beside a good test.
+description: A test that checks only a library is a blocker, and lowers no grade beside a good test.
 tags: [judgement, osr-verify, must-raise]
 plugins: ["../../plugins/sb-agent-skills"]
 max_turns: 10

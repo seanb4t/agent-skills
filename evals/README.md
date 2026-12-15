@@ -48,6 +48,15 @@ its docstring gives the format.
 Before you pay for a run, make sure that the defect of the fixture is real, and
 that each recorded run has the same exit code when you run it.
 
+## The `osr-plan` cases
+
+The `fixture.py` of a case gives the files of a small project and the plan artifacts of a change.
+`tests/fixtures/evals/bin/osr_plan_fixture.py` builds the project and the prompt of one plan agent, and its docstring
+gives the format. The name of the case starts with the name of that agent, such as `osr-plan-edges-`.
+
+Before you pay for a run, build the fixture and read the plan. Make sure that the plan has the defect that the case
+names, and no other defect.
+
 ## The `pr-triage` cases
 
 The `fixture.py` of a case gives the files of a small pull request and two
