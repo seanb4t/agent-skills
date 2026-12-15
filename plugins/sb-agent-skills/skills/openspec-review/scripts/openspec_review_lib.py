@@ -143,9 +143,128 @@ class DeltaRequirement:
     scenarios: tuple[str, ...]
 
 
-TASK_LINE = re.compile(r'^- \[.\] \d+(?:\.\d+)*\s+(.*)$')
-VERIFY_WITH = re.compile(r'\bVerify with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
+TASK_LINE = re.compile(r'^- \[.\] (\d+(?:\.\d+)*)\s+(.*)$')
+TASK_GROUP = re.compile(r'^##(?!#)\s+(.*?)\s*$')
+POST_MERGE = re.compile(r'(?:\d+(?:\.\d+)*\.?\s+)?post-merge(?![\w-])', re.I)  # the title of the group of proof tasks
+COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
+VERIFY_WITH = re.compile(r'\bVerify\s+with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
 BACKTICKED = re.compile(r'`([^`\n]+)`')
+
+
+@dataclass(frozen=True)
+class Task:
+    """One task of a tasks.md: its number, its text with the indented continuation lines joined, whether its group makes
+    it a proof task, and the indexes of its lines in the text split at each newline."""
+    number: str
+    body: str
+    proof: bool
+    lines: tuple[int, ...]
+
+
+def tasks_of(text: str) -> list[Task]:
+    """Each task of TEXT, a tasks.md, in order. A task under a `## Post-merge` heading is a proof task."""
+    found: list[list] = []
+    proof = open_task = False
+    lines = text.split('\n')
+    for index, (line, outside) in enumerate(zip(lines, prose_flags(lines))):
+        match = TASK_LINE.match(line.rstrip('\r'))
+        group = TASK_GROUP.match(line) if outside else None  # a `##` line of a fence is no heading
+        if match:
+            found.append([match.group(1), match.group(2).strip(), proof, [index]])
+            open_task = True
+        elif open_task and line[:1] in (' ', '\t') and line.strip():
+            found[-1][1] += ' ' + line.strip()
+            found[-1][3].append(index)
+        elif line.strip():
+            open_task = False
+            if group:
+                proof = bool(POST_MERGE.match(group.group(1)))
+    return [Task(number, body, marked, tuple(lines)) for number, body, marked, lines in found]
+
+
+LIST_ITEM = re.compile(r'(?:[-*+]|\d+[.)])\s|[-*+]\[')  # a list item at the first column, so no sub-item of a task
+
+
+def post_merge_problems(text: str) -> list[str]:
+    """What makes a `## Post-merge` group of TEXT, a tasks.md, lose a proof: a list item that tasks_of() does not read
+    as a task, and a group with no task."""
+    problems: list[str] = []
+    title, held = None, 0
+
+    def close():
+        if title is not None and not held:
+            problems.append(f'the group `## {title}` holds no task')
+
+    lines = text.split('\n')
+    for line, outside in zip(lines, prose_flags(lines)):
+        if not outside:
+            continue
+        group = TASK_GROUP.match(line)
+        if group:
+            close()
+            title, held = (group.group(1), 0) if POST_MERGE.match(group.group(1)) else (None, 0)
+        elif title is not None and TASK_LINE.match(line.rstrip('\r')):
+            held += 1
+        elif title is not None and LIST_ITEM.match(line):
+            problems.append(f'`{line.strip()}` under `## {title}` is not read as a task; write `- [ ] <number> <text>`')
+    close()
+    return problems
+
+
+def covers_of(body: str) -> list[str] | None:
+    """The names of the `Covers:` list of one task, split at `;`, or None without that list. `none` is one of the names."""
+    covers = COVERS.search(body)
+    if not covers:
+        return None
+    names = (name.strip().rstrip('.').strip() for name in covers.group(1).split(';'))
+    return [name for name in names if name]
+
+
+def verify_commands_of(body: str) -> list[str]:
+    """The backticked commands after `Verify with` in one task, each run of white space as one space."""
+    verify = VERIFY_WITH.search(body)
+    return [squash(span) for span in BACKTICKED.findall(verify.group(1))] if verify else []
+
+
+PROOF_COLUMNS = ('task', 'requirements', 'reviewed', 'ran', 'exit', 'commit')
+
+
+def proof_tasks_of(text: str) -> list[Task]:
+    """The proof tasks of TEXT, a tasks.md."""
+    return [task for task in tasks_of(text) if task.proof]
+
+
+def proof_rows(text: str) -> list[dict] | None:
+    """The rows of `## Post-merge proofs`, or None when review.md has no such section."""
+    if '## Post-merge proofs' not in text.splitlines():
+        return None
+    return markdown_table(section(text, '## Post-merge proofs'))
+
+
+def landing_commit(root: Path, branch: str, review: str, head: str) -> str | None:
+    """The newest first-parent commit of BRANCH that added `head: HEAD` to the file REVIEW, a path from the top of the
+    repository, else None. Raises ValueError when git cannot read BRANCH."""
+    found = git(git_top(root), 'log', '--first-parent', '--no-show-signature', '--format=%H', f'-Shead: {head}', branch,
+                '--', review)
+    if found.returncode:
+        raise ValueError(f'git log {branch} failed: {found.stderr.strip()}')
+
+    def holds(rev: str) -> bool:
+        shown = git(root, 'show', f'{rev}:{review}')
+        return shown.returncode == 0 and read_frontmatter(shown.stdout).get('head') == head
+
+    return next((commit for commit in found.stdout.split() if holds(commit) and not holds(f'{commit}^')), None)
+
+
+def descends(root: Path, commit: str, ancestor: str) -> bool:
+    """True when COMMIT is ANCESTOR or descends from it."""
+    return git(root, 'merge-base', '--is-ancestor', ancestor, commit).returncode == 0
+
+
+def change_landing(root: Path, change_root: Path, head: str) -> str | None:
+    """The landing commit of the change whose record names HEAD, else None. Raises ValueError when git fails."""
+    review, _ = change_paths(root, change_root)
+    return landing_commit(root, default_branch(root), review, head)
 
 
 def task_verify_commands(change_root: Path) -> set[str]:
@@ -155,13 +274,7 @@ def task_verify_commands(change_root: Path) -> set[str]:
         text = (change_root / 'tasks.md').read_text(errors='replace')
     except OSError:
         return set()
-    commands = set()
-    for line in text.splitlines():
-        task = TASK_LINE.match(line)
-        verify = VERIFY_WITH.search(task.group(1)) if task else None
-        if verify:
-            commands.update(' '.join(span.split()) for span in BACKTICKED.findall(verify.group(1)))
-    return commands
+    return {command for task in tasks_of(text) for command in verify_commands_of(task.body)}
 
 
 def delta_requirement_blocks(change_root: Path) -> list[DeltaRequirement]:
@@ -904,14 +1017,31 @@ def by_content_only(path: str, folder: str) -> bool:
     return path == EXEMPT_FILE or path.startswith(f'{folder}/')
 
 
+PROOF_COMMAND = re.compile(r'(\bVerify\s+with\b[^`]*)`[^`]+`', re.I)
+
+
+def comparable_tasks(text: str) -> str:
+    """TEXT, a tasks.md, as the content rule compares it: each task mark cleared, each proof task on one line, and the
+    command of a proof task, which stands before `Covers:`, replaced by a fixed mark. So a command that is corrected
+    after the merge keeps the review current, however its lines are wrapped."""
+    lines = clear_task_marks(text).split('\n')
+    for task in reversed(tasks_of('\n'.join(lines))):  # from the last one, so an earlier index stays right
+        if task.proof:
+            joined = ' '.join([lines[task.lines[0]].rstrip(), *(lines[index].strip() for index in task.lines[1:])])
+            covers = COVERS.search(joined)  # the list of the task starts at its last Covers:, as covers_of() reads it
+            end = covers.start(1) if covers else len(joined)
+            lines[task.lines[0]:task.lines[-1] + 1] = [PROOF_COMMAND.sub(r'\1`proof`', joined[:end], count=1) + joined[end:]]
+    return '\n'.join(lines)
+
+
 def content_id(repo_root: Path, rev: str, path: str, marks: bool = False) -> str:
-    """The content of PATH at REV: its blob id, or with MARKS the SHA-256 of its text with the task marks cleared,
+    """The content of PATH at REV: its blob id, or with MARKS the SHA-256 of its comparable_tasks() text,
     or ABSENT when REV holds no such file."""
     if marks:
         shown = git(repo_root, 'show', f'{rev}:{path}')
         if shown.returncode:
             return ABSENT
-        return 'sha256:' + hashlib.sha256(clear_task_marks(shown.stdout).encode()).hexdigest()
+        return 'sha256:' + hashlib.sha256(comparable_tasks(shown.stdout).encode()).hexdigest()
     blob = git(repo_root, 'rev-parse', '--verify', '--quiet', f'{rev}:{path}')
     return blob.stdout.strip() if blob.returncode == 0 else ABSENT
 
@@ -924,7 +1054,7 @@ def change_paths(repo_root: Path, change_root: Path) -> tuple[str, str]:
 
 def reviewed_files(repo_root: Path, change_root: Path, head: str, default_branch: str) -> list[dict]:
     """One row for each file of covered_files() at HEAD, with its content_id(): the tasks.md of the change by its
-    text with the marks cleared, and `absent` for a covered file that HEAD lacks. A file that by_content_only() does
+    comparable_tasks(), and `absent` for a covered file that HEAD lacks. A file that by_content_only() does
     not name also has its patch_id() from the merge base. Raises ValueError when git fails or HEAD has no merge base with
     DEFAULT_BRANCH, so a record always holds the files of the change."""
     review, tasks = change_paths(repo_root, change_root)
@@ -965,7 +1095,7 @@ def change_dir_files(repo_root: Path, change_root: Path, revs, also=()) -> list[
 
 def change_dir_rows(repo_root: Path, change_root: Path, head: str) -> list[dict]:
     """One row for each file of change_dir_files() at HEAD, with its content_id(): the tasks.md of the change by its
-    text with the marks cleared. Raises ValueError when git fails."""
+    comparable_tasks(). Raises ValueError when git fails."""
     _, tasks = change_paths(repo_root, change_root)
     return [{'path': path, 'content': content_id(repo_root, head, path, marks=path == tasks)}
             for path in change_dir_files(repo_root, change_root, (head,))]

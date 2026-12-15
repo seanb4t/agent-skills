@@ -1,0 +1,7 @@
+schema: spec-driven-reviewed
+created: 2026-12-14
+goal: >-
+  we have an open issue around how reviews are handled with regards to squash merges, and beign smart about
+  re-reviwing code/plans/etc ( maybe multiple issues ). Record proofs: tasks.md marks post-merge tasks. The review
+  before the merge treats them as pending. After the merge, a command writes each proof and its exit code into
+  review.md, with no new agent round.

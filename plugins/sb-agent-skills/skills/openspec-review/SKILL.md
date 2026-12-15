@@ -308,7 +308,8 @@ The tests run twice, and you write every run to
 `<handoff-dir>/verification-runs.txt`, one line each: `<exit code> <command>`.
 
 1. Before the agent, so that `osr-verify` reads the results: run the
-   `Verify with` command of each task of `tasks.md`. In a retry, also run
+   `Verify with` command of each task of `tasks.md`. Run no command of a proof
+   task: a task under a `## Post-merge` heading runs after the merge. In a retry, also run
    each test of the `## Coverage matrix` of `review.md` with status
    `covered` or `partial`.
 2. After the agents: read the `matrix` of `osr-verify.json`, or of every
@@ -512,3 +513,30 @@ After a plan round with no open `blocker`, recommend the implementation:
 implementation round with no open `blocker`, recommend the archive gate. Never
 recommend a second pass. The operator can ask for one with
 `--full --reason <why>`.
+
+## 9. After the merge
+
+A task under a `## Post-merge` heading of `tasks.md` is a proof task. The
+change owes its proof, and the archive gate asks for it. When `review.md` has a
+`## Post-merge proofs` table and the change is on the default branch:
+
+1. Run `git fetch origin`, then check out the default branch at its newest
+   commit. A commit of the change branch does not count.
+2. Run the `Verify with` command of each proof task, and write one
+   `<exit code> <command>` line for each run to a runs file. A command must be
+   one that tests for the change itself, so that it fails on a system that does
+   not hold the change.
+3. Record the runs:
+
+```bash
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py proof --change-root <change root> \
+  --repo-root <repository root> --runs <runs file>
+```
+
+It writes each command, exit code and commit into the table. It starts no
+agent. A task with no line stays empty, and a later run replaces a failed one.
+If a command is wrong, correct it in `tasks.md` and merge the correction through
+a pull request. Then start this step again, with the new command. `proof` refuses
+a commit that the default branch does not hold. The table keeps the reviewed
+command beside the one that ran, and `proof` says when the two differ.
+Commit `review.md` through a pull request, then archive.

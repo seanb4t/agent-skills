@@ -81,6 +81,16 @@ grades only the rows below MET and keeps the rest. -->
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
 
+## Post-merge proofs
+
+<!-- Implementation phase only, and only for a change with a `## Post-merge` group in tasks.md: one row for each proof
+task. The merge writes the task, the requirements and the reviewed command. After the change lands,
+`review_merge.py proof` writes the command that ran, its exit code and the commit. The archive gate asks for exit code 0
+of the current command of each proof task. -->
+
+| task | requirements | reviewed | ran | exit | commit |
+|---|---|---|---|---|---|
+
 ## Coverage matrix
 
 <!-- added: the round whose osr-verify graded the row. A retry replaces the rows of the scenarios it grades. -->

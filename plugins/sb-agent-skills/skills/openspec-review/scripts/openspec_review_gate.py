@@ -27,6 +27,8 @@ content of a covered file differs from its reviewed content (stale_reason). The 
 from covered_files() of the lib, less the exempt paths. A file's reviewed content is its entry in
 `## Reviewed files`, else its content at the recorded `head`. With no table and a `head` that is no
 commit, it denies. Uncommitted edits are not looked at.
+Last, it asks for the post-merge proofs (proof_reason): it denies while a proof task of tasks.md at HEAD, or one that
+review.md lists, has no passing proof.
 Every exception inside the decision denies with the error text. Standard library only.
 
 openspec_review_check.py calls review_reason() with `check`, for a caller outside a session. The rules
@@ -47,7 +49,8 @@ sys.path.insert(0, str(HERE))
 try:
     from openspec_review_lib import (  # noqa: E402
         HEREDOC, SCHEMA_NAME, active_changes, by_content_only, change_dir_files, change_files, change_paths, change_schema, content_id,
-        covered_files, default_branch, exempt_paths, find_root, findings_table, git, git_top, handoff_schema, load_module,
+        covered_files, default_branch, exempt_paths, find_root, findings_table, git, handoff_schema, load_module,
+        change_landing, descends, landing_commit, post_merge_problems, proof_rows, proof_tasks_of, squash, verify_commands_of,
         merge_base, patch_id, read_frontmatter, resolve_commit, reviewed_file_rows, review_verdict, scope_words,
         strip_heredocs,
     )
@@ -340,7 +343,7 @@ def stale_reason(root: Path, change: str, review: Path, recorded: object, phase:
     under the change root at the recorded `head`, less the exempt paths. With CHECK they are the files of
     content_changes(). A file's reviewed content is its recorded content, else its content at the recorded `head`.
     Without CHECK, patch_changes() then drops each file that a recorded patch keeps current.
-    The change's tasks.md compares with its marks cleared. PHASE is the phase that the reason says to run again."""
+    The change's tasks.md compares as comparable_tasks() of the lib gives it. PHASE is the phase that the reason says to run again."""
     again = f'Run /sb-agent-skills:openspec-review {change} {phase} again.'
     if not isinstance(recorded, str) or not COMMIT_REF.fullmatch(recorded):
         return f'{review} records no usable head ({recorded!r}). {again}'
@@ -409,21 +412,6 @@ def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str 
     return changed
 
 
-def landing_commit(root: Path, branch: str, review: str, head: str) -> str | None:
-    """The newest first-parent commit of BRANCH that added `head: HEAD` to the file REVIEW, a path from the top of the
-    repository, else None. Raises ValueError when git cannot read BRANCH."""
-    found = git(git_top(root), 'log', '--first-parent', '--no-show-signature', '--format=%H', f'-Shead: {head}', branch,
-                '--', review)
-    if found.returncode:
-        raise ValueError(f'git log {branch} failed: {found.stderr.strip()}')
-
-    def holds(rev: str) -> bool:
-        shown = git(root, 'show', f'{rev}:{review}')
-        return shown.returncode == 0 and read_frontmatter(shown.stdout).get('head') == head
-
-    return next((commit for commit in found.stdout.split() if holds(commit) and not holds(f'{commit}^')), None)
-
-
 def patch_changes(root: Path, review: Path, head: str, patches: dict, current_sha: str, changed: list[tuple]) -> list[tuple]:
     """The rows of CHANGED, as content_changes() gives them, that no recorded patch of PATCHES keeps current.
 
@@ -459,12 +447,62 @@ def patch_changes(root: Path, review: Path, head: str, patches: dict, current_sh
     return [row for row in changed if not current(row[0], row[1])]
 
 
+def proof_reason(root: Path, review: Path) -> str | None:
+    """A deny reason while a proof task of the current commit has no passing proof, else None. A proof passes when its
+    row holds exit code 0 and the command that the task holds now, on a commit that descends from the landing commit and
+    that the current commit descends from."""
+    _, tasks_path = change_paths(root, review.parent)
+    shown = git(root, 'show', f'HEAD:{tasks_path}')
+    held, local = shown.stdout if shown.returncode == 0 else '', review.parent / 'tasks.md'
+    if shown.returncode and local.is_file() and proof_tasks_of(local.read_text()):
+        return f'the gate cannot read {tasks_path} at HEAD, which holds proof tasks on disk: {shown.stderr.strip()}'
+    problems = post_merge_problems(held)
+    if problems:
+        return f'{tasks_path}: {problems[0]}. The gate cannot tell which proofs the change owes.'
+    tasks = proof_tasks_of(held)
+    text = review.read_text()
+    try:
+        rows = {row.get('task'): row for row in proof_rows(text) or []}
+        unheld = sorted(str(number) for number in set(rows) - {task.number for task in tasks})
+        if unheld:
+            return (f'{review} lists proof task(s) {", ".join(unheld)} that {tasks_path} at HEAD does not hold. '
+                    'Commit tasks.md and run the review again.')
+        if not tasks:
+            return None
+        landing = change_landing(root, review.parent, str(read_frontmatter(text).get('head')))
+    except ValueError as error:
+        return f'{review}: the gate cannot read the post-merge proofs: {error}'
+
+    def owes(task) -> str | None:
+        """Why TASK has no passing proof, else None."""
+        row = rows.get(task.number)
+        if not row or not row.get('exit'):
+            return 'no run'
+        if not landing:
+            return 'no landing commit on the default branch'
+        if row['exit'] != '0':
+            return f'exit {row["exit"]}'
+        if verify_commands_of(task.body) != [squash(row.get('ran', ''))]:
+            return 'the command changed after the run'
+        commit = resolve_commit(root, row.get('commit', ''))
+        if commit is None or not descends(root, commit, landing) or not descends(root, 'HEAD', commit):
+            return 'the run is on no commit between the landing commit and HEAD'
+        return None
+
+    owed = [(task.number, why) for task in tasks if (why := owes(task))]
+    if not owed:
+        return None
+    return (f'{review} holds no passing proof of the current command on this history for proof task(s) '
+            f'{", ".join(number for number, _ in owed)} ({"; ".join(f"{number}: {why}" for number, why in owed)}). '
+            'After the merge, run each command and record it with review_merge.py proof.')
+
+
 def review_reason(root: Path, change: str, check: bool = False) -> str | None:
     """Why the review record of CHANGE does not allow an archive, else None.
 
     With CHECK, the rules of openspec_review_check.py: the record can name each phase of the schema, its lens map
     must hold the lenses of that phase (a plan lens can be not-applicable), the covered files are the files of the
-    change directory with no exempt path, and an edit on disk is not looked at."""
+    change directory with no exempt path, an edit on disk is not looked at, and no post-merge proof is asked for."""
     review = root / 'openspec' / 'changes' / change / 'review.md'
     spec = handoff_schema()
     lenses = spec['lenses']
@@ -516,7 +554,7 @@ def review_reason(root: Path, change: str, check: bool = False) -> str | None:
         return f'{review} has a table that does not parse: {error}'
     if computed != front.get('verdict'):
         return f'{review} says verdict {front.get("verdict")!r} but its findings table computes {computed!r}.'
-    return stale_reason(root, change, review, front.get('head'), phase, check) or (None if check else spec_edit_reason(root, review))
+    return stale_reason(root, change, review, front.get('head'), phase, check) or (None if check else spec_edit_reason(root, review) or proof_reason(root, review))
 
 
 def main(argv=None) -> int:

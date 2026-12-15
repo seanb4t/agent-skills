@@ -12,6 +12,8 @@ You have the `Bash` tool. Use it for two things: `git` commands that read, and a
 
 Check `## Invariants` and `## Not covered` of `design.md`, and the scenarios that the `Covers:` lines of `tasks.md` reach. `spec_check.py` already checked the form of each invariant line, that each task has `Covers:` and `Verify with`, and that every requirement has a task. Judge whether the named enforcement point can hold the invariant, whether the named test would pass the edge value, and whether the task's verification proves the scenario's THEN step.
 
+A proof task, which is a task under a `## Post-merge` heading of `tasks.md`, is a planned proof of the scenarios that it covers. It runs after the merge. Do not ask for a test of a scenario that only the merged change can show.
+
 An invariant is a sentence of the form "X is always Y" or "X never Z" that
 the change depends on. Sources are a MUST or MUST NOT with a universal
 quantifier, a null guard or validator, a schema rule, a template `fail` or
