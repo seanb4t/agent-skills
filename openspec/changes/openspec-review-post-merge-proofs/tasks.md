@@ -13,5 +13,5 @@
 
 ## 3. After the merge
 
-- [ ] 3.1 Add `review_merge.py proof` and the gate rule for each proof task, with tests of a squash merge. Make sure that tests cover the old change branch after landing, a command with a token option, a command with a pipe and two spaces, and a later run that replaces a failed one. Verify with `mise run test tests/test_openspec_review.py`. Covers: The proof command records a run after the change lands; The gate asks for each proof
-- [ ] 3.2 Add the step after the merge to the skill text, with the rule that a proof command tests for the change itself, and the record description to the review template. Make sure that the whole check passes. Verify with `mise run check`. Covers: none
+- [x] 3.1 Add `review_merge.py proof` and the gate rule for each proof task, with tests of a squash merge. Make sure that tests cover the old change branch after landing, a command with a token option, a command with a pipe and two spaces, and a later run that replaces a failed one. Verify with `mise run test tests/test_openspec_review.py`. Covers: The proof command records a run after the change lands; The gate asks for each proof
+- [x] 3.2 Add the step after the merge to the skill text, with the rule that a proof command tests for the change itself, and the record description to the review template. Make sure that the whole check passes. Verify with `mise run check`. Covers: none
