@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: plan
-reviewed_at: 2026-12-15T14:55:44+00:00
-head: b8ac5410c709967f3312031323650345ccc066e1
-round: 3
+reviewed_at: 2026-12-15T15:15:27+00:00
+head: 75c6003078ed84ff03813823c904bb03288fee66
+round: 4
 next_id: 27
 lenses:
   spec-lint: ok
@@ -44,19 +44,6 @@ None.
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-1 | plan-approach | blocker | in-change | pap-1: The dev-time part of the goal has no requirement. The proposal now makes it a document item, which D7 maps to tasks, but the intent entry at head has no tasks key, so the item stays unaddressed.; pap-2: The What Changes item for the schema additions has no requirement. The proposal says that the read checks of the tasks carry it, which the intent list at head cannot record. | .openspec.yaml > goal — "dev-time rules: guidance an agent sees while it writes the proposal, specs, tasks" | pap-1: Keep it a document item carried by the read checks of task 5.1, and close this row as R-1 was closed: the checker at head cannot record task 5.1 in intent until D7 lands.; pap-2: Keep it a document item carried by task 5.1, and close this row as R-1 was closed until the tasks key of D7 exists. | new-evidence |  | unmet-requirement |
-| R-2 | plan-approach | blocker | in-change | The house-rule item has no requirement. Task 5.2 carries it with a read check, which the intent list at head cannot record. | proposal.md > What Changes — "The house rule `Tests test our code` names the three kinds." | Keep it a document item carried by task 5.2, and close this row as R-2 was closed until the tasks key of D7 exists. | new-evidence |  | unmet-requirement |
-| R-16 | plan-edges | blocker | in-change | The scenario of a read check whose path does not exist has no covering step. Task 1.2 plans only the README that fails the statement and the README that makes it in other words. The read check of task 2.4 does not name a missing file. | specs/openspec-review/spec.md > Scenario: A read check of a path that does not exist — "**WHEN** a read check names `docs/export.md`, and no such file exists at `head`" | In task 1.2, add a third osr-verify case, such as evals/osr-verify-read-check-missing-path, whose tasks.md holds a read check of docs/export.md that is absent at head. Give it graders for the category unstated-document, the severity blocker, and evidence that quotes the read check. Add to the read check of task 2.4: a path that does not exist fails the check. |  |  | unmet-requirement |
-| R-17 | plan-approach | should-fix | in-change | D4 allows any test of a file that the code reads at run time, so a test that asserts that the configuration holds a phrase passes osr-verify and osr-plan-edges. The goal names exactly that test as out of scope. | .openspec.yaml > goal — "Tests that a static document contains text (asserting a SKILL.md, README, spec or config" | Word the allowed kind in D4, and so in tasks 3.1 and 3.2, as a test that runs the code of the project on a file that it reads at run time, such as its configuration. |  |  | wrong-behaviour |
-| R-18 | plan-edges | should-fix | in-change | The osr-plan-approach case for a document item with a read check is a must-not-raise case. Per D6 it gets only an absence grader and a status grader. The THEN asks that the intent entry names task 2.3 and holds no requirement. An agent that leaves the item out of `intent` passes both graders. | specs/openspec-review/spec.md > Scenario: A document item with a read check — "**THEN** the intent entry of that item holds no requirement and names task `2.3`" | In task 1.3, give that case a grader that finds the intent entry whose item quotes the README item, and checks that its requirements list is empty and its tasks list is ["2.3"]. Also grade that handoff_check.py --change-root on the envelope exits 0. |  |  | false-test |
-| R-19 | plan-edges | should-fix | in-change | Task 2.2 tests only the refusal side of the new intent rule. No planned test passes an entry with no requirement whose named tasks all hold read checks, so a rule that never accepts such an entry passes every planned test. The cases of a mix of tasks, an absent task number and an empty tasks list are untested too. | specs/openspec-review/spec.md > Requirement: A document item maps to the tasks that hold its read checks — "`handoff_check.py` SHALL accept an intent entry with no requirement if each task that it names holds a read check in `ta" | In task 2.2, add tests to tests/test_openspec_review.py. Test 1: tasks ["2.3"], where 2.3 holds a read check, exits 0. Test 2: tasks ["2.3", "2.1"], where 2.1 holds none, exits 1 and names 2.1. Test 3: tasks ["9.9"], absent from tasks.md, exits 1. Test 4: tasks [] exits 1 with the rule intent. |  |  | unmet-requirement |
-| R-20 | plan-edges | should-fix | in-change | The refusal of a read check with no statement is tested only with no colon and no command. Other edges are untested. The verify rule slices the body up to the Covers group, so the slice keeps the word Covers:. A pattern that takes any text after the colon then reads `README.md`: Covers: none as a statement. A read check that lacks a statement and sits beside a `Verify with` command, or that follows a valid read check, is also untested. | specs/spec-contract/spec.md > Requirement: A read check is a verification of a task — "`spec_check.py` SHALL refuse a read check with no statement." | In task 2.1, add three tests to tests/test_spec_check.py, each exiting 1 with the rule verify and the task number. The inputs are: `Verify by a read of `README.md`: Covers: none`, a `Verify with` command beside a read check with no statement, and a valid read check followed by a read check with no statement. Stop the statement before Covers: and before the next read check. |  |  | unmet-requirement |
-| R-21 | plan-edges | should-fix | in-change | D2 builds task_read_checks on TASK_LINE, which matches one physical line. spec_check.py joins indented continuation lines and tests a `Verify with` on one. A read check on a continuation line then passes spec_check. The intent rule of handoff_check.py misses it, or spec_check misses it if it calls the new function. Probe: task_verify_commands, which has the same form, dropped the continuation-line command and returned README.md from a read check. | design.md > Reuse — "and uses its `TASK_LINE`." | In task 2.1, build task_read_checks on the joined task bodies, by moving tasks_of from spec_check.py into openspec_review_lib.py. Add a test to tests/test_spec_check.py and to tests/test_openspec_review.py with a read check on an indented continuation line. The checker test is an intent entry that names that task and exits 0. |  |  | wrong-behaviour |
-| R-22 | plan-edges | should-fix | in-change | D5 makes Python `open(` a read form only with no mode or a mode that starts with r. Only the write side has a scenario, and the one Python read scenario uses read_text. An implementation that drops open( passes every planned test. So does one that takes `encoding=` for a mode, or that misses `mode='w'`. | design.md > D5: The lint nominates two more kinds of line — "`read_text`, and `open(` with no mode or with a mode that starts with `r`" | In task 4.1, add three tests to tests/test_review_lint.py. open('README.md') and open('README.md', encoding='utf-8') must each be nominated doc-text-test. open('notes.md', mode='w') must get no nomination. |  |  | wrong-behaviour |
-| R-23 | plan-edges | should-fix | in-change | D5 adds the Rust shape Command::new( to TOOL_RUN for third-party-behaviour, and it applies the in-source test-attribute rule to all three nominations. Task 4.1 plans fixtures and tests only for the two new nominations. Probe: today review_lint.py nominates nothing for Command::new("terraform") with an assert, in tests/cli.rs or in a #[cfg(test)] hunk of src/lib.rs. | design.md > D5: The lint nominates two more kinds of line — "`TOOL_RUN` gains the Rust shape `Command::new(`, so `third-party-behaviour` reads Rust tests too." | In task 4.1, add a Rust red fixture for third-party-behaviour under tests/fixtures/review-lint/rust/. It holds Command::new("terraform") and an assert! in tests/cli.rs, and the same lines under #[cfg(test)] in src/lib.rs. Add a test in tests/test_review_lint.py that both lines are nominated third-party-behaviour. |  |  | wrong-behaviour |
-| R-24 | plan-edges | suggestion | in-change | D5 matches a test-runner start through the call shapes of TOOL_RUN, whose first element is a quoted string. Python tests usually start pytest as subprocess.run([sys.executable, '-m', 'pytest', ...]). That shape has no quoted first element. Probe: today TOOL_RUN matches nothing on that line. Not covered does not list it. | design.md > D5: The lint nominates two more kinds of line — "It is a process start in one of the call shapes of `TOOL_RUN`, with a runner name on the same line." | Say in D5 whether the runner name may follow a non-literal first element. If it may, add a test in tests/test_review_lint.py: subprocess.run([sys.executable, '-m', 'pytest', 'tests/a.py']) is nominated test-of-test. |  | severity? should-fix 0.63 |  |
-| R-25 | plan-edges | suggestion | in-change | The Rust test-attribute rule has unlisted edges, and Not covered names none of them. #[tokio::test(flavor = "multi_thread")] does not end in ::test]. #[cfg(not(test))] marks code that is not a test. A #[test] on an unchanged context line of the hunk may or may not count. | design.md > D5: The lint nominates two more kinds of line — "A test attribute is `#[test]`, `#[cfg(test)]` or an attribute that ends in `::test]`." | Decide each of the three edges in D5 or list it under Not covered. Add a test in tests/test_review_lint.py for each one that D5 decides, and for #[cfg(not(test))] in any case. |  | severity? should-fix 0.65 |  |
-| R-26 | plan-edges | suggestion | in-change | In bats, the common read idiom is `run cat README.md` or `run grep -q x README.md`, where `run` is the first word. A rule that takes cat or grep only as the first command word misses it. The same holds for "$(cat README.md)". The lint already knows the bats run prefix, and Not covered does not list these forms. | design.md > D5: The lint nominates two more kinds of line — "`cat`, `grep`, `rg`, `head` or `tail` as a command word" | In D5, count a word after `run` and after `$(` as a command word. In task 4.1, add a bats red fixture line `run grep -q export README.md`. |  | severity? should-fix 0.85 |  |
 
 ## Repeats
 
@@ -76,10 +63,11 @@ None.
 | 1 | plan | pass | 2053ba22f3d247bc0bdade55485113c8d0d7a5b9 | 8119b9cfe6119fc216c8ec5f41658af83e5f81aaaff1e9f09c6293c4f029c4d9 | fd00d77a8eff | changes-requested | 15 | 0 | 0 | 0 |  |
 | 2 | plan | check | cae2aeb89cda6579a71aeb53ecce8e0624243de1 | 85a1b24a6001bf1d91e626377f81a55fa7c5617b6c1931898ea8c0c5b63afc9d | faf6713b873d | approve | 0 | 0 | 0 | 0 |  |
 | 3 | plan | pass | b8ac5410c709967f3312031323650345ccc066e1 | 85a1b24a6001bf1d91e626377f81a55fa7c5617b6c1931898ea8c0c5b63afc9d | faf6713b873d | changes-requested | 11 | 0 | 0 | 13 | the read check and the Rust lint forms were added after the pass of round 1 |
+| 4 | plan | check | 75c6003078ed84ff03813823c904bb03288fee66 | 1fa20ff72d6a55af1af3ad99b4d4e6f653ba0813b3601e163ac687b6c4d27177 | 4f11b69470d8 | approve | 0 | 0 | 0 | 0 |  |
 
 ## Judge
 
-judge: 26 questions, 0.001 USD
+judge: 0 questions, 0.000 USD
 
 ## Coverage matrix
 
@@ -97,27 +85,6 @@ None.
 ## Dropped
 
 None.
-
-## Lens notes
-
-- plan-approach: pap-1, pap-2 and pap-3 repeat the accepted rows R-1 and R-2 because handoff_check.py at head refuses an intent entry with no requirement unless an unaddressed blocker quotes it, and the intent schema at head has no tasks key (additionalProperties false). The new evidence is the proposal's statement that these items get no requirement, and the tasks 5.1 and 5.2 that carry them.
-- plan-approach: The requirement map row of 'Each task names the requirements it covers and its verification' names D2 alone, but its first sentence is about the tasks instruction, which D1 and task 5.1 (Covers: none) write. D2 changes only spec_check.py.
-- plan-approach: The MODIFIED requirement 'Each task names the requirements it covers and its verification' states what the tasks instruction says, the kind of requirement that the D1 specs addition forbids.
-- plan-approach: The cited paths, names and behaviours of D1 to D8 and of Reuse hold at head: the proposal instruction has no sb additions line, spec_check.py names the rule verify, verify_categories holds open-task as blocker with unmet-requirement, intent_lines, TEST_PATH, DATA_PATH, TOOL_RUN and check_third_party exist as described, and the agents osr-plan-edges and osr-verify load no house-rules skill.
-- plan-edges: I1: an osr-verify not-our-code finding is always a blocker with consequence false-test and cites a test path and line \| enforced at review_handoff_schema.json verify_categories through handoff_check.py verify_problems (task 3.1) \| boundary test test_not_our_code with should-fix (task 3.1).
-- plan-edges: I2: an unstated-document finding is always a blocker with consequence unmet-requirement \| enforced at verify_categories (task 2.4) \| boundary test: checker test of should-fix (task 2.4). No test of a blocker with the wrong consequence, but verify_problems compares the pair, so one test holds both.
-- plan-edges: I3: every read check holds a statement \| enforced at the verify rule of spec_check.py through task_read_checks (task 2.1) \| boundary test: only the no-colon case (see ped-4).
-- plan-edges: I4: every task holds a verification, a command or a read check \| enforced at spec_check.py verify rule \| boundary test test_a_task_with_no_verification (exists).
-- plan-edges: I5: an intent entry with no requirement names one task or more, each with a read check, unless an unaddressed blocker quotes it \| enforced at handoff_check.py plan_problems with --change-root (task 2.2) \| boundary test: refusal only (see ped-3).
-- plan-edges: I6: a line that both test-of-test and third-party-behaviour match gets one nomination \| enforced at review_lint.py (task 4.1) \| boundary test: scenario of npm test (task 4.1).
-- plan-edges: I7: a nomination never changes the exit status \| enforced at review_lint.py main \| boundary test: scenario A test that reads a prose document, AND exits 0 (task 4.1).
-- plan-edges: I8: the text above each sb additions line equals the upstream copy \| enforced at tests/test_suite_agents.py fork_problems and tests/test_openspec_review.py \| boundary test: existing tests, run by task 5.1 and 6.1.
-- plan-edges: design.md ## Invariants says None. but the change depends on I1 to I7, which hold whatever the input; the design instruction asks for one I<n> line per such property.
-- plan-edges: Probe (probe-edges/wrapped): VERIFY_WITH takes the text up to Covers:, so task_verify_commands returns the read-check path README.md as a command. Its one caller, live_runs of review_merge.py, matches failed runs by command, so the effect is small.
-- plan-edges: A task with Covers: <requirement> and a read check alone passes the new verify rule. Risks / Trade-offs names it, so no finding.
-- plan-edges: Probe inputs are under /private/tmp/claude-501/s/780542313163/scratchpad/handoff/review-test-scope-rules-plan-r3/probe-edges.
-- plan-fit: Each Reuse row names the closest pattern: task_verify_commands and TASK_LINE in openspec_review_lib.py, check_third_party with TEST_PATH, DATA_PATH and TOOL_RUN in review_lint.py.
-- plan-fit: D5 extends TOOL_RUN instead of adding a second runner list for process starts.
 
 ## Ledger
 
@@ -156,9 +123,9 @@ None.
 |---|---|---|
 | openspec/changes/test-scope-rules/.openspec.yaml | 7848f26c6212d36b5a7cead6be2039f02f49a1f5 |  |
 | openspec/changes/test-scope-rules/clarify.md | b815050418db0581323003fd1c9aec2bd6719cc7 |  |
-| openspec/changes/test-scope-rules/design.md | 524004b9ddf42b1c9602a7631d2ca996926496cb |  |
+| openspec/changes/test-scope-rules/design.md | 1f4dfe567dd88b8ae3017d0c9e5bced93b6e376a |  |
 | openspec/changes/test-scope-rules/proposal.md | 69618988f738a92186ac7f5c20fdd99a6c9de67b |  |
-| openspec/changes/test-scope-rules/specs/openspec-review/spec.md | 20a3d08c22d5ba5cfbdab8633a60349c9988144e |  |
-| openspec/changes/test-scope-rules/specs/review-lint/spec.md | 91267746ae9445690797ccf9c9da16e53554751b |  |
-| openspec/changes/test-scope-rules/specs/spec-contract/spec.md | c1980ccacb82401d067f8fa7ef184f6e7503ebf1 |  |
-| openspec/changes/test-scope-rules/tasks.md | sha256:3a98403d0a62bcf035f64016fbe5bb7d94efa576228f1f1fb039969666694516 |  |
+| openspec/changes/test-scope-rules/specs/openspec-review/spec.md | 1cbdd0874566b75a3be786a5b87c0fa22aad19de |  |
+| openspec/changes/test-scope-rules/specs/review-lint/spec.md | cc16cae6e0bc461bf84187b05fa5b85b66156eee |  |
+| openspec/changes/test-scope-rules/specs/spec-contract/spec.md | 9e2f725e9a43894b434910637ccfe3e7ba4c6f2a |  |
+| openspec/changes/test-scope-rules/tasks.md | sha256:41ab3a35f6c53790f4c46a29c2b8ecbaf8e99c6ed760ac63cfe5e29a35e07952 |  |
