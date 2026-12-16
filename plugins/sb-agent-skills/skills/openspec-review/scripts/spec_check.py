@@ -5,7 +5,7 @@
 # ///
 """Check the plan of one OpenSpec change before any plan agent reads it. No model runs.
 
-    spec_check.py <change-root>
+    spec_check.py <change-root> [--intent <review.md>]
 
 The change root is openspec/changes/<name> of a repository. The script runs, from the repository root,
 `openspec validate <name> --strict --json` and prints each issue as a `validate` line, then reads the
@@ -30,14 +30,18 @@ Its own rules, one per thing OpenSpec does not check:
   covers           each task has a `Covers:` list of requirement names of the change, split by `;`, or
                    `none`
   proof            each task under a `## Post-merge` heading holds exactly one `Verify with` command and
-                   covers at least one requirement, and no other task has its number. Each such group holds a
-                   task, and each list item of the group is read as one
+                   covers at least one requirement. Each such group holds a task, and each list item of the
+                   group is read as one
+  number           no two tasks have the same number
   untasked         each ADDED or MODIFIED requirement is named by a task's `Covers:`
   verify           each task holds `Verify with` and a backticked command, or a read check. A read check
                    holds `Verify by a read of`, a path in backticks, a colon and a statement, and its path is
                    inside the repository. A `Verify with` beside a read check still holds a command
   breaking         a REMOVED requirement needs `BREAKING` in proposal.md
   capability       a MODIFIED, REMOVED or RENAMED delta names a capability under openspec/specs/
+  intent           only with --intent: each task that a row of `## Intent` of that review.md names holds a
+                   read check. A `what-changes` row whose item is not in proposal.md is skipped. A plan pass
+                   runs without the option, because it writes the table again
 
 A section that holds only `None.` passes. It prints one `<rule> <file> <location> <message>` line per
 failure, the file relative to the change root, and exits 0 with none, 1 with any, 2 when the change
@@ -47,6 +51,8 @@ no rule that needs the deltas, and exits 1.
 
 from __future__ import annotations
 
+import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -55,7 +61,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from openspec_review_lib import (  # noqa: E402
-    COVERS, covers_of, post_merge_problems, read_checks_of, tasks_of, verify_commands_of, without_read_checks,
+    COVERS, covers_of, markdown_table, post_merge_problems, read_checks_of, section as review_section, squash,
+    task_read_checks, tasks_of, verify_commands_of, without_read_checks,
 )
 
 DESIGN_SECTIONS = ('## Requirement map', '## Reuse', '## Invariants', '## Not covered')
@@ -71,6 +78,7 @@ VERIFY = re.compile(r'\bVerify\s+with\b[^`]*`[^`]+`', re.I)
 VERIFY_START = re.compile(r'(?<!`)\bVerify\s+with\b')  # the start of a command verification, as an author writes it
 TOKEN = re.compile(r'`([^`\n]+)`')
 MARKER = re.compile(r'\((?:new|removed)\)')
+INTENT_TASK = re.compile(r'task (\d+(?:\.\d+)*)')  # what review_merge.py writes for a task in the requirements cell
 COMMENT = re.compile(r'<!--.*?-->', re.S)  # a template's placeholder answers nothing
 
 
@@ -265,9 +273,9 @@ def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
     tasks = tasks_of(text)
     repo_root = change.parents[2]
     lines += [out('proof', 'tasks.md', '-', problem) for problem in post_merge_problems(text)]
-    for number in sorted({task.number for task in tasks if task.proof}):
-        if sum(task.number == number for task in tasks) > 1:
-            lines.append(out('proof', 'tasks.md', number, 'another task has the same number as this proof task'))
+    for number, count in Counter(task.number for task in tasks).items():
+        if count > 1:
+            lines.append(out('number', 'tasks.md', number, f'{count} tasks have the same number; give each task its own'))
     for task in tasks:
         number, body = task.number, task.body
         covers = COVERS.search(body)
@@ -310,6 +318,27 @@ def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
     return lines
 
 
+def intent_rule(change: Path, review: Path) -> list[str]:
+    """One line for each task that a row of `## Intent` of REVIEW names and that holds no read check now."""
+    try:
+        rows = markdown_table(review_section(review.read_text(), '## Intent'))
+        entries = [(row['item'], row['source'], row['requirements']) for row in rows]
+    except (KeyError, ValueError) as error:
+        return [out('intent', review.name, '-', f'the table of ## Intent does not parse: {error}')]
+    proposal = squash((change / 'proposal.md').read_text())
+    held = {check.task for check in task_read_checks(change) if check.whole}
+    lines = []
+    for item, source, carriers in entries:
+        if source == 'what-changes' and squash(item) not in proposal:
+            continue
+        for found in map(INTENT_TASK.fullmatch, carriers.split('; ')):
+            if found and found[1] not in held:
+                lines.append(out('intent', 'tasks.md', found[1], f'the task holds no read check, and ## Intent of {review.name} '
+                                 f'says that it carries the {source} item "{item}"; put the read check back, or start a '
+                                 'pass with --full --reason <text>'))
+    return lines
+
+
 def breaking_rule(change: Path, deltas: list[dict]) -> list[str]:
     if not any(d.get('operation') == 'REMOVED' for d in deltas):
         return []
@@ -331,7 +360,7 @@ def capability_rule(repo_root: Path, deltas: list[dict]) -> list[str]:
     return lines
 
 
-def check(change: Path) -> tuple[int, list[str]]:
+def check(change: Path, intent: Path | None = None) -> tuple[int, list[str]]:
     change = change.resolve()
     if not (change / 'proposal.md').is_file():
         return 2, [f'spec_check: {change} holds no proposal.md, so it is no change root']
@@ -340,6 +369,7 @@ def check(change: Path) -> tuple[int, list[str]]:
     design_path = change / 'design.md'
     design = design_path.read_text() if design_path.is_file() else None
     lines += design_rule(design) + invariant_rule(design) + citation_rule(design, repo_root)
+    lines += intent_rule(change, intent) if intent else []
     try:
         lines = validate_lines(openspec(repo_root, 'validate', name, '--strict', '--json'), name) + lines
         shown = openspec(repo_root, 'show', name, '--type', 'change', '--json', '--deltas-only')
@@ -355,11 +385,11 @@ def check(change: Path) -> tuple[int, list[str]]:
 
 
 def main(argv=None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    if len(args) != 1 or args[0] in ('-h', '--help'):
-        print(__doc__)
-        return 0 if args and args[0] in ('-h', '--help') else 2
-    code, lines = check(Path(args[0]))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('change_root', type=Path)
+    parser.add_argument('--intent', type=Path, metavar='REVIEW_MD', help='check the tasks that ## Intent of this file names')
+    args = parser.parse_args(argv)
+    code, lines = check(args.change_root, args.intent)
     stream = sys.stderr if code == 2 else sys.stdout
     for line in lines:
         print(line, file=stream)

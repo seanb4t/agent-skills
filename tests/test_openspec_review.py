@@ -6798,6 +6798,55 @@ class SpecCheckRoundTests(RoundsBase):
         lines = (self.handoff / 'spec-check.txt').read_text().splitlines()
         self.assertIn('design-sections', {line.split(' ', 1)[0] for line in lines}, lines)
 
+    READ = 'Verify by a read of `README.md`: it says that `-v` is gone.'
+
+    def mapped_pass(self):
+        """A plan pass whose `## Intent` maps the second item of the proposal to the read check of task 1.3."""
+        tasks = self.change / 'tasks.md'
+        tasks.write_text(tasks.read_text().replace('1.3 Review the file', f'1.3 Say it. {self.READ} Covers: none'))
+        intent = [PLAN_INTENT[0], dict(PLAN_INTENT[1], requirements=[], tasks=['1.3'])]
+        self.ok(self.merge_round(**{'plan-approach': dict(envelope('plan-approach'), intent=intent)}))
+
+    def real_round(self, *extra):
+        """The `intent` lines that the prior step of the next round writes with the real spec_check.py."""
+        self.edit()
+        shutil.rmtree(self.handoff)
+        self.new_handoff()
+        self.ok(self.cli('prior', '--change-root', str(self.change), '--handoff', str(self.handoff), '--phase', 'plan',
+                         '--head', HEAD, '--repo-root', str(self.repo), *extra))
+        return [line for line in (self.handoff / 'spec-check.txt').read_text().splitlines() if line.startswith('intent ')]
+
+    def drop_read_check(self):
+        tasks = self.change / 'tasks.md'
+        self.assertIn(self.READ, tasks.read_text())
+        tasks.write_text(tasks.read_text().replace(self.READ, 'Verify with `make docs`.'))
+
+    def test_a_check_round_reads_the_intent_table(self):
+        self.mapped_pass()
+        self.assertEqual(self.real_round(), [])
+        self.drop_read_check()
+        line, = self.real_round()
+        self.assertTrue(line.startswith('intent tasks.md 1.3 '), line)
+        self.ok(self.merge())
+        row, = [row for row in self.spec_rows().values() if row['claim'] == f'spec_check.py: {line}']
+        self.assertEqual(row['severity'], 'blocker')
+        self.assertEqual(self.front()['verdict'], 'changes-requested')
+        self.assertEqual(self.table('Intent')[1]['requirements'], 'task 1.3')
+
+    def test_a_new_pass_does_not_read_the_intent_table(self):
+        self.mapped_pass()
+        self.drop_read_check()
+        self.assertEqual(len(self.real_round()), 1)
+        self.assertEqual(self.real_round(*FULL), [])
+
+    def test_a_check_round_with_no_intent_table(self):
+        self.mapped_pass()
+        review = self.change / 'review.md'
+        before, rest = review.read_text().split('## Intent\n', 1)
+        review.write_text(f'{before}## Intent\n\nNone.\n\n## ' + rest.split('\n## ', 1)[1])
+        self.drop_read_check()
+        self.assertEqual(self.real_round(), [])
+
 
 # A stub `openspec` for the prior step of the plan phase: `openspec instructions <artifact> --change <name> --json`
 # prints the artifact's contract as JSON, exits with the code that FAKE_OPENSPEC_FAIL gives the artifact

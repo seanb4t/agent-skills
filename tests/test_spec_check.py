@@ -32,10 +32,10 @@ class SpecCheckBase(unittest.TestCase):
         shutil.copytree(FIXTURES / 'clean', self.repo)
         self.change = self.repo / 'openspec/changes/clean'
 
-    def run_check(self, path=None, env=None, stub=True):
+    def run_check(self, path=None, env=None, stub=True, extra=()):
         path_var = f'{STUB_BIN}:{os.environ["PATH"]}' if stub else str(self.tmp / 'empty-bin')
         (self.tmp / 'empty-bin').mkdir(exist_ok=True)
-        result = subprocess.run([sys.executable, str(SCRIPT), str(path or self.change)], capture_output=True, text=True,
+        result = subprocess.run([sys.executable, str(SCRIPT), str(path or self.change), *extra], capture_output=True, text=True,
                                 timeout=60, env={**os.environ, 'PATH': path_var, **(env or {})})
         return result.returncode, result.stdout.splitlines(), result.stderr
 
@@ -369,6 +369,106 @@ class TaskTests(SpecCheckBase):
                 self.assertIn('outside the repository', line)
 
 
+class TaskNumberTests(SpecCheckBase):
+    def test_two_tasks_with_one_number(self):
+        self.edit('tasks.md', '- [ ] 1.3 Document', '- [ ] 1.2 Document')
+        self.edit('tasks.md', "Verify with `rg -n 'changed file' README.md`.", 'Verify by a read of `README.md`: it names the output.')
+        line, = self.lines()
+        self.assertTrue(line.startswith('number tasks.md 1.2 '), line)
+
+    def test_a_proof_task_that_repeats_a_number(self):
+        self.edit('tasks.md', '- [ ] 1.3 ', '- [ ] 3.1 ')
+        self.append('tasks.md', '\n## 3. Post-merge\n\n' + ProofTaskTests.PROOF.replace('2.1', '3.1'))
+        line, = self.lines()
+        self.assertTrue(line.startswith('number tasks.md 3.1 '), line)
+
+    def test_numbers_that_start_alike(self):
+        self.edit('tasks.md', '- [ ] 1.3 ', '- [ ] 1.20 ')
+        self.assertEqual(self.lines(), [])
+
+
+class IntentTests(SpecCheckBase):
+    """--intent: the tasks that `## Intent` of review.md names still hold a read check."""
+
+    ITEM = 'The README names the output of the gate.'
+
+    def setUp(self):
+        super().setUp()
+        self.edit('proposal.md', '## What Changes\n', f'## What Changes\n\n- {self.ITEM}\n')
+        self.edit('tasks.md', "Verify with `rg -n 'changed file' README.md`.", 'Verify by a read of `README.md`: it names the output.')
+
+    def drop_read_check(self):
+        self.edit('tasks.md', 'Verify by a read of `README.md`: it names the output.', 'Verify with `make docs`.')
+
+    def intent(self, *rows, header='| item | source | requirements |'):
+        """The `intent` lines for a review.md whose `## Intent` holds ROWS."""
+        review = self.change / 'review.md'
+        review.write_text('# Review\n\n## Intent\n\n' + '\n'.join([header, '|---|---|---|', *rows]) + '\n\n## Findings\n\nNone.\n')
+        code, lines, err = self.run_check(extra=('--intent', str(review)))
+        found = [line for line in lines if line.startswith('intent ')]
+        self.assertEqual(code, 1 if found else 0, (lines, err))
+        return found
+
+    def row(self, carriers='task 1.3', item=ITEM, source='what-changes'):
+        return f'| {item} | {source} | {carriers} |'
+
+    def test_a_read_check_that_is_still_there(self):
+        self.assertEqual(self.intent(self.row(), self.row(STALE), self.row('none', source='goal')), [])
+
+    def test_a_removed_read_check(self):
+        self.drop_read_check()
+        line, = self.intent(self.row())
+        self.assertTrue(line.startswith('intent tasks.md 1.3 '), line)
+        self.assertIn(self.ITEM, line)
+
+    def test_a_task_beside_a_requirement(self):
+        self.drop_read_check()
+        line, = self.intent(self.row(f'{STALE}; task 1.3'))
+        self.assertTrue(line.startswith('intent tasks.md 1.3 '), line)
+
+    def test_a_removed_task(self):
+        line, = self.intent(self.row('task 2.3'))
+        self.assertTrue(line.startswith('intent tasks.md 2.3 '), line)
+
+    def test_one_of_two_tasks_lost_its_read_check(self):
+        line, = self.intent(self.row('task 1.2; task 1.3'))
+        self.assertTrue(line.startswith('intent tasks.md 1.2 '), line)
+
+    def test_an_item_that_the_proposal_dropped(self):
+        self.drop_read_check()
+        self.assertEqual(len(self.intent(self.row())), 1)
+        self.edit('proposal.md', f'- {self.ITEM}\n', '')
+        self.assertEqual(self.intent(self.row()), [])
+
+    def test_an_item_over_two_lines_of_the_proposal(self):
+        self.drop_read_check()
+        self.edit('proposal.md', 'names the output', 'names\n  the output')
+        self.assertEqual(len(self.intent(self.row())), 1)
+
+    def test_a_part_of_the_goal(self):
+        self.drop_read_check()
+        line, = self.intent(self.row(item='A reader knows what the gate prints', source='goal'))
+        self.assertTrue(line.startswith('intent tasks.md 1.3 '), line)
+
+    def test_an_item_that_holds_a_pipe(self):
+        self.drop_read_check()
+        self.edit('proposal.md', self.ITEM, 'The README names `gate | sort`.')
+        line, = self.intent(self.row(item='The README names `gate \\| sort`.'))
+        self.assertIn('gate | sort', line)
+
+    def test_a_table_that_does_not_parse(self):
+        for rows, header in (((f'| {self.ITEM} | task 1.3 |',), '| item | source | requirements |'),
+                             ((self.row(),), '| item | source | carriers |')):
+            with self.subTest(header=header):
+                line, = self.intent(*rows, header=header)
+                self.assertTrue(line.startswith('intent review.md - '), line)
+
+    def test_without_the_option_no_table_is_read(self):
+        self.drop_read_check()
+        self.assertEqual(len(self.intent(self.row())), 1)
+        self.assertEqual(self.lines(), [])
+
+
 class ProofTaskTests(SpecCheckBase):
     PROOF = f'- [ ] 2.1 Run the proof. Verify with `gate --live`. Covers: {STALE}\n'
 
@@ -415,11 +515,6 @@ class ProofTaskTests(SpecCheckBase):
         self.group('2. Post-merge', 'Nothing yet.\n')
         line, = self.lines('proof')
         self.assertIn('holds no task', line)
-
-    def test_a_proof_task_that_repeats_a_number(self):
-        self.group('2. Post-merge', self.PROOF + self.PROOF)
-        line, = self.lines('proof')
-        self.assertIn('same number', line)
 
     def test_other_headings_hold_no_proof_task(self):
         two = self.PROOF.replace('`gate --live`', '`gate --live` and `gate --dry`')

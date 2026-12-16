@@ -127,7 +127,7 @@ sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
-    PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, PASS, RETRY, RETRY_CAP, change_size, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
+    PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, PASS, RETRY, RETRY_CAP, change_size, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
     scope_words, task_verify_commands, uncommitted, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
@@ -361,10 +361,12 @@ def resolve_fixed_rows(ledger: list[dict], round_no: int, every: bool) -> list[s
     return resolved
 
 
-def run_spec_check(script: Path, change_root: Path) -> list[str]:
-    """The failure lines of spec_check.py on CHANGE_ROOT. Refuses when it cannot read the change."""
+def run_spec_check(script: Path, change_root: Path, intent: Path | None = None) -> list[str]:
+    """The failure lines of spec_check.py on CHANGE_ROOT. With INTENT, a review.md, it also checks the tasks that the
+    `## Intent` table of that file names. Refuses when it cannot read the change."""
+    option = ['--intent', str(intent)] if intent else []
     try:
-        result = subprocess.run([sys.executable, str(script), str(change_root)], capture_output=True, text=True, timeout=300)
+        result = subprocess.run([sys.executable, str(script), str(change_root), *option], capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refusal(f'spec_check.py did not run: {error}') from None
     lines = [line for line in result.stdout.splitlines() if line.strip()]
@@ -1720,7 +1722,9 @@ def prior(args) -> int:
             print(batch.line(number))
     failures = []
     if args.phase == 'plan':
-        failures = run_spec_check(Path(args.spec_script) if args.spec_script else SPEC_CHECK, change_root)
+        # A pass writes the intent table again, and a failure line would stop its agents, so only a check reads the table.
+        recorded = change_root / 'review.md' if plan.kind == CHECK and text is not None else None
+        failures = run_spec_check(Path(args.spec_script) if args.spec_script else SPEC_CHECK, change_root, recorded)
         (handoff / SPEC_CHECK_FILE).write_text(''.join(f'{line}\n' for line in failures))
     if agents and not failures:
         artifacts = PLAN_ARTIFACTS if args.phase == 'plan' else APPLY_ARTIFACTS
