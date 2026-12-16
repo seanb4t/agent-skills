@@ -9,7 +9,7 @@ eval_cases = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(eval_cases)
 
 PLUGIN = 'plugins/sb-agent-skills/'
-PLAN = ['osr-plan-approach-one', 'osr-plan-edges-one']
+PLAN = ['osr-plan-approach-one', 'osr-plan-edges-one', 'osr-plan-fit-one']
 OSR = ['osr-verify-base', 'osr-verify-other', 'osr-verify-twin']
 
 
@@ -27,6 +27,7 @@ def evals(tmp_path):
     (f'{PLUGIN}agents/osr-verify.md', [*OSR, 'unknown-one']),
     (f'{PLUGIN}agents/osr-plan-approach.md', ['osr-plan-approach-one', 'unknown-one']),
     (f'{PLUGIN}agents/osr-plan-edges.md', ['osr-plan-edges-one', 'unknown-one']),
+    (f'{PLUGIN}agents/osr-plan-fit.md', ['osr-plan-fit-one', 'unknown-one']),
     (f'{PLUGIN}skills/openspec-review/scripts/review_merge.py', [*PLAN, *OSR, 'unknown-one']),
     (f'{PLUGIN}skills/pickup/SKILL.md', ['pickup-one', 'unknown-one']),
     (f'{PLUGIN}skills/house-rules/SKILL.md', ['pr-triage-one', 'review-scope-one', 'unknown-one']),
