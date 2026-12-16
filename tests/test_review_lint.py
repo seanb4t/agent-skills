@@ -391,9 +391,9 @@ class TestCodeTests(unittest.TestCase):
 
     def test_rust_test_attributes(self):
         for attribute in ('#[test]', '#[cfg(test)]', '    #[tokio::test]', '#[tokio::test(flavor = "multi_thread")]',
-                          '#[cfg(test)] mod tests {'):
+                          '#[cfg(test)] mod tests {', '#[rstest]', '#[rstest::rstest]', '#[rstest(case(1), case(2))]'):
             self.assertEqual(reasons(added('src/lib.rs', [attribute, self.READ])), [('src/lib.rs', 2, 'doc-text-test')], attribute)
-        for attribute in ('#[cfg(not(test))]', '#[inline]', '// #[test]', '#[cfg(feature = "test")]'):
+        for attribute in ('#[cfg(not(test))]', '#[inline]', '// #[test]', '#[cfg(feature = "test")]', '#[rstest_reuse::apply(rows)]'):
             self.assertEqual(reasons(added('src/lib.rs', [attribute, self.READ])), [], attribute)
 
     def test_rust_attribute_on_an_unchanged_line_counts(self):
@@ -428,6 +428,9 @@ class TestOfTestTests(unittest.TestCase):
         cases = [('tests/test_a.py', 'import test_export'), ('tests/test_a.py', 'import os, test_export as export'),
                  ('tests/test_a.py', 'from tests.test_export import build_rows'),
                  ('tests/test_a.py', '    from .test_export import build_rows'),
+                 ('tests/test_a.py', 'from tests import test_export'), ('tests/test_a.py', 'from . import test_export'),
+                 ('tests/test_a.py', 'from app.tests.unit import rows, test_export as export'),
+                 ('tests/test_a.py', 'from .. import (test_export)'),
                  ('web/a.test.ts', "import { rows } from './export.test'"),
                  ('web/a.spec.js', "const { rows } = require('../export.spec.js')"),
                  ('web/__tests__/a.mjs', "const rows = await import('./export.test.mjs')")]
@@ -436,7 +439,8 @@ class TestOfTestTests(unittest.TestCase):
 
     def test_other_imports_pass(self):
         cases = [('tests/test_a.py', 'import pytest'), ('tests/test_a.py', 'from unittest import TestCase'),
-                 ('tests/test_a.py', 'from test import support'), ('tests/test_a.py', 'import latest_export'),
+                 ('tests/test_a.py', 'from test import support'), ('tests/test_a.py', 'from . import helpers'),
+                 ('tests/test_a.py', 'from app.network import test_connection'), ('tests/test_a.py', 'from tests import latest_export'), ('tests/test_a.py', 'import latest_export'),
                  ('tests/test_a.py', "names = ['import test_export']"),
                  ('pkg/a_test.go', 'import "testing"'),
                  ('web/a.test.ts', "import { expect, test } from 'vitest'"),
@@ -451,6 +455,9 @@ class TestOfTestTests(unittest.TestCase):
         cases = [('tests/test_a.py', "    subprocess.check_call(['jest', '--ci'])"),
                  ('tests/test_a.py', "    os.system('cd web && pnpm test')"),
                  ('tests/test_a.py', "    subprocess.run(f'{sys.executable} -m pytest -q', shell=True)"),
+                 ('tests/test_a.py', "    subprocess.run([sys.executable, '-m', 'unittest'])"),
+                 ('tests/test_a.py', "    subprocess.run(['make', 'test'])"),
+                 ('tests/test_a.py', "    code = pytest.main(['tests/test_export.py', '-q'])"),
                  ('pkg/a_test.go', '\tout, err := exec.Command("go", "test", "./...").CombinedOutput()'),
                  ('pkg/a_test.go', '\tcmd := exec.CommandContext(ctx, "go", "test", "./...")'),
                  ('tests/cli.rs', '    let status = Command::new("cargo").arg("test").status().unwrap();'),
@@ -458,7 +465,10 @@ class TestOfTestTests(unittest.TestCase):
                  ('web/a.test.ts', "  spawnSync('node_modules/.bin/vitest', ['run'])"),
                  ('web/a.test.ts', "  await execa('npm', ['run', 'test'])"),
                  ('tests/a.bats', '  run bats tests/other.bats'),
-                 ('tests/a.bats', '  run npm test')]
+                 ('tests/a.bats', '  run npm test'), ('tests/a.bats', '  run -1 npm test'),
+                 ('tests/a.bats', '  bats other.bats'), ('tests/a.bats', 'bats other.bats'),
+                 ('tests/a.bats', '  ! make test'), ('tests/a.bats', '  out=$(pytest -q)'),
+                 ('tests/a.bats', '  out="$(node_modules/.bin/vitest)"'), ('tests/a.bats', '  out=$(npm test)')]
         for path, text in cases:
             self.assertTrue(self.nominated(path, text), text)
 
@@ -475,7 +485,12 @@ class TestOfTestTests(unittest.TestCase):
                  ('tests/test_a.py', "    runner = 'pytest'"),
                  ('pkg/a_test.go', '\tout, err := exec.Command("go", "run", "./cmd/export").CombinedOutput()'),
                  ('tests/cli.rs', '    let status = Command::new("cargo").arg("build").status().unwrap();'),
-                 ('tests/a.bats', '  run ./bin/export --pytest-style')]
+                 ('tests/test_a.py', "    subprocess.run(['make', 'build'])"),
+                 ('tests/test_a.py', '    unittest.main()'), ('tests/test_a.py', '    pytest.main()'),
+                 ('tests/test_a.py', "    sys.exit(pytest.main([__file__, '-q']))"),
+                 ('tests/a.bats', '  run ./bin/export --pytest-style'),
+                 ('tests/a.bats', '@test "starts pytest" {'), ('tests/a.bats', '  echo "bats other.bats"'),
+                 ('tests/a.bats', '  bats_require_minimum_version 1.5.0'), ('tests/a.bats', '  make build test-data')]
         self.assertTrue(self.nominated('tests/test_a.py', "    subprocess.run(['pytest'])"))
         for path, text in cases:
             self.assertEqual(reasons(added(path, [text])), [], text)
@@ -503,7 +518,8 @@ class DocTextTests(unittest.TestCase):
                  ('web/a.spec.jsx', "  const text = await readFile('docs/guide.mdx', 'utf8')"),
                  ('tests/a.bats', '  cat README.md'), ('tests/a.bats', '  run rg -c export docs/guide.rst'),
                  ('tests/a.bats', '  [ "$(head -n 1 CHANGELOG.md)" = "# Changelog" ]'),
-                 ('tests/a.bats', '  run tail -n 1 LICENSE')]
+                 ('tests/a.bats', '  run tail -n 1 LICENSE'), ('tests/a.bats', '  ! grep -q export README.md'),
+                 ('tests/a.bats', '  run ! grep -q export README.md'), ('tests/a.bats', '  run -1 grep -q export README.md')]
         for path, text in cases:
             self.assertTrue(self.nominated(path, text), text)
 
