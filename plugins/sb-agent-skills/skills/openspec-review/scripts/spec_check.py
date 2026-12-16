@@ -264,6 +264,13 @@ def citation_rule(design: str | None, repo_root: Path) -> list[str]:
     return lines
 
 
+def number_rule(change: Path) -> list[str]:
+    path = change / 'tasks.md'
+    counts = Counter(task.number for task in tasks_of(path.read_text())) if path.is_file() else {}
+    return [out('number', 'tasks.md', number, f'{count} tasks have the same number; give each task its own')
+            for number, count in counts.items() if count > 1]
+
+
 def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
     path = change / 'tasks.md'
     if not path.is_file():
@@ -273,9 +280,6 @@ def task_rules(change: Path, checked: list[str], names: set[str]) -> list[str]:
     tasks = tasks_of(text)
     repo_root = change.parents[2]
     lines += [out('proof', 'tasks.md', '-', problem) for problem in post_merge_problems(text)]
-    for number, count in Counter(task.number for task in tasks).items():
-        if count > 1:
-            lines.append(out('number', 'tasks.md', number, f'{count} tasks have the same number; give each task its own'))
     for task in tasks:
         number, body = task.number, task.body
         covers = COVERS.search(body)
@@ -368,7 +372,7 @@ def check(change: Path, intent: Path | None = None) -> tuple[int, list[str]]:
     lines = clarify_rule(change)
     design_path = change / 'design.md'
     design = design_path.read_text() if design_path.is_file() else None
-    lines += design_rule(design) + invariant_rule(design) + citation_rule(design, repo_root)
+    lines += design_rule(design) + invariant_rule(design) + citation_rule(design, repo_root) + number_rule(change)
     lines += intent_rule(change, intent) if intent else []
     try:
         lines = validate_lines(openspec(repo_root, 'validate', name, '--strict', '--json'), name) + lines

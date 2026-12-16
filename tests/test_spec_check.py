@@ -382,6 +382,12 @@ class TaskNumberTests(SpecCheckBase):
         line, = self.lines()
         self.assertTrue(line.startswith('number tasks.md 3.1 '), line)
 
+    def test_a_repeated_number_when_openspec_cannot_run(self):
+        self.edit('tasks.md', '- [ ] 1.3 ', '- [ ] 1.2 ')
+        code, lines, err = self.run_check(stub=False)
+        self.assertEqual(code, 1, err)
+        self.assertEqual([line.split(' ', 1)[0] for line in lines], ['validate', 'number'], lines)
+
     def test_numbers_that_start_alike(self):
         self.edit('tasks.md', '- [ ] 1.3 ', '- [ ] 1.20 ')
         self.assertEqual(self.lines(), [])
