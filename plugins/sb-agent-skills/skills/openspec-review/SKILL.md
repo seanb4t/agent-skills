@@ -148,6 +148,13 @@ lines. The author fixes the artifacts, and the next round runs the script
 again. If `spec_check.py` cannot read the change, the prior step exits 2 and
 says why.
 
+In a check round, the script also reads the `## Intent` table of `review.md`.
+If a row names a task that holds no read check, the round fails with a line
+of the rule `intent`. The author puts the read check back, or the operator
+asks for a new pass with `--full --reason <why>`, which writes the table
+again. The script skips a row of `What Changes` whose item is no longer in
+`proposal.md`.
+
 In a round that starts agents, the prior step runs `openspec instructions
 <artifact> --change <change> --json` and writes the output to
 `<handoff-dir>/instructions/<artifact>.json`: in a plan pass with

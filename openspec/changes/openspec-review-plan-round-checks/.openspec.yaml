@@ -1,0 +1,11 @@
+schema: spec-driven-reviewed
+created: 2026-12-16
+goal: |
+  From issue 70, the follow-ups of the change test-scope-rules:
+  1. The intent table after the plan pass. `handoff_check.py` checks the tasks of an `intent` entry in the plan pass
+     only. A later plan round runs `spec_check.py` alone and keeps the old rows. If the author removes a read check
+     that a row names, `review.md` still says that the task carries the item. Check the task mapping of `## Intent`
+     again in each later plan round, or in `spec_check.py`.
+  2. A task number that two tasks share. `spec_check.py` refuses a repeated task number only for proof tasks. If two
+     tasks have the number `1.2` and one of them holds a read check, an `intent` entry that names `1.2` passes. Refuse
+     a repeated task number for each task of `tasks.md`.
