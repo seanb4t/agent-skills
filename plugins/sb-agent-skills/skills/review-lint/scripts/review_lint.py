@@ -108,7 +108,9 @@ TOOLS = (r'terraform|tofu|terragrunt|kubectl|helm|kustomize|docker|podman|ansibl
          r'|op|brew|mise|systemctl|launchctl|codesign|defaults|age|sops')
 CALL = (r'(subprocess\.(run|call|check_call|check_output|Popen)|os\.system|exec\.Command(Context)?'
         r'|execa|execSync|spawnSync|spawn|execFile(Sync)?|Command::new)\s*\(')
-BATS_RUN = r'^\s*run\s+'
+BATS_RUN = r'^\s*run\s+(?:(?:!|-\S+)\s+)*'
+# The place of a command word in a bats file: the start of a line, after `!`, after `run` and its flags, or after `$(`.
+BATS_COMMAND = r'(?:' + BATS_RUN + r'|^\s*(?:!\s+)?|\$\(\s*)'
 TOOL_RUN = [
     re.compile(CALL + r'\s*(ctx,\s*)?\[?\s*f?["\'](?P<tool>' + TOOLS + r')\b'),
     re.compile(BATS_RUN + r'(?P<tool>' + TOOLS + r')\b'),
@@ -118,12 +120,15 @@ RESULT = re.compile(r'returncode|exit|status|stdout|stderr|output|\bcode\b|\berr
 ASSERT_WINDOW = 5
 
 # A Rust source file holds its unit tests, so a test attribute in the hunk marks the lines below it as test code.
-RUST_TEST_ATTRIBUTE = re.compile(r'^\s*#\[\s*(test|cfg\(\s*test\s*\)|(\w+::)+test(\s*\(.*\))?)\s*\]')
+RUST_TEST_ATTRIBUTE = re.compile(r'^\s*#\[\s*(test|cfg\(\s*test\s*\)|((\w+::)+test|(\w+::)*rstest)(\s*\(.*\))?)\s*\]')
 
 SCRIPT_SUFFIX = re.compile(r'\.[cm]?[jt]sx?$')
 TEST_IMPORT = [
     (re.compile(r'\.py$'), re.compile(r'^\s*(?:from\s+(?P<from>(?:[\w.]*\.)?test_\w+)\s+import\b'
                                       r'|import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*(?P<name>(?:[\w.]*\.)?test_\w+))')),
+    # `from tests import test_x` and `from . import test_x`: the package is relative or has a part named `test` or `tests`.
+    (re.compile(r'\.py$'), re.compile(r'^\s*from\s+(?:\.+|(?:[\w.]*\.)?tests?(?:\.[\w.]*)?)\s+import\s+\(?\s*'
+                                      r'(?:\w+(?:\s+as\s+\w+)?\s*,\s*)*(?P<name>test_\w+)')),
     (SCRIPT_SUFFIX, re.compile(r'(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["\'`]'
                                r'(?P<name>[^"\'`]*\.(?:test|spec)(?:\.[cm]?[jt]sx?)?)["\'`]')),
 ]
@@ -131,10 +136,15 @@ TEST_IMPORT = [
 # and `tests/test_pytest.py` is none. `test` makes a tool a runner only as its next argument, or after `run`.
 ARGUMENT_END = r'(?=["\'`\s]|$)'
 NEXT_ARGUMENT = r'["\'`]?\s*(?:,\s*&?\[?|\)\s*\.args?\(\s*&?\[?)?\s*["\'`]?'
-RUNNER = re.compile(r'(?<=["\'`\s/])(?:(?P<name>pytest|jest|vitest|bats)' + ARGUMENT_END
-                    + r'|(?P<tool>go|cargo|npm|pnpm|yarn)' + ARGUMENT_END + NEXT_ARGUMENT
+RUNNER = re.compile(r'(?<=["\'`\s/])(?:(?P<name>pytest|unittest|jest|vitest|bats)' + ARGUMENT_END
+                    + r'|(?P<tool>go|cargo|make|npm|pnpm|yarn)' + ARGUMENT_END + NEXT_ARGUMENT
                     + r'(?:run' + ARGUMENT_END + NEXT_ARGUMENT + r')?test' + ARGUMENT_END + r')')
 RUNNER_START = [re.compile(CALL), re.compile(BATS_RUN)]
+# A runner that is itself the command, so a runner name in an `echo` or in the title of a `@test` is none.
+BATS_RUNNER = re.compile(BATS_COMMAND + r'(?:\S*/)?(?:(?P<name>pytest|jest|vitest|bats)'
+                         r'|(?P<tool>go|cargo|make|npm|pnpm|yarn)\s+(?:run\s+)?test)(?=[\s);|&]|$)')
+# A call with no argument or with `__file__` runs the file itself, as the last line of a test file does.
+PYTEST_MAIN = re.compile(r'\bpytest\.main\s*\((?!\s*\)|.*\b__file__\b)')
 LAUNCHERS = {'npx', 'npm', 'pnpm', 'yarn', 'uv', 'mise'}  # the tools of TOOLS that start a runner by its name
 
 PROSE_FILE = re.compile(r'(?<![\w./*-])[\w./*-]*[\w*-]\.(?:mdx?|rst|adoc|txt)(?![\w.])'
@@ -144,7 +154,7 @@ PROSE_READ = [
     (re.compile(r'\.go$'), re.compile(r'\bReadFile\b')),
     (re.compile(r'\.rs$'), re.compile(r'\bread_to_string\b|\bfs::read\s*\(|\binclude_str!')),
     (SCRIPT_SUFFIX, re.compile(r'\breadFileSync\b|\breadFile\s*\(')),
-    (re.compile(r'\.bats$'), re.compile(r'(?:^\s*(?:run\s+)?|\$\(\s*)(?:cat|grep|rg|head|tail)(?=\s|$)')),
+    (re.compile(r'\.bats$'), re.compile(BATS_COMMAND + r'(?:cat|grep|rg|head|tail)(?=\s|$)')),
 ]
 OPEN_CALL = re.compile(r'\bopen\s*\(')
 KEYWORD_ARGUMENT = re.compile(r'^(\w+)\s*=(?!=)\s*(.*)$', re.S)
@@ -346,7 +356,9 @@ def test_import_or_runner(path, text):
         match = suffix.search(path) and pattern.search(text)
         if match:
             return 'imports the test module {}'.format(match.groupdict().get('from') or match.group('name'))
-    runner = started_runner(text)
+    if path.endswith('.py') and PYTEST_MAIN.search(text):
+        return 'starts the test runner pytest'
+    runner = started_runner(text) or (path.endswith('.bats') and BATS_RUNNER.search(text))
     if runner:
         return 'starts the test runner {}'.format(runner.group('name') or runner.group('tool') + ' test')
     return None
