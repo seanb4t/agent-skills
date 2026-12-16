@@ -24,6 +24,8 @@ DEPENDS = {
                            'tests/fixtures/evals/bin/osr_plan_fixture.py', 'tests/fixtures/evals/bin/osr_verify_fixture.py'),
     'osr-plan-edges-': (f'{PLUGIN}agents/osr-plan-edges.md', f'{PLUGIN}skills/openspec-review/scripts/',
                         'tests/fixtures/evals/bin/osr_plan_fixture.py', 'tests/fixtures/evals/bin/osr_verify_fixture.py'),
+    'osr-plan-fit-': (f'{PLUGIN}agents/osr-plan-fit.md', f'{PLUGIN}skills/openspec-review/scripts/',
+                      'tests/fixtures/evals/bin/osr_plan_fixture.py', 'tests/fixtures/evals/bin/osr_verify_fixture.py'),
     'osr-verify-': (f'{PLUGIN}agents/osr-verify.md', f'{PLUGIN}skills/openspec-review/scripts/',
                     'tests/fixtures/evals/bin/osr_verify_fixture.py'),
     'pickup-': (f'{PLUGIN}skills/pickup/',),
