@@ -47,8 +47,9 @@ it.
 - An eval case covers the text of a skill or of an agent, and pytest covers
   a script. An eval case lives in `evals/`, outside the plugin. No test
   covers an eval case or a grader.
-- A change to the behavior of the plugin starts as an OpenSpec change. A
-  change to tooling or documentation alone needs none.
+- A change to the behavior of the plugin starts as an OpenSpec change. A bug
+  fix that makes the plugin do what a spec in `openspec/specs/` already says
+  needs none. A change to tooling or documentation alone needs none.
 
 ## Gotchas
 
