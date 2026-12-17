@@ -359,18 +359,18 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         end = text.find('\n## ', start + 1)
         return ' '.join(text[start:end if end != -1 else None].split())
 
-    # The eleven stages of the requirement "The skill states the review lifecycle", in their order.
-    LIFECYCLE = ('The clarify step', 'The spec check', 'The plan pass or its skip', 'Decide', 'The `blocker` fixes',
-                 'Record', 'The implementation', 'The test runs', 'The verify pass', 'The verify retries',
+    # The twelve stages of the requirement "The skill states the review lifecycle", in their order.
+    LIFECYCLE = ('The exploration', 'The clarify step', 'The spec check', 'The plan pass or its skip', 'Decide',
+                 'The `blocker` fixes', 'Record', 'The implementation', 'The test runs', 'The verify pass', 'The verify retries',
                  'The archive gate, or the escalation')
 
-    def test_skill_lifecycle_names_the_eleven_stages_in_order(self):
+    def test_skill_lifecycle_names_the_twelve_stages_in_order(self):
         section = self.review_skill_section('## Lifecycle')
-        self.assertIn('A change goes through eleven stages, in this order:', section)
+        self.assertIn('A change goes through twelve stages, in this order:', section)
         places = [section.find(f'{n}. {stage}:') for n, stage in enumerate(self.LIFECYCLE, 1)]
         self.assertNotIn(-1, places, section)
         self.assertEqual(places, sorted(places))
-        self.assertNotIn('12. ', section)
+        self.assertNotIn('13. ', section)
         self.assertIn('the merge records `plan: skipped`', section)
         self.assertIn('After the second failed retry the merge escalates to the operator', section)
 

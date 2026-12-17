@@ -62,6 +62,7 @@ besides that. "Optional" means that the skill works without it.
 | Skill | In a claude.ai chat | Needs |
 |---|---|---|
 | `evidence-contract` | yes | nothing |
+| `explore` | no | Claude Code, `git`. Optional: `openspec` to adopt the record into a change, engram, a judge, a web search tool |
 | `fable-security-review` | yes | `git`. In Claude Code, a plan with the Fable model |
 | `grepping` | yes | `rg`. Optional: `ast-grep` |
 | `handoff` | no | engram |
@@ -111,6 +112,11 @@ Read this list before you install the plugin.
   can read files outside the repository. If you use the documentation
   services `context7` and `deepwiki`, it can send them a question. A run
   costs money or uses your plan. The script has a limit for each day.
+- `explore` starts agents only for a debate, and it asks you first. The
+  agents that argue can read files outside the repository and open web pages.
+  With a search tool, the skill sends general questions to a search service.
+- If the OpenSpec setup of a repository is out of date, the session asks you at
+  its start whether to update it.
 - A hook starts at each session start. If the locked Python packages of the
   scripts are missing, it downloads them.
 

@@ -34,7 +34,13 @@ context: |
   hook test helpers: tests/grepping_hooks.py (HookTestCase, run_hook, payload).
   tools and commands: mise.toml ([tools], [tasks]).
 
+  Explore: in Claude Code, /sb-agent-skills:explore runs an exploration and keeps its record.
+
 rules:
+  explore:
+    - Say what Codex does with the change, and which part works only in Claude Code
+    - Say what each part does when no site value is set
+    - Name each thing that the change writes to this public repository, and make sure that none of it is private
   proposal:
     - State what is out of scope
     - Name each change that must merge first, and each external action, such as a change to repository settings
@@ -57,3 +63,17 @@ operations:
   archive:
     guidance:
       - Archive only with an implementation-phase review.md whose verdict is not changes-requested; the gate of the plugin refuses otherwise
+
+lifecycle:
+  actions:
+    explore-before-create:
+      instructions: In Claude Code, run /sb-agent-skills:explore for this change, if no open or ready record has its name. In another agent, go on.
+    explore-adopt:
+      instructions: In Claude Code, adopt the ready record of this change into the new change, as /sb-agent-skills:explore says. With no record, go on.
+  triggers:
+    - on: change.create.before
+      action: explore-before-create
+      mode: auto
+    - on: change.create.completed
+      action: explore-adopt
+      mode: auto

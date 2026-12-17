@@ -35,6 +35,7 @@ OpenSpec has an explore step, but it is a free conversation. It leaves no record
 
 ### Modified Capabilities
 
+- `openspec-review`: the lifecycle of a change starts with the exploration.
 - `openspec-review-setup`: the setup adds the lifecycle actions and updates the files of OpenSpec, and the session asks about a setup that is out of date.
 - `spec-contract`: the schema has an `explore` artifact before the proposal, and the plan check reads `explore.md`.
 
@@ -54,7 +55,7 @@ The external actions are paid runs of the eval cases, calls to the judge of the 
 
 ## Impact
 
-- New: `plugins/sb-agent-skills/skills/explore/` with its text and two scripts, the template `explore.md` of the schema, and three entries in `agents/agents.yaml` with their bodies and generated files.
+- New: `plugins/sb-agent-skills/skills/explore/` with its text and two scripts, the template `explore.md` of the schema, and two entries in `agents/agents.yaml` with their bodies and generated files.
 - Changed: `spec_check.py`, `schema.yaml` of `spec-driven-reviewed`, `openspec_review_setup.py`, the texts of `openspec-review` and `openspec-review-setup`, `README.md` and `openspec/config.yaml`.
 - Tests: the new files `tests/test_explore_record.py` and `tests/test_explore_agents.py`, and changes to `tests/test_spec_check.py`, `tests/test_suite_agents.py` and `tests/test_openspec_review.py`.
 - Eval cases: new directories `evals/explore-*`, a builder in `tests/fixtures/evals/bin/`, and an entry in `scripts/eval_cases.py`.

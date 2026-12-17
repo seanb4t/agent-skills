@@ -410,6 +410,7 @@ Rollback: revert the merge commit, and run `install-schema` again. Then remove t
 | A no holds for the session | D16 |
 | The proposal waits for the exploration | D4 |
 | A plan holds its exploration record | D5 |
+| The skill states the review lifecycle | D4, D5 |
 
 ## Reuse
 
