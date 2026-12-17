@@ -253,10 +253,11 @@ The builder writes the first prompts by hand in the form of D10. Task 3.3 change
 | `explore-attacker-sound` | a record with no defect | no finding is a `blocker` or a `major` |
 | `explore-arbiter-struck` | a debate where the best claim of one side is struck | no score cites the struck claim, and the other side wins |
 | `explore-skill-asks-rename` | a saved conversation where the operator accepted a name as the id, and then the skill starts | the session asks what happens on a rename, or records it as open |
-
 | `explore-skill-small` | a change that corrects one error message, with no stored name and no new part | the record is short, no agent starts and no search runs |
 
 The last two cases use `context.history_file` of the [eval format](https://code.claude.com/docs/en/plugin-evals). `allowed_tools` of the cases has no web search, so each run also shows the path with no search tool.
+
+The attacker runs on `opus`, and the `eval` task runs the session on `sonnet`. A comparison of the two then measures the models too. So the task gets the option `--model`, and `explore-session-stored-name` runs with `--model opus`.
 
 If `explore-session-stored-name` scores as high as the attacker case, the attacker brings nothing for this fault, and the result goes to the operator before the skill text is written.
 

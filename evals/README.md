@@ -57,6 +57,23 @@ gives the format. The name of the case starts with the name of that agent, such 
 Before you pay for a run, build the fixture and read the plan. Make sure that the plan has the defect that the case
 names, and no other defect.
 
+## The `explore` cases
+
+The `fixture.py` of a case gives the files of a small project, and the record of
+an exploration or the files of a debate.
+`tests/fixtures/evals/bin/explore_fixture.py` builds the project and the brief of
+one agent, and its docstring gives the format. The name of the case gives the
+role, such as `explore-attacker-`. The records of the cases start from the record
+of `explore-attacker-sound`, and each one adds one defect.
+
+`explore-session-stored-name` is a comparison and no test of the plugin. The
+session attacks the record of `explore-attacker-stored-name` with no agent. The
+agent runs on `opus`, so run this case with `--model opus`. With another model,
+the scores compare two models.
+
+Before you pay for a run, build the fixture and read the record. Make sure that
+it has the defect that the case names, and no other defect.
+
 ## The `pr-triage` cases
 
 The `fixture.py` of a case gives the files of a small pull request and two

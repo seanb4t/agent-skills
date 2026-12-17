@@ -45,6 +45,7 @@ usage = '''
 arg "[case]" help="A glob of case names" default="*"
 flag "--threshold <threshold>" help="The lowest score that lets a case pass" default="1.0"
 flag "--runs <runs>" help="How many times each case runs" default="3"
+flag "--model <model>" help="The model of the session. An agent keeps the model of its own file" default="sonnet"
 flag "--max-cost <usd>" help="Start no more runs after this cost in US dollars" default="5"
 '''
 # `mise which` finds the pinned Claude Code when another one is first on the path. The fixtures of the osr-verify cases
@@ -55,7 +56,7 @@ run = '''
 results="evals/results/$(date -u +%Y-%m-%dT%H-%M-%SZ)"
 status=0
 PATH="$(pwd -P)/tests/fixtures/evals/bin:$PATH" uv run --no-project --python 3.14 --with jsonschema "$(mise which claude)" \
-  plugin eval . --case "${usage_case}" --threshold "${usage_threshold}" --runs "${usage_runs}" --ablation none --model sonnet \
+  plugin eval . --case "${usage_case}" --threshold "${usage_threshold}" --runs "${usage_runs}" --ablation none --model "${usage_model}" \
   -j 4 --scaffold --allow-tools Bash Write --trust-plugin --no-publish --max-cost-usd "${usage_max_cost}" --keep-temp \
   --output-dir "$results" || status=$?
 if [ -f "$results/aggregate-result.json" ]; then
