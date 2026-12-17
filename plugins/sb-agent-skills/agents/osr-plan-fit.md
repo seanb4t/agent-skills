@@ -47,7 +47,7 @@ Never read `review.md` of the change. It holds the findings of an earlier round,
 
 Read `prior.json` at the path of the `prior:` line. It lists the rows of earlier rounds: `id`, `severity`, `scope`, `disposition`, `claim` and `location`. It is the one channel from an earlier round. An empty list means a first round. If the prompt has no `prior:` line, the round is a first round: use an empty list. Read no other handoff directory: the envelopes of earlier rounds are not your input.
 
-If a finding raises a row of `prior.json` again, give it `prior` with that row's id. A row is closed when its disposition is `accepted`, `deferred`, `refuted`, `duplicate` or `resolved`. Raise a closed row again only with new evidence: a higher severity, or evidence at another place. A `fixed` row is not closed. If its defect is still there, raise it again with its id in `prior`, whatever the evidence.
+If a finding raises a row of `prior.json` again, give it `prior` with that row's id. A row is closed when its disposition is `accepted`, `deferred`, `refuted` or `duplicate`. Raise a closed row again only with new evidence: a higher severity, or evidence at another place. A `fixed` or `resolved` row is not closed. If its defect is still there, raise it again with its id in `prior`, whatever the evidence.
 
 # Rounds
 

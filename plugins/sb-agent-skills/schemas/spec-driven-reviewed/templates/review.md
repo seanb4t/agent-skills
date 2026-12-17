@@ -34,13 +34,13 @@ requirement that no part names is a ctl-unasked should-fix. -->
 
 ## Escalation
 
-<!-- Present only after the last retry of a verify pass that still asks for a change: each requirement that is not MET,
-else each open blocker. No round follows on its own: decide whether the spec, the code or the test is wrong. -->
+<!-- Present only after the last retry of a verify pass, when a blocker that is no ctl-ungraded row is open: each such
+blocker. No round follows on its own: decide whether the spec, the code or the test is wrong. -->
 
 ## Findings
 
 <!-- The rows of the latest round. id: R-<n> of the ledger. severity: blocker | should-fix | suggestion | note.
-scope: in-change | deviates-design | beyond-scope. mark: new-evidence (a closed row reopened) | regression (a fixed
+scope: in-change | deviates-design | beyond-scope. mark: new-evidence (a closed or resolved row reopened) | regression (a fixed
 row came back) | empty. judge: an advisory flag that never moves the verdict. consequence: wrong-behaviour |
 unmet-requirement | false-test | next-change | drift, on a blocker or should-fix. -->
 
@@ -49,7 +49,8 @@ unmet-requirement | false-test | next-change | drift, on a blocker or should-fix
 
 ## Repeats
 
-<!-- Findings that raise a closed row again at its place with no higher severity. They do not count. -->
+<!-- Findings that raise an accepted, deferred, refuted or duplicate row again at its place with no higher severity.
+They do not count. A resolved row opens again instead. -->
 
 ## Accepted
 
@@ -76,7 +77,7 @@ the `judge` column of a row. It never changes a severity, a scope or the verdict
 <!-- Implementation phase only: each delta requirement with the grade of osr-verify (MET, PARTIAL, NOT MET, or `not
 graded` when osr-verify did not report ok), its evidence, the reason of a grade below MET and the round that graded
 it. A MET grade with no evidence reads as NOT MET. PARTIAL and NOT MET each give a ctl-requirement blocker. A retry
-grades only the rows below MET and keeps the rest. -->
+grades only the rows below MET and keeps the rest, but no row of a retry that it replaces. -->
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
@@ -93,7 +94,8 @@ of the current command of each proof task. -->
 
 ## Coverage matrix
 
-<!-- added: the round whose osr-verify graded the row. A retry replaces the rows of the scenarios it grades. -->
+<!-- added: the round whose osr-verify graded the row. A retry replaces the rows of the scenarios it grades
+and keeps no row of a retry that it replaces. -->
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
@@ -101,6 +103,9 @@ of the current command of each proof task. -->
 ### Not run
 
 ## Verification runs
+
+<!-- One line per run: - exit <code>: `<command>` (round <n>). The round is the one that recorded the run, and a retry
+keeps it for a run that it carries. An older record names no round. -->
 
 ## Dropped
 

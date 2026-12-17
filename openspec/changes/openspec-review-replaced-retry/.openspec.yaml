@@ -1,2 +1,5 @@
 schema: spec-driven-reviewed
 created: 2026-12-16
+goal: |
+  From issue 56, incremental re-review: A rerun of a retry keeps the matrix rows and grades of the round that it
+  replaces.
