@@ -4,8 +4,9 @@
   explore_fixture.py <case>
   explore_fixture.py --history <case>
 
-The current directory is the empty workspace. The name of the case gives the role: `explore-arbiter-`
-or `explore-session-`. A session case gets no brief, because the session does the work itself. The `fixture.py` of the case gives the content:
+The current directory is the empty workspace. The name of the case gives the role: `explore-arbiter-`,
+`explore-session-` or `explore-skill-`. Only an arbiter case gets a brief, because in the others the session does the work
+itself. A skill case gets no record, but the two empty records that `explore_record.py new` writes. The `fixture.py` of the case gives the content:
 
   FILES   the files of the repository, as {path: text}
   RECORD  the text of the exploration record. The arbiter cases have none
@@ -20,6 +21,7 @@ A case that differs from another one in a single point names that case, and give
   LIKE    the other case, or `explore_season_log`, the base record beside this program. Its FILES, RECORD and DEBATE
           apply
   EDITS   the replacements in RECORD, as [(old text, new text)]
+  CHAT    for a skill case with a saved conversation: the whole conversation, as [(user or assistant, text)]
   TALK    for a case with a saved conversation: more turns before the record, as [(user or assistant, text)]
 
 The builder writes the record to `exploration/explore.md`, the files of a debate to `exploration/debate-1/` and the
@@ -35,7 +37,8 @@ from pathlib import Path
 
 from osr_verify_fixture import ROOT, commit, run, write
 
-ROLES = ('arbiter', 'session')
+ROLES = ('arbiter', 'session', 'skill')
+SCRIPTS = ROOT / 'plugins/sb-agent-skills/skills/explore/scripts'
 
 
 def load(case: str) -> dict:
@@ -52,7 +55,7 @@ def load(case: str) -> dict:
 
 def brief(debate: dict, root: Path) -> str:
     """The prompt of the arbiter, as explore_agents.py writes it."""
-    sys.path.insert(0, str(ROOT / 'plugins/sb-agent-skills/skills/explore/scripts'))
+    sys.path.insert(0, str(SCRIPTS))
     import explore_agents as agents
     outputs = ({side: debate[f'{name}-{side}'] for side in agents.SIDES} for name in ('opening', 'rebuttal'))
     return agents.arbiter_brief(debate['motion'], *outputs, debate['marks'], root)
@@ -60,6 +63,8 @@ def brief(debate: dict, root: Path) -> str:
 
 def talk(data: dict) -> list[tuple[str, str]]:
     """The turns of the conversation, as (who, text)."""
+    if 'CHAT' in data:
+        return data['CHAT']
     record = data['RECORD'].strip()
     cells = lambda line: [cell.strip() for cell in line.strip('|').split(' | ')]
     table = record.split('## Choices\n', 1)[1].split('\n## ', 1)[0]
@@ -104,6 +109,11 @@ def main(case: str) -> None:
     (root / 'exploration').mkdir()
     if role == 'session':
         write({'exploration/explore.md': data['RECORD']})
+        return
+    if role == 'skill':
+        sys.path.insert(0, str(SCRIPTS))
+        import explore_record
+        write({f'exploration/{mode}.md': explore_record.new_text('rename-message', mode) for mode in ('short', 'full')})
         return
     write({f'exploration/debate-1/{name}.json': json.dumps(content, indent=2) for name, content in data['DEBATE'].items()})
     (root / 'exploration/brief.md').write_text(brief(data['DEBATE'], root))

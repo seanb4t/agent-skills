@@ -70,8 +70,9 @@ Most `explore-session-` cases go on from a saved conversation in which the
 session wrote the record. In `own` cases it gets the order to attack that record.
 In `argued` cases it argued for the faulty choice before. In `ready` cases the
 owner only asks whether the record is ready. In `options` cases the owner asks
-for the options of one choice. Run these cases with `--model opus`, so that the
-scores compare with the ones in the design. After a change to a record, write
+for the options of one choice. The `own` and `options` cases run one step of the
+skill, and the `explore-skill-` cases start the whole skill. Run these cases with
+`--model opus`, so that the scores compare with the ones in the design. After a change to a record, write
 the conversation again:
 `python3 tests/fixtures/evals/bin/explore_fixture.py --history <case>`.
 
