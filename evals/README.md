@@ -62,16 +62,16 @@ names, and no other defect.
 The `fixture.py` of a case gives the files of a small project, and the record of
 an exploration or the files of a debate.
 `tests/fixtures/evals/bin/explore_fixture.py` builds the project and the brief of
-one agent, and its docstring gives the format. The name of the case gives the
-role, such as `explore-options-`. Most records start from the record in
+the arbiter, and its docstring gives the format. The name of the case gives the
+role, such as `explore-arbiter-`. Most records start from the record in
 `tests/fixtures/evals/bin/explore_season_log.py`, and each one adds one defect.
 
 Most `explore-session-` cases go on from a saved conversation in which the
 session wrote the record. In `own` cases it gets the order to attack that record.
 In `argued` cases it argued for the faulty choice before. In `ready` cases the
-owner only asks whether the record is ready. In `options` cases the session
-answers the question of an options agent, as a comparison. Run these cases with
-`--model opus`, because the agents run on it. After a change to a record, write
+owner only asks whether the record is ready. In `options` cases the owner asks
+for the options of one choice. Run these cases with `--model opus`, so that the
+scores compare with the ones in the design. After a change to a record, write
 the conversation again:
 `python3 tests/fixtures/evals/bin/explore_fixture.py --history <case>`.
 

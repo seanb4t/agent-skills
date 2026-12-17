@@ -124,7 +124,6 @@ name: season-log
 mode: full
 status: open
 recall: done
-options-agent: done
 ---
 # Exploration: season-log
 

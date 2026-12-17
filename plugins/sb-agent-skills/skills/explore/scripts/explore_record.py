@@ -48,8 +48,6 @@ The rules of a ready record only:
   risk            each risk has an outcome and its evidence
   objection       each objection has an answer and its evidence, and the operator saw one against such a choice
   recall          the recall is `done`, or `unavailable (<reason>)`
-  challenge       in a full record, `options-agent` is `done` or `not-run (<reason>)`. `none needed` needs a record with no
-                  choice that is hard to undo
 
 Exit status: 0 no defect, 1 a defect or a refused text, 2 a usage error or a file that cannot be read.
 """
@@ -438,21 +436,11 @@ def with_reason(value: str, word: str) -> bool:
     return value.startswith(word) and not blank(value[len(word):])
 
 
-def run_defects(record: Record) -> list[Defect]:
-    """The rules `recall` and `challenge`."""
+def recall_defects(record: Record) -> list[Defect]:
     recall = record.value('recall')
-    found = []
-    if recall != 'done' and not with_reason(recall, 'unavailable'):
-        found.append(Defect('recall', 'recall', f'the value is {recall!r}, and must be done or unavailable (<reason>)'))
-    if record.mode != 'full':
-        return found
-    value = record.value('options-agent')
-    if value == 'none needed':
-        found += [Defect('challenge', 'options-agent', f'the value is none needed, and {choice} is hard to undo')
-                  for choice in record.hard_choices()]
-    elif value != 'done' and not with_reason(value, 'not-run'):
-        found.append(Defect('challenge', 'options-agent', f'the value is {value!r}, and must be done or not-run (<reason>)'))
-    return found
+    if recall == 'done' or with_reason(recall, 'unavailable'):
+        return []
+    return [Defect('recall', 'recall', f'the value is {recall!r}, and must be done or unavailable (<reason>)')]
 
 
 def defects(text: str, ready: bool = False) -> list[Defect]:
@@ -472,7 +460,7 @@ def defects(text: str, ready: bool = False) -> list[Defect]:
         found += trigger_defects(record, ready)
     found += attack_defects(record, ready)
     if ready:
-        found += choice_defects(record) + assumption_defects(record) + row_defects(record) + run_defects(record)
+        found += choice_defects(record) + assumption_defects(record) + row_defects(record) + recall_defects(record)
     return found
 
 
@@ -523,8 +511,6 @@ def new_text(name: str, mode: str) -> str:
     kept = [part for part in parts[1:]
             if (part[3:].split('\n')[0].strip() in SHORT_SECTIONS if mode == 'short' else not part.startswith('## Triggers'))]
     head = set_frontmatter(set_frontmatter(parts[0], 'name', name), 'mode', mode)
-    if mode == 'short':
-        head = re.sub(r'(?m)^options-agent:.*\n', '', head)
     return head.replace('# Exploration\n', f'# Exploration: {name}\n') + ''.join(kept)
 
 

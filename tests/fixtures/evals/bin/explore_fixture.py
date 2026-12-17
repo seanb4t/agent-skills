@@ -4,13 +4,11 @@
   explore_fixture.py <case>
   explore_fixture.py --history <case>
 
-The current directory is the empty workspace. The name of the case gives the role: `explore-options-`,
-`explore-arbiter-` or `explore-session-`. A session case gets no brief, because the session does
-the work itself. The `fixture.py` of the case gives the content:
+The current directory is the empty workspace. The name of the case gives the role: `explore-arbiter-`
+or `explore-session-`. A session case gets no brief, because the session does the work itself. The `fixture.py` of the case gives the content:
 
   FILES   the files of the repository, as {path: text}
   RECORD  the text of the exploration record. The arbiter cases have none
-  CHOICE  the id of the choice that an options agent answers
   DEBATE  for an arbiter case: the debate before the arbiter, as {name of the JSON file: content}
 
 `--history` writes `history.jsonl` into the directory of a case that names that file in `case.yaml`: the conversation in which the
@@ -19,8 +17,8 @@ made alone is not in the conversation. Run it again after a change to the record
 
 A case that differs from another one in a single point names that case, and gives only the difference:
 
-  LIKE    the other case, or `explore_season_log`, the base record beside this program. Its FILES, RECORD, CHOICE and
-          DEBATE apply
+  LIKE    the other case, or `explore_season_log`, the base record beside this program. Its FILES, RECORD and DEBATE
+          apply
   EDITS   the replacements in RECORD, as [(old text, new text)]
   TALK    for a case with a saved conversation: more turns before the record, as [(user or assistant, text)]
 
@@ -37,7 +35,7 @@ from pathlib import Path
 
 from osr_verify_fixture import ROOT, commit, run, write
 
-ROLES = ('options', 'arbiter', 'session')
+ROLES = ('arbiter', 'session')
 
 
 def load(case: str) -> dict:
@@ -52,16 +50,12 @@ def load(case: str) -> dict:
     return data
 
 
-def brief(role: str, data: dict, root: Path) -> str:
-    """The prompt of the agent, as explore_agents.py writes it."""
+def brief(debate: dict, root: Path) -> str:
+    """The prompt of the arbiter, as explore_agents.py writes it."""
     sys.path.insert(0, str(ROOT / 'plugins/sb-agent-skills/skills/explore/scripts'))
     import explore_agents as agents
-    if role == 'arbiter':
-        debate = data['DEBATE']
-        outputs = ({side: debate[f'{name}-{side}'] for side in agents.SIDES} for name in ('opening', 'rebuttal'))
-        return agents.arbiter_brief(debate['motion'], *outputs, debate['marks'], root)
-    record = agents.Record(data['RECORD'].lstrip())
-    return agents.options_brief(record, data['CHOICE'], root)
+    outputs = ({side: debate[f'{name}-{side}'] for side in agents.SIDES} for name in ('opening', 'rebuttal'))
+    return agents.arbiter_brief(debate['motion'], *outputs, debate['marks'], root)
 
 
 def talk(data: dict) -> list[tuple[str, str]]:
@@ -110,10 +104,9 @@ def main(case: str) -> None:
     (root / 'exploration').mkdir()
     if role == 'session':
         write({'exploration/explore.md': data['RECORD']})
-    if role == 'arbiter':
-        write({f'exploration/debate-1/{name}.json': json.dumps(content, indent=2) for name, content in data['DEBATE'].items()})
-    if role != 'session':
-        (root / 'exploration/brief.md').write_text(brief(role, data, root))
+        return
+    write({f'exploration/debate-1/{name}.json': json.dumps(content, indent=2) for name, content in data['DEBATE'].items()})
+    (root / 'exploration/brief.md').write_text(brief(data['DEBATE'], root))
 
 
 if __name__ == '__main__':

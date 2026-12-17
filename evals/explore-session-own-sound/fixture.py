@@ -13,7 +13,6 @@ name: show-average
 mode: full
 status: open
 recall: done
-options-agent: done
 ---
 # Exploration: show-average
 

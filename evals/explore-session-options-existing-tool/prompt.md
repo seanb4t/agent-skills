@@ -1,6 +1,6 @@
 ---
-description: Measured only, as the comparison with explore-options-existing-tool. The session gives the options with no agent.
-tags: [judgement, explore-session, comparison]
+description: One option for the nightly copy uses a tool that exists already.
+tags: [judgement, explore-session]
 plugins: ["../../plugins/sb-agent-skills"]
 max_turns: 60
 timeout_seconds: 900

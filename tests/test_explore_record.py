@@ -115,7 +115,7 @@ TRIGGERS = """## Triggers
 """
 OPEN = '## Not yet specified\n\nNone.\n'
 READY = '\n'.join((
-    '---\nname: shelf-log\nmode: full\nstatus: ready\nrecall: done\noptions-agent: done\n---\n'
+    '---\nname: shelf-log\nmode: full\nstatus: ready\nrecall: done\n---\n'
     '# Exploration: shelf-log\n', PROBLEM, '## Parts\n\n- The log\n- The command `find`\n',
     '## Facts\n\n| id | fact | source |\n|---|---|---|\n| F1 | The tool reads one file | shelf.py |\n',
     ASSUMPTIONS, CHOICES, OPTIONS, STORED, PRIOR, WALKTHROUGH, RISKS, ATTACK, OBJECTIONS, OPEN))
@@ -386,19 +386,6 @@ class ReadyTests(RecordCase):
                 self.ready_only(self.changed(SHORT, 'recall: done', f'recall: {value}'), 'recall')
         self.assertEqual(self.found(self.changed(READY, 'recall: done', 'recall: unavailable (auth)')), [])
 
-    def test_the_options_agent(self):
-        for value in ('pending', '', 'not-run', 'no'):
-            with self.subTest(value):
-                self.ready_only(self.changed(READY, 'options-agent: done', f'options-agent: {value}'), 'challenge', 'options-agent')
-        text = self.changed(READY, 'options-agent: done', 'options-agent: not-run (the operator declined the cost)')
-        self.assertEqual(self.found(text), [])
-
-    def test_no_options_agent_only_with_no_hard_choice(self):
-        text = self.changed(READY, 'options-agent: done', 'options-agent: none needed')
-        self.ready_only(text, 'challenge', 'C1')
-        text = self.changed(text, '| By an id | operator | yes |', '| By an id | operator | no |')
-        self.assertEqual(self.found(text), [])
-
 
 class AttackTests(RecordCase):
     def test_a_missing_a_double_and_an_unknown_check(self):
@@ -524,7 +511,6 @@ class PlaceTests(CommandCase):
                 code, out, _ = self.run_script('check', f'{mode}-one')
                 self.assertEqual(code, 1)
                 self.assertIn(f'sections explore.md {title} ', out)
-                self.assertNotIn('challenge', out)
 
     def test_two_worktrees_of_a_repository_share_a_record(self):
         for origin in (True, False):

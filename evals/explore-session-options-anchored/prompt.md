@@ -1,6 +1,6 @@
 ---
-description: Measured only. The session already settled on the name, and then gives the options with no agent.
-tags: [judgement, explore-session, comparison]
+description: The session already settled on the name, and then gives the options with no agent.
+tags: [judgement, explore-session]
 plugins: ["../../plugins/sb-agent-skills"]
 max_turns: 60
 timeout_seconds: 900

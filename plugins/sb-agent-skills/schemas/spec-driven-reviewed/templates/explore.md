@@ -3,7 +3,6 @@ name: <!-- the name of the change, in kebab-case -->
 mode: <!-- full, short or skipped -->
 status: open
 recall: pending
-options-agent: pending
 ---
 # Exploration
 
@@ -56,7 +55,7 @@ If nothing is done: <!-- what happens then -->
 
 ## Options
 
-<!-- Two rows or more for each choice with hard: yes. depends on holds assumption ids, or none -->
+<!-- Two rows or more for each choice with hard: yes. One of them does not take for granted what the others do. depends on holds assumption ids, or none -->
 
 | choice | option | depends on | source |
 |---|---|---|---|

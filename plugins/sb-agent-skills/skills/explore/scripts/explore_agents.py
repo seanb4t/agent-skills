@@ -3,10 +3,10 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Write the brief of each explore agent, and check what the agent returns. No model runs.
+"""Run the debate of an exploration: write the brief of each agent, and check what it returns. No model runs.
 
 Commands:
-  brief ROLE NAME          write the brief of an agent for the record NAME, and print two lines: `brief <path>` and
+  brief ROLE NAME          write the brief of an agent for a debate of the record NAME, and print two lines: `brief <path>` and
                            `message <path>`. The brief is the whole prompt. Save the final message of the agent, as it
                            is, to the second path
   check-output ROLE NAME   check the saved message, and print one line for each defect. The last line of a failed check
@@ -18,8 +18,8 @@ Commands:
                            trusts least comes first. With no answer of a judge, the probability is `-`
   ruling NAME --debate N   compute the ruling from the checked sheet of the arbiter
 
-ROLE is `options` (with --choice C<n>), `opening` or `rebuttal` (with --debate N --side A|B), or `arbiter` (with
---debate N). The order of a debate is: `debate`, both openings, both rebuttals, the marks, the arbiter, `ruling`.
+ROLE is `opening` or `rebuttal` (with --debate N --side A|B), or `arbiter` (with --debate N). The order of a debate
+is: `debate`, both openings, both rebuttals, the marks, the arbiter, `ruling`.
 
 A motion is {"question": "", "sides": {"A": "", "B": ""}, "constraints": [{"id": "K1", "text": ""}], "criteria": [{"id": "W1",
 "text": "", "weight": 60}], "margin": 0.25, "recommended": "A"}. The weights add up to 100, the margin is 0.01 to 4.00, and
@@ -27,11 +27,11 @@ A motion is {"question": "", "sides": {"A": "", "B": ""}, "constraints": [{"id":
 debate: [{"claim": "A-1", "mark": "upheld", "evidence": ""}] with one mark for each disputed claim, and `upheld`, `struck` or
 `unresolved` as the mark.
 
-The files are in `runs/` beside the record, and those of a debate in `runs/debate-<n>/`: `<run>.brief.md`, `<run>.message.txt`, `<run>.run.json` with the state of the
-run, and `<run>.json` with the output that passed. Only an output that passed has the last file. A new brief of the options
-agent starts a new run. A debate keeps each output that passed.
+The files are in `runs/debate-<n>/` beside the record: `<run>.brief.md`, `<run>.message.txt`, `<run>.run.json` with the state of
+the run, and `<run>.json` with the output that passed. Only an output that passed has the last file, and it stays. Before that, a
+new brief starts the run again.
 
-Exit status: 0 done, 1 a defect or a record that gives no brief, 2 a usage error or a file that cannot be read.
+Exit status: 0 done, 1 a defect or a debate that gives no brief, 2 a usage error or a file that cannot be read.
 """
 
 from __future__ import annotations
@@ -49,14 +49,13 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from explore_record import (  # noqa: E402
-    Record, Refused, SKILLS, ask_each, blank, load_module, read_record, record_path, squash, suite,
+    Refused, SKILLS, ask_each, blank, load_module, read_record, record_path, squash, suite,
 )
 
 gate = load_module('evidence_gate', SKILLS / 'evidence-contract/scripts/evidence_gate.py')
 reader = load_module('second_reader', SKILLS / 'second-opinion/scripts/second_reader.py')
 
 GOALS = {
-    'options': 'Find the best answers to the question below, from the problem alone.',
     'opening': 'Make the strongest honest case for your side of the motion below.',
     'rebuttal': 'Answer each claim of the other side from your own research.',
     'arbiter': 'Decide which side of the debate below the checked claims support.',
@@ -66,10 +65,6 @@ MEASUREMENTS = ['<what to measure, and what depends on it>']
 SCORE = {'low': 1, 'high': 1, 'claims': ['<claim id>'], 'reason': '<why>'}
 # The form that a brief shows. `schema_of` makes the schema of the output from the same object.
 FORMS = {
-    'options': {'restated': RESTATED, 'options': [
-        {'id': 'O1', 'answer': '<the answer>', 'assumes': ['<what must be true>'], 'undo': '<the cost to undo it later>',
-         'sources': ['<https link, path:line, or unverified>'], 'rules_out': '<what rules it out>'}],
-        'measurements': MEASUREMENTS},
     'opening': {'restated': RESTATED, 'claims': [
         {'id': '<the letter of your side>-1', 'claim': '<one statement that a check can prove wrong>',
          'evidence': '<the quoted text or output>', 'source': '<https link or path:line>'}],
@@ -95,36 +90,6 @@ def brief(role: str, question: str, constraints: list[tuple[str, str]], read: li
     listed = '\n'.join(f'- {ident}: {text}' for ident, text in constraints) or 'None.'
     return '\n\n'.join(['## Goal', GOALS[role], '## Question', question, '## Constraints', listed, '## Read', *read,
                         '## Output', f'```json\n{json.dumps(FORMS[role], indent=2)}\n```']) + '\n'
-
-
-def words(text: str) -> str:
-    """TEXT as lower-case words with one space around each, so that a search finds whole words."""
-    return f' {" ".join(re.findall(r"\w+", text.lower()))} '
-
-
-def record_question(record: Record) -> str:
-    question = record.problem().get('Question', '')
-    if blank(question):
-        raise Refused('the record has no text after Question: in ## Problem', 1)
-    return question
-
-
-def options_brief(record: Record, choice: str, root: Path) -> str:
-    """The brief of the options agent. Raises Refused when a fact or a constraint holds the text of an answer."""
-    record_question(record)
-    row = next((row for row in record.rows('Choices') if row['id'] == choice), None)
-    if row is None or blank(row['question']):
-        raise Refused(f'the record has no question for the choice {choice}', 1)
-    answers = [words(text) for text in (row['answer'], *(option['option'] for option in record.rows('Options')))
-               if not blank(text)]
-    facts = [(fact['id'], f'{fact["fact"]} (source: {fact["source"]})') for fact in record.rows('Facts')]
-    for ident, text in (*facts, *record.constraints()):
-        if any(answer in words(text) for answer in answers):
-            raise Refused(f'{ident} holds the text of an answer, and the options agent must not know one; word it without '
-                          'the answer', 1)
-    listed = '\n'.join(f'- {text}' for _, text in facts) or 'None.'
-    return brief('options', row['question'], record.constraints(),
-                 [f'The repository: {root}', 'Do not read `openspec/changes/`.', f'The facts:\n\n{listed}'])
 
 
 def motion_brief(role: str, motion: dict, root: Path, read: list[str]) -> str:
@@ -373,17 +338,6 @@ def restated_defects(output: dict, constraints: list[str]) -> list[str]:
                     for ident in restated['constraints'] if ident not in constraints]
 
 
-def options_defects(output: dict, run: dict) -> list[str]:
-    options = output['options']
-    found = [] if 2 <= len(options) <= 4 else [f'there are {len(options)} options, and there must be two to four']
-    found += [f'two options have the id {ident}' for ident in repeated([option['id'] for option in options])]
-    for number, option in enumerate(options, 1):
-        name = option['id'] if not blank(option['id']) else f'option {number}'
-        found += [f'{name}: {key} is empty' for key in ('assumes', 'sources') if not option[key]]
-        found += empty_texts(option, name)
-    return found
-
-
 def opening_defects(output: dict, run: dict) -> list[str]:
     claims, side = output['claims'], run['side']
     found = [] if 1 <= len(claims) <= 5 else [f'there are {len(claims)} claims, and there must be one to five']
@@ -438,8 +392,7 @@ def arbiter_defects(output: dict, run: dict) -> list[str]:
     return found
 
 
-CHECKS = {'options': options_defects, 'opening': opening_defects, 'rebuttal': rebuttal_defects,
-          'arbiter': arbiter_defects}
+CHECKS = {'opening': opening_defects, 'rebuttal': rebuttal_defects, 'arbiter': arbiter_defects}
 
 
 def output_defects(role: str, output: dict | None, run: dict) -> list[str]:
@@ -486,8 +439,7 @@ class Run:
 
 def check_output(role: str, run: Run) -> int:
     state = run.state()
-    if role != 'options':
-        motion_of(run.directory)
+    motion_of(run.directory)
     if run.path('json').exists():
         raise Refused(f'the output of {run.name} passed its check already')
     if state['failed'] >= 2:
@@ -513,19 +465,14 @@ def check_output(role: str, run: Run) -> int:
 # ------------------------------------------------------------------ commands
 
 def run_of(args, directory: Path) -> Run:
-    if args.role in ('opening', 'rebuttal', 'arbiter'):
-        directory = debate_dir(directory, args.debate)
-        if args.role == 'arbiter':
-            return Run(directory, 'sheet')
-        if args.side not in SIDES:
-            raise Refused(f'the role {args.role} needs --side A or --side B')
-        return Run(directory, f'{args.role}-{args.side}')
-    if not re.fullmatch(r'C\d+', args.choice or ''):
-        raise Refused('the role options needs --choice C<n>')
-    return Run(directory, f'options-{args.choice}')
+    if args.role == 'arbiter':
+        return Run(directory, 'sheet')
+    if args.side not in SIDES:
+        raise Refused(f'the role {args.role} needs --side A or --side B')
+    return Run(directory, f'{args.role}-{args.side}')
 
 
-def write_debate_brief(args, run: Run) -> int:
+def write_brief(args, run: Run) -> int:
     motion, root = motion_of(run.directory), Path.cwd().resolve()
     if run.path('json').exists():
         raise Refused(f'the output of {run.name} passed its check already; start a new debate')
@@ -546,14 +493,6 @@ def write_debate_brief(args, run: Run) -> int:
     return 0
 
 
-def write_brief(args, path: Path, run: Run) -> int:
-    if args.role != 'options':
-        return write_debate_brief(args, run)
-    record = Record(read_record(path))
-    run.start(options_brief(record, args.choice, Path.cwd().resolve()), constraints=[ident for ident, _ in record.constraints()])
-    return 0
-
-
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--state-dir', type=Path, default=suite.STATE, help='where the records are (default %(default)s)')
@@ -562,8 +501,7 @@ def main(argv=None) -> int:
         sub = commands.add_parser(command, help=text)
         sub.add_argument('role', choices=tuple(FORMS))
         sub.add_argument('name')
-        sub.add_argument('--choice', help='the id of the choice that the options agent answers')
-        sub.add_argument('--debate', type=int, help='the number of the debate')
+        sub.add_argument('--debate', type=int, required=True, help='the number of the debate')
         sub.add_argument('--side', choices=SIDES, help='the side that the agent argues')
     sub = commands.add_parser('debate', help='start a debate')
     sub.add_argument('name')
@@ -587,8 +525,8 @@ def main(argv=None) -> int:
             return claims(debate_dir(runs, args.debate), args.judge)
         if args.command == 'ruling':
             return ruling(debate_dir(runs, args.debate))
-        run = run_of(args, runs)
-        return write_brief(args, path, run) if args.command == 'brief' else check_output(args.role, run)
+        run = run_of(args, debate_dir(runs, args.debate))
+        return write_brief(args, run) if args.command == 'brief' else check_output(args.role, run)
     except (Refused, OSError, subprocess.SubprocessError) as error:
         print(f'explore_agents: {error}', file=sys.stderr)
         return getattr(error, 'code', 2)

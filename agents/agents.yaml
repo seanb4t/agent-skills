@@ -144,18 +144,6 @@ agents:
       tools: [Read, Grep, Glob, Write]
       color: blue
 
-  explore-options:
-    body: explore-options.md
-    shared: explore-common.md
-    description: The options agent of sb-agent-skills:explore. It answers one question from the problem alone, with no knowledge of the design, and returns two to four options as one JSON object. Read-only. Start it only from the sb-agent-skills:explore skill, never by hand.
-    claude:
-      model: opus
-      effort: high
-      omitClaudeMd: true
-      maxTurns: 60
-      tools: [Read, Grep, Glob, WebSearch, WebFetch, mcp__codegraph__codegraph_explore, mcp__codegraph__codegraph_search, mcp__codegraph__codegraph_node, mcp__codegraph__codegraph_callers, mcp__codegraph__codegraph_callees, mcp__codegraph__codegraph_impact, mcp__codegraph__codegraph_files, mcp__codegraph__codegraph_status, mcp__context7__context7-resolve-library-id, mcp__context7__context7-query-docs, mcp__deepwiki__deepwiki-read_wiki_structure, mcp__deepwiki__deepwiki-read_wiki_contents, mcp__deepwiki__deepwiki-ask_wiki_question, mcp__exa__exa-web_search_exa, mcp__exa__exa-web_search_advanced_exa, mcp__exa__exa-web_fetch_exa]
-      color: green
-
   explore-debater:
     body: explore-debater.md
     shared: explore-common.md
