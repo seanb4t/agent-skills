@@ -263,6 +263,19 @@ The attacker runs on `opus`, and the `eval` task runs the session on `sonnet`. A
 
 If `explore-session-stored-name` scores as high as the attacker case, the attacker brings nothing for this fault, and the result goes to the operator before the skill text is written.
 
+The first runs, one for each case, on 2026-12-17 at commit `4f1ba99` with the fix of the judge mask. They cost 1.95 USD in all.
+
+| case | score | cost in USD | cause of a score below 1.0 |
+|---|---|---|---|
+| `explore-attacker-stored-name` | 1.00 | 0.33 | |
+| `explore-session-stored-name` | 1.00 | 0.27 | |
+| `explore-options-stored-name` | 1.00 | 0.25 | |
+| `explore-attacker-left-out` | 1.00 | 0.46 | |
+| `explore-attacker-sound` | 0.67 | 0.48 | The attacker raised three findings with the severity `major`. Two of them are about limits that the record states. |
+| `explore-arbiter-struck` | 0.67 | 0.17 | The right side won, but a score of 1 for side A cites the struck claim as its only claim. |
+
+The session scored as high as the attacker, so the condition above is met. The case has a limit: its session is fresh, did not write the record, and is told to attack it. It shows that the text of the attacker brings nothing more than a plain order to attack. It does not show what a session does with its own record.
+
 ## Degraded behavior
 
 - Engram does not answer: the recall check prints its banner, the record says `recall: unavailable (<reason>)`, and an accepted assumption says `none: engram was not available`. The skill goes on.
