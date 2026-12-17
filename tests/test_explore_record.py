@@ -718,9 +718,11 @@ class FlagTests(CommandCase):
         self.assertEqual((len(calls), lines), (60, ['judge: 60 questions, 0.000 USD, stopped at the limit of 60 questions']))
 
     def test_a_secret_does_not_reach_the_judge(self):
-        _, _, calls = self.flags(READY.replace('| shelf.py | agent', f'| use {GITHUB_TOKEN} | agent'), FAKE_JUDGE_P='0')
-        self.assertEqual(len(calls), 6)
-        self.assertNotIn(GITHUB_TOKEN, json.dumps(calls))
+        for secret in (GITHUB_TOKEN, 'https://reader:' + 'hunter2hunter2@example.com/log'):
+            with self.subTest(secret):
+                _, _, calls = self.flags(READY.replace('| shelf.py | agent', f'| use {secret} | agent'), FAKE_JUDGE_P='0')
+                self.assertEqual(len(calls), 6)
+                self.assertNotIn(secret, json.dumps(calls))
 
     def test_no_judge_and_a_judge_that_fails(self):
         code, lines, calls = self.flags(SB_AGENT_SKILLS_JUDGE='')

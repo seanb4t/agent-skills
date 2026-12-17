@@ -609,7 +609,8 @@ def ask_each(questions: list[tuple], judge: Path | None) -> tuple[dict, str]:
         if asked == JUDGE_LIMIT:
             stopped = f', stopped at the limit of {JUDGE_LIMIT} questions'
             break
-        answer = suite.ask_judge('\n'.join(suite.secret_free([squash(line) for line in lines])), command, question=question)
+        kept = suite.secret_free(suite.secret_free([squash(line) for line in lines]), LOGIN)
+        answer = suite.ask_judge('\n'.join(kept), command, question=question)
         if 'unavailable' in answer:
             stopped = f', stopped: judge unavailable ({answer["unavailable"]})'
             break

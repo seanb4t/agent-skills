@@ -545,6 +545,8 @@ if not left:
     print('JUDGE_UNAVAILABLE (timeout)')
     sys.exit(3)
 path.write_text(json.dumps(left[1:]))
+with open({str(self.tmp / 'states')!r}, 'a') as states:
+    states.write(sys.stdin.read())
 print(json.dumps({{'probability': left[0], 'cost_usd': 0.001}}))
 """)
         judge.chmod(0o755)
@@ -562,6 +564,17 @@ print(json.dumps({{'probability': left[0], 'cost_usd': 0.001}}))
         self.assertEqual(self.claims(), ['A-1 - claim A-1', 'B-1 - claim B-1', 'judge not configured'])
         self.assertEqual(self.claims([0.9]), ['A-1 0.90 claim A-1', 'B-1 - claim B-1',
                                              'judge: 1 questions, 0.001 USD, stopped: judge unavailable (timeout)'])
+
+    def test_a_login_in_a_link_does_not_reach_the_judge(self):
+        self.rebuttals()
+        path, word = self.room / 'opening-A.json', 'hunter2hunter2'
+        output = json.loads(path.read_text())
+        output['claims'][0]['evidence'] = f'https://reader:{word}@example.com/log'
+        path.write_text(json.dumps(output))
+        self.claims([0.9, 0.2])
+        states = (self.tmp / 'states').read_text()
+        self.assertIn('Claim: claim A-1', states)
+        self.assertNotIn(word, states)
 
 
 class RulingTests(DebateCase):
