@@ -173,8 +173,16 @@ class MotionTests(DebateCase):
         self.motion()
         args = self.args('opening', 'A')
         _, message = self.brief(*args)
+        brief = self.room / 'opening-A.brief.md'
+        self.assertTrue(brief.exists())
+        message.write_text(json.dumps(opening('A')))
         self.motion(MOTION | {'question': 'Which other form does the log have?'}, '--debate', '1')
-        self.assertEqual(self.check(args, message, opening('A'))[0], 2)
+        self.assertFalse(message.exists())
+        self.assertFalse(brief.exists())
+        message.write_text(json.dumps(opening('A')))
+        code, _, err = self.run_script('check-output', *args)
+        self.assertEqual(code, 2)
+        self.assertIn('brief', err)
         self.assertFalse((self.room / 'opening-A.json').exists())
 
     def test_a_motion_that_changes_after_an_opening(self):
@@ -263,6 +271,9 @@ class RunTests(DebateCase):
         self.check(self.side, message, opening('A', 0))
         self.assertEqual(self.check(self.side, message, opening('A')), (0, [str(self.room / 'opening-A.json')]))
         self.assertEqual(self.check(self.side, message, 'x')[0], 2)
+        self.assertEqual(self.give('opening', opening('B'), 'B')[0], 0)
+        code, _, err = self.run_script('brief', *self.args('rebuttal', 'B'))
+        self.assertEqual(code, 0, err)
 
     def test_a_new_brief_starts_the_run_again(self):
         _, message = self.brief(*self.side)
@@ -356,6 +367,14 @@ class RebuttalTests(DebateCase):
 
 
 class ArbiterTests(DebateCase):
+    def test_an_object_with_no_fence(self):
+        self.marked()
+        scores = sheet((score(3), score(2)), (score(3), score(2)))
+        self.assertEqual(self.give('arbiter', json.dumps(scores))[0], 0)
+        for name, part in (('opening-A', 'claims'), ('rebuttal-A', 'answers'), ('sheet', 'scores')):
+            with self.subTest(name):
+                self.assertIn(part, json.loads((self.room / f'{name}.json').read_text()))
+
     def test_a_disputed_claim_needs_one_mark(self):
         self.rebuttals()
         both = (('A-1', 'upheld'), ('B-1', 'struck'))

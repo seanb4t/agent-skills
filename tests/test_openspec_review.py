@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest import mock
@@ -294,17 +295,18 @@ class SetupScriptTests(unittest.TestCase):
         codex = run_hint(repo, harness='codex', OPENSPEC_REVIEW_HINT='')
         self.assertIn('$sb-agent-skills:openspec-review-setup', json.loads(codex.stdout)['systemMessage'])
 
-    def test_hint_prints_nothing_otherwise(self):
-        cases = {
-            'no root': (None, '', {}),
-            'off': ('spec-driven', 'repo', {'OPENSPEC_REVIEW_HINT': 'off'}),
-        }
-        for name, (schema, sub, env) in cases.items():
-            with self.subTest(case=name):
-                shutil.rmtree(self.tmp / 'repo', True)
-                self.repo(schema)
-                result = run_hint(self.tmp / sub, **env)
-                self.assertEqual((result.returncode, result.stdout), (0, ''), result.stderr)
+    def test_hint_is_off(self):
+        result = run_hint(self.repo('spec-driven'), OPENSPEC_REVIEW_HINT='off')
+        self.assertEqual((result.returncode, result.stdout), (0, ''), result.stderr)
+
+    def test_hint_does_not_look_above_the_git_root(self):
+        self.repo(None)
+        (self.tmp / '.git').mkdir()
+        (self.tmp / 'openspec').mkdir()
+        (self.tmp / 'openspec/config.yaml').write_text('schema: spec-driven\n')
+        self.assertNotEqual(run_hint(self.tmp, OPENSPEC_REVIEW_HINT='').stdout, '')
+        result = run_hint(self.tmp / 'repo', OPENSPEC_REVIEW_HINT='')
+        self.assertEqual((result.returncode, result.stdout), (0, ''), result.stderr)
 
     def test_hint_stays_silent_outside_a_git_repository(self):
         loose = self.tmp / 'loose'
@@ -715,33 +717,47 @@ class AgentContractTests(unittest.TestCase):
 
 
 class SetupRunRecordTests(unittest.TestCase):
-    """The recorded run of /sb-agent-skills:openspec-review-setup --with-context on a fixture repository (README.txt says how)."""
+    """The recorded runs of the skill openspec-review-setup on a fixture repository (README.txt says how)."""
     record = ROOT / 'tests/fixtures/openspec-review/setup-run'
+    skill = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review-setup/SKILL.md').read_text()
+
+    def expected(self, run, *paragraphs):
+        """The configuration before the run, with each edit that step 3 of the skill text names, and nothing else."""
+        before = yaml.safe_load((self.record / run / 'config.before.yaml').read_text())
+        entry = {name: re.search(rf'`operations\.{name}\.guidance`, add one entry:\n\s+`(.+?)`\.', self.skill).group(1)
+                 for name in ('apply', 'archive')}
+        block = re.search(r'```yaml\n(   lifecycle:.+?)```', self.skill, re.DOTALL).group(1)
+        explore = re.search(r'`(Explore: .+?)`', self.skill).group(1)
+        return before | yaml.safe_load(textwrap.dedent(block)) | {
+            'schema': 'spec-driven-reviewed',
+            'context': '\n\n'.join((before['context'].strip(), explore, *paragraphs)) + '\n',
+            'operations': {name: {'guidance': [text]} for name, text in entry.items()}}
+
+    def after(self, run):
+        return yaml.safe_load((self.record / run / 'config.after.yaml').read_text())
 
     def test_the_skill_names_the_row_form_the_record_holds(self):
-        skill = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review-setup/SKILL.md').read_text()
-        self.assertIn('`<domain>: <path> (<symbols>)`', skill)
-        self.assertNotIn('<what to use instead of writing it>', skill)
-        self.assertIn('Markdown table row', skill)
+        self.assertIn('`<domain>: <path> (<symbols>)`', self.skill)
+        self.assertNotIn('<what to use instead of writing it>', self.skill)
+        self.assertIn('Markdown table row', self.skill)
 
-    def test_the_skill_edited_config_yaml_only_and_as_specified(self):
-        self.assertEqual((self.record / 'status.txt').read_text().split(), ['M', 'openspec/config.yaml'])
-        diff = (self.record / 'config.diff').read_text()
-        self.assertEqual([line for line in diff.splitlines() if line.startswith('--- ') or line.startswith('+++ ')],
-                         ['--- a/openspec/config.yaml', '+++ b/openspec/config.yaml'])
-        before = yaml.safe_load((self.record / 'config.before.yaml').read_text())
-        after = yaml.safe_load((self.record / 'config.after.yaml').read_text())
-        self.assertEqual((before['schema'], after['schema']), ('spec-driven', 'spec-driven-reviewed'))
-        self.assertIn(before['context'].strip(), after['context'])
-        self.assertIn('uv run --with pytest python -m pytest -q <file>::<test>', after['context'])
-        self.assertIn('grepping/hooks/rg_hooklib.py', after['context'])
-        self.assertEqual(len([p for p in after['context'].split('\n\n') if p.strip()]), 3)
-        guidance = {op: after['operations'][op]['guidance'] for op in ('apply', 'archive')}
-        self.assertEqual({op: len(g) for op, g in guidance.items()}, {'apply': 1, 'archive': 1})
-        self.assertIn('/sb-agent-skills:openspec-review <change> implementation', guidance['apply'][0])
-        self.assertIn('review.md', guidance['archive'][0])
-        self.assertEqual(set(after) - set(before), {'operations'})
+    def test_a_run_makes_the_edits_of_the_skill_only(self):
+        self.assertEqual(self.after('default'), self.expected('default'))
+        removed = [line for line in (self.record / 'default/config.diff').read_text().splitlines()
+                   if line.startswith('-') and not line.startswith('---')]
+        self.assertEqual(removed, ['-schema: spec-driven'])
 
+    def test_a_run_with_context_adds_two_paragraphs(self):
+        self.assertEqual(self.after('with-context'), self.expected(
+            'with-context', 'pytest: uv run --with pytest python -m pytest -q <file>::<test>',
+            'shell command reading: grepping/hooks/rg_hooklib.py (shell_stages, command_start)'))
+        self.assertEqual((self.record / 'with-context/status.txt').read_text(), ' M openspec/config.yaml\n')
+
+    def test_a_change_in_flight_keeps_its_schema_and_openspec_accepts_the_result(self):
+        for run in ('default', 'with-context'):
+            with self.subTest(run):
+                self.assertEqual((self.record / run / 'change-schema.txt').read_text(), 'spec-driven\n')
+                self.assertIn('Totals: 2 passed, 0 failed', (self.record / run / 'validate.txt').read_text())
 
 
 class LibTests(unittest.TestCase):
