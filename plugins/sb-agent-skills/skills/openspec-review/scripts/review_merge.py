@@ -205,6 +205,7 @@ APPLY_ARTIFACTS = ('apply',)  # the implementation phase: the context files and 
 VERIFY_LENS = 'verify'  # the one agent of the implementation phase, and the lens of its controller rows
 REQUIREMENT_PLACE = ('review', 'requirement')  # the artifact and heading of a ctl-requirement row's location
 FAILED_GRADES = ('PARTIAL', 'NOT MET')  # the grades that give a ctl-requirement blocker
+ESCALATED = 'escalated: the operator picks spec, code or test'  # the part of a round's decision cell that an escalation adds
 RUN_LINE = re.compile(r'^- exit (\d+): `(.*)`(?: \(round (\d+)\))?$')  # a line of `## Verification runs`; an older record names no round
 
 
@@ -436,16 +437,18 @@ def of_replaced_retry(round_cell: str, plan) -> bool:
 
 def retry_matrix(text: str | None, graded: list[dict], change_root: Path, plan) -> tuple[list[dict], list[dict]]:
     """The coverage matrix of the retry PLAN: the rows of review.md, with each row that GRADED holds for the same
-    scenario in its place, then the new scenarios of GRADED. Also returns the rows that leave with a replaced retry
-    and whose scenario GRADED does not hold. Refuses a review.md whose matrix does not parse."""
+    scenario in its place, then the new scenarios of GRADED. A replaced retry leaves no row. Also returns, in a rerun,
+    the rows of review.md whose scenario has no row that names a test in the new matrix. Refuses a review.md whose
+    matrix does not parse."""
     try:
         rows = carried_matrix(text)
     except (ValueError, KeyError) as error:
         raise Refusal(f'{change_root / "review.md"}: the coverage matrix does not parse: {error}') from None
     new = {row['scenario']: row for row in graded}
-    lost = [row for row in rows if of_replaced_retry(row['added'], plan) and row['scenario'] not in new]
     kept = [new.pop(row['scenario'], row) for row in rows if not of_replaced_retry(row['added'], plan)]
-    return kept + list(new.values()), lost
+    matrix = kept + list(new.values())
+    tested = {row['scenario'] for row in matrix if row['status'] in ('covered', 'partial') and row.get('covered_by', '').strip()}
+    return matrix, [row for row in rows if plan.replaced is not None and row['scenario'] not in tested]
 
 
 def carried_runs(text: str | None) -> list[tuple[int, str, str]]:
@@ -464,15 +467,15 @@ def live_runs(old: list[tuple[int, str]], matrix: list[dict], commands: set[str]
             or any(run_matches(command, key) for keys in groups for key in keys)]
 
 
-def refuse_lost_failures(replaced: list[tuple[int, str]], new: list[tuple[int, str]], matrix: list[dict],
+def refuse_lost_failures(leaving: list[tuple[int, str]], new: list[tuple[int, str]], matrix: list[dict],
                          commands: set[str]) -> None:
-    """Refuse when a failed run of REPLACED, the runs of the replaced retry, is live in MATRIX and COMMANDS and NEW holds
-    no run of its command, since the failure then disappears."""
+    """Refuse when a failed run of LEAVING, the runs that a rerun of a retry does not carry, is live in MATRIX and
+    COMMANDS and NEW holds no run of its command, since the failure then disappears."""
     again = {command for _, command in new}
-    failed = [run for run in replaced if run[0] != 0 and run[1] not in again]
+    failed = [run for run in leaving if run[0] != 0 and run[1] not in again]
     lost = [command for _, command in live_runs(failed, matrix, commands)]
     if lost:
-        raise Refusal('the replaced retry recorded a failed run of each command below, and --runs holds no new run of it, '
+        raise Refusal('review.md holds a failed run of each command below, and --runs holds no new run of it, '
                       'so no review.md was written. Run each one again, then merge again:\n  ' + '\n  '.join(lost))
 
 
@@ -572,13 +575,15 @@ def requirement_lines(table: list[dict]) -> list[str]:
     return table_lines(REQUIREMENT_COLUMNS, table) if table else ['None.']
 
 
-def escalation_lines(table: list[dict], rows: list[dict], plan, verdict: str) -> list[str]:
-    """`## Escalation` after the last retry that still asks for a change: each requirement that is not MET, else each
-    open blocker. No round follows it on its own, so the operator decides what is wrong."""
-    if plan.kind != RETRY or plan.attempt <= RETRY_CAP or verdict != 'changes-requested':
+def escalation_lines(table: list[dict], rows: list[dict], plan) -> list[str]:
+    """`## Escalation` after the last retry that still asks for a change: each requirement that failed, else each
+    blocker of ROWS, the open rows of the round. No round follows it on its own, so the operator decides what is wrong.
+    A ctl-ungraded blocker does not count: osr-verify did not read that requirement, so the round runs again."""
+    blockers = [row for row in rows if row['severity'] == 'blocker' and row['src'] != 'ctl-ungraded']
+    if plan.kind != RETRY or plan.attempt <= RETRY_CAP or not blockers:
         return []
-    failed = [f"- {cell(entry['requirement'])}: {entry['grade']}" for entry in table if entry['grade'] != 'MET']
-    failed = failed or [f"- {row['id']}: {cell(row['claim'])}" for row in rows if row['severity'] == 'blocker']
+    failed = [f"- {cell(entry['requirement'])}: {entry['grade']}" for entry in table if entry['grade'] in FAILED_GRADES]
+    failed = failed or [f"- {row['id']}: {cell(row['claim'])}" for row in blockers]
     return [f'Round {plan.number} is retry {RETRY_CAP} of {RETRY_CAP}, and these still fail:', '', *failed, '',
             'For each one, decide whether the spec, the code or the test is wrong. Change the delta spec, which starts a new '
             'pass, or fix the code or the test and run a pass with --full --reason.']
@@ -975,7 +980,8 @@ def assign(rows: list[dict], ledger: list[dict], round_no: int, next_id: int, re
     """Give each row its ledger id and update the ledger in place. Returns the rows of `## Findings`, the repeats and
     the next id. A ledger row goes to one merged row: a tagged row first, then the nearest. A sighting of a closed row
     at the row's place, with no higher severity, is a repeat. Any other sighting of a closed row reopens it, and a
-    sighting of a fixed row is a regression. KEPT holds the ids that a replaced round listed as open findings: such a
+    sighting of a fixed row is a regression. Any sighting of a resolved row reopens it with the severity of the
+    sighting, since the merge closed that row and not the operator. KEPT holds the ids that a replaced round listed as open findings: such a
     row keeps the disposition that the author recorded between the two runs, unless the finding has a higher severity.
     A reopened or regressed row takes the higher severity in `## Findings` too, and the consequence that goes with it:
     the ledger row's when the ledger row has the higher severity and a consequence, else the finding's, else
@@ -1005,9 +1011,9 @@ def assign(rows: list[dict], ledger: list[dict], round_no: int, next_id: int, re
                     entry['claim'], entry['location'] = row['claim'], row['places'][0]
             findings.append(row)
             continue
-        severity = higher(entry['severity'], row['severity'])
+        severity = row['severity'] if disposition == 'resolved' else higher(entry['severity'], row['severity'])
         if disposition in CLOSED_DISPOSITIONS:
-            if all(same_location(p, entry['location']) for p in row['places']) and severity == entry['severity']:
+            if disposition in TRIAGE_CLOSED and all(same_location(p, entry['location']) for p in row['places']) and severity == entry['severity']:
                 repeats.append(row)
                 continue
             basis = f"reopened from {disposition}{was(entry['severity'], severity)}" + (f": {entry['basis']}" if entry['basis'] else '')
@@ -1401,6 +1407,11 @@ def read_review(change_root: Path) -> tuple[str | None, dict, list[dict] | None]
     return text, front, ledger
 
 
+def carried_decision(decision: str) -> str:
+    """The DECISION cell of a replaced round without its escalation, which the merge decides again."""
+    return '; '.join(part for part in decision.split('; ') if part != ESCALATED)
+
+
 def merge(args) -> int:
     change_root = Path(args.change_root).resolve()
     repo_root = Path(args.repo_root).resolve() if args.repo_root else change_root.parents[2]
@@ -1418,7 +1429,7 @@ def merge(args) -> int:
     ledger = ledger or []
     digest = artifact_digest(change_root)
     replacing, round_no = plan.replaced is not None, plan.number
-    decision = full_reason(args) or (plan.replaced['decision'] if replacing else '')
+    decision = full_reason(args) or (carried_decision(plan.replaced['decision']) if replacing else '')
     spec_lines = spec_check_lines(Path(args.handoff), args.phase)
     gated = bool(spec_lines)
     agents = [] if gated else round_agents(spec, args.phase, plan.kind)
@@ -1461,8 +1472,10 @@ def merge(args) -> int:
                 else:
                     old.append((code, command))
                     run_rounds.setdefault(command, recorded)  # a run of this round has its number already
-            refuse_lost_failures(replaced_runs, runs, rows_of_round + lost, commands)
-            runs = joined_runs(live_runs(old, rows_of_round, commands), runs)
+            carried_old = live_runs(old, rows_of_round, commands)
+            leaving = replaced_runs + [run for run in old if run not in carried_old]
+            refuse_lost_failures(leaving, runs, rows_of_round + lost, commands)
+            runs = joined_runs(carried_old, runs)
         else:
             rows_of_round = graded
         requirements = graded_requirements(verify, change_root, text, plan)
@@ -1486,8 +1499,9 @@ def merge(args) -> int:
         raised = {row['id'] for row in rows + repeats}
         resolved += resolve_gap_rows(ledger, round_no, raised)
     rows.sort(key=lambda r: (severity_rank()[r['severity']], r['lenses'][0], id_number(r['id'])))
-    verdict = verdict_of(rows, not_run=has_not_run(matrix), dispositions=dispositions_of(ledger))
-    escalation = escalation_lines(requirements, rows, plan, verdict)
+    dispositions = dispositions_of(ledger)
+    verdict = verdict_of(rows, not_run=has_not_run(matrix), dispositions=dispositions)
+    escalation = escalation_lines(requirements, [row for row in rows if dispositions.get(row['id']) not in CLOSED_DISPOSITIONS], plan)
     # The judge is the command of --judge, else of the variable that suite_review.py names.
     command, off = (None, '--no-judge') if args.no_judge else load_module('suite_review', SUITE_REVIEW).judge_command(args.judge)
     judged = judge(rows, ledger, change_root, command, off or '')
@@ -1496,7 +1510,7 @@ def merge(args) -> int:
     if gaps:
         decision = '; '.join([*([decision] if decision else []), f"instructions gap: {', '.join(gaps)}"])
     if escalation:
-        decision = '; '.join([*([decision] if decision else []), 'escalated: the operator picks spec, code or test'])
+        decision = '; '.join([*([decision] if decision else []), ESCALATED])
     line = {'round': round_no, 'phase': args.phase, 'kind': plan.kind, 'head': args.head, 'digest': digest,
             'specs': specs_digest(change_root), 'verdict': verdict,
             'new': sum(1 for row in rows if first[row['id']] == round_no), 'repeats': len(repeats),

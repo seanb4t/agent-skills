@@ -299,8 +299,10 @@ raise again, and its basis says why.
 
 In a retry, a `ctl-ungraded` row is a `blocker`, because a retry grades only
 open work. `decide` recommends `fix` for it, but there is nothing to commit.
-Do not triage the row. Start `osr-verify` again at the same head, then merge
-the complete envelope, which replaces the round.
+Do not triage the row and commit nothing. Start `osr-verify` again at the same
+head, then merge the complete envelope, which replaces the round. The same holds
+for the last retry: if its only open `blocker` rows are `ctl-ungraded` rows, the
+merge does not escalate.
 
 If one fails, restart that agent once with the checker output appended
 to its prompt. If it fails again, leave the envelope out. The merge then
@@ -379,8 +381,8 @@ For each requirement graded `PARTIAL` or `NOT MET`, the merge adds a
 own: the grade of its requirement carries it. A retry keeps the grades and
 the matrix rows of the requirements it did not grade again.
 
-When the second retry still asks for a change, the merge writes
-`## Escalation` with what failed. Show it to the operator, who picks whether
+When the second retry still has an open `blocker` that is no `ctl-ungraded` row,
+the merge writes `## Escalation` with what failed. Show it to the operator, who picks whether
 the spec, the code or the test is wrong: `/opsx:update` for the spec, or a
 fix of the code or the test, then a new pass with `--full --reason <why>`. The
 reason has 10 or more characters, and `## Rounds` records it.
@@ -390,10 +392,13 @@ rounds. A merge at the phase, head and artifact digest of the latest round
 replaces that round.
 
 A merge that replaces a retry uses no grade, no matrix row and no run of that
-retry. So the runs file of the new merge must hold each run again. If a command
-failed in the replaced retry and still counts, and the runs file holds no run of
-it, the merge exits 2 and names the command. Run the command, add its line to the
-runs file, and merge again.
+retry. So the runs file of the new merge must hold each run again. If the merge
+drops a failed run that still counts, and the runs file holds no run of its
+command, the merge exits 2 and names the command. Run the command, add its line to
+the runs file, and merge again.
+
+If a row that the merge set to `resolved` comes back in a later round, the merge
+opens it again with the mark `new-evidence`, and the row counts in the verdict.
 
 The archive gate compares content. Take each file of `## Reviewed files`,
 each file of the change and each file under the change root. If one holds

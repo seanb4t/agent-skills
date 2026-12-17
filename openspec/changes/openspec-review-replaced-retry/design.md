@@ -39,7 +39,9 @@ This decision holds if the new round is a retry too.
 
 Before the merge drops the runs of the replaced retry, it looks at each failed one. `live_runs` says whether that run still counts: its command is a `Verify with` command of `tasks.md`, or it names the test of a matrix row. The matrix for this question is the complete matrix of the rerun, which holds the new rows and the rows that D1 kept from earlier rounds. It also holds each row that D1 dropped and whose scenario the rerun gives no row. Without the dropped rows, a rerun that leaves out both the row and the run hides the failure. If it counts and `--runs` does not hold the command, the merge raises `Refusal` and names each such command. It compares commands as `joined_runs` does.
 
-If the rerun gives the scenario a row with another test, the dropped row does not count. Otherwise a wrong test name in the replaced retry stops each later rerun, because a run of that name always fails.
+The same question holds for a failed run of an earlier round. The merge carries such a run only while a row of the new matrix names its test. So if the rerun leaves out that row, the merge refuses for this run too. To keep the run is not enough: the next rerun no longer finds the row in `review.md`, and then drops the run.
+
+If the rerun gives the scenario a row with another test, the old row does not count. A row that names no test, for example one of status `missing`, replaces nothing, so the old row still counts. Otherwise a wrong test name in the replaced retry stops each later rerun, because a run of that name always fails.
 
 The other choice was to keep such a run. It is as safe, but then a part of the replaced round stays, against Q2 of `clarify.md`.
 
@@ -54,6 +56,20 @@ So `merge` tells `controller_rows` the kind of the round, and in a retry each `c
 The other choice was a `blocker` only for a requirement that failed before. The table no longer shows that, so the merge must find it in the ledger, where the undo of the replaced round changes the rows. Two plan reviews found cases that this lookup missed. The simple rule has one cost: a requirement that never had a grade also asks for a change when a retry leaves it out.
 
 A pass keeps the `should-fix`, because its requirements have no earlier grade in the same run.
+
+### D5: A resolved row is not a closed row
+
+The merge finds the old ledger row of each new sighting by its place. If the operator closed that row, the sighting is a repeat, which does not count for the verdict. The present code also treats a `resolved` row as closed, although the spec of a closed row does not name that disposition. So a gap that an earlier round resolved stays hidden when a rerun brings it back, and the record says `approve`. The same happens in each later round to a requirement that fails again.
+
+`assign` now reopens a `resolved` row for each new sighting. The row takes the severity of the sighting and not the higher one, because a pass raises an ungraded requirement as a `should-fix` after a retry raised it as a `blocker`. `undo_round` already gives a reopened row its old disposition and severity back.
+
+The other choice was a new row for each gap, as `ctl-lens` has. It fixes only the gap rows, and the ledger then holds two rows for one gap.
+
+### D6: A last retry escalates only for a failure
+
+An escalation asks the operator whether the spec, the code or the test is wrong. A requirement that `osr-verify` did not read answers none of these, so the controller runs the round again. `escalation_lines` counts the open `blocker` rows without `ctl-ungraded`, and names a requirement only if its grade is `PARTIAL` or `NOT MET`.
+
+A merge that replaces a round copies the decision cell of that round, which can hold the reason of `--full`. It now drops the part that an escalation added, and adds it again only if the new round escalates.
 
 ## Degraded behavior
 
@@ -71,6 +87,9 @@ The change reads `review.md`, `tasks.md` and the handoff files only. It needs no
 | A rerun of a retry drops what the replaced retry wrote | D1 |
 | A verification run names its round | D2 |
 | A rerun of a retry drops the runs of the replaced retry | D2, D3 |
+| A rerun of a retry refuses to lose a live failure | D3 |
+| A resolved row that comes back opens again | D5 |
+| An ungraded requirement alone does not escalate | D6 |
 | An ungraded requirement adds one row | D4 |
 
 ## Reuse
@@ -83,8 +102,9 @@ The change reads `review.md`, `tasks.md` and the handoff files only. It needs no
 ## Invariants
 
 - I1: A merge that replaces a retry never shows a grade, a matrix row or a run that only the replaced retry wrote. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`. Test: the tests of a left-out requirement, scenario and run in `VerifyTests` of `tests/test_openspec_review.py`.
-- I2: A live failed run of the replaced retry never disappears with no new run of its command. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`. Test: the tests of a refusal in `VerifyTests` of `tests/test_openspec_review.py`.
+- I2: A live failed run never disappears in a rerun of a retry with no new run of its command, whatever round recorded it. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`. Test: the tests of a refusal in `VerifyTests` of `tests/test_openspec_review.py`.
 - I3: A retry with a new `ctl-ungraded` row never gives a verdict other than `changes-requested`. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`. Test: the tests of a left-out requirement in `VerifyTests` of `tests/test_openspec_review.py`.
+- I4: A row under `## Repeats` never has the disposition `resolved`. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`. Test: the tests of a resolved row in `VerifyTests` of `tests/test_openspec_review.py`.
 
 ## Not covered
 
@@ -93,4 +113,6 @@ The change reads `review.md`, `tasks.md` and the handoff files only. It needs no
 - A grade, a matrix row or a run of an earlier round that the replaced retry wrote over. `review.md` no longer holds it, so the rerun cannot bring it back.
 - A failed run whose command the merge replaced with the marker for secrets. Two such commands have the same text in the record, so a run of one can stand for the other.
 - A replaced retry of an earlier version of the script. Its runs name no round, so they stay, as today.
+- A failed run of the replaced retry that is not live, because neither `tasks.md` nor a matrix row names its command. It leaves the record with its `ctl-unmatched` row, as today.
+- A last retry that leaves a requirement out, with a new commit before the rerun. The prior step then refuses as after an escalation, and the operator asks for a new pass with `--full`.
 - A matrix row with an empty `added` cell, from an even older record. It counts as a row of an earlier round.
