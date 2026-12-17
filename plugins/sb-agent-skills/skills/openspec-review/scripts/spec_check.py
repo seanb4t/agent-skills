@@ -15,6 +15,7 @@ OpenSpec makes.
 
 Its own rules, one per thing OpenSpec does not check:
 
+  explore          explore.md is there, and it holds a ready record with no defect, or the reason of a skipped exploration
   clarify          only when clarify.md exists: each `### Q<n>:` has a non-empty `**Answer:**`, and
                    .openspec.yaml has a non-empty `goal`
   design-sections  design.md holds `## Requirement map`, `## Reuse`, `## Invariants` and `## Not covered`
@@ -61,7 +62,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from openspec_review_lib import (  # noqa: E402
-    COVERS, covers_of, list_items, markdown_table, post_merge_problems, read_checks_of, section as review_section, squash,
+    COVERS, covers_of, list_items, load_module, markdown_table, post_merge_problems, read_checks_of, section as review_section, squash,
     task_read_checks, tasks_of, verify_commands_of, without_read_checks,
 )
 
@@ -79,6 +80,7 @@ VERIFY_START = re.compile(r'(?<!`)\bVerify\s+with\b')  # the start of a command 
 TOKEN = re.compile(r'`([^`\n]+)`')
 MARKER = re.compile(r'\((?:new|removed)\)')
 INTENT_TASK = re.compile(r'task (\d+(?:\.\d+)*)')  # what review_merge.py writes for a task in the requirements cell
+EXPLORE_RECORD = Path(__file__).resolve().parents[2] / 'explore/scripts/explore_record.py'
 COMMENT = re.compile(r'<!--.*?-->', re.S)  # a template's placeholder answers nothing
 
 
@@ -138,6 +140,18 @@ def validate_lines(report: dict, name: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ rules
+
+def explore_rule(change: Path) -> list[str]:
+    path = change / 'explore.md'
+    if not path.is_file():
+        return [out('explore', 'explore.md', '-', 'the change has no record of an exploration; write it with explore_record.py '
+                    'adopt, or with explore_record.py skip when the operator skips the exploration')]
+    try:
+        found = load_module('explore_record', EXPLORE_RECORD).defects(path.read_text(encoding='utf-8'), ready=True)
+    except (OSError, ValueError) as error:
+        return [out('explore', 'explore.md', '-', f'the file is no record: {error}')]
+    return [out('explore', 'explore.md', defect.location, f'{defect.rule}: {defect.message}') for defect in found]
+
 
 def clarify_rule(change: Path) -> list[str]:
     path = change / 'clarify.md'
@@ -354,7 +368,7 @@ def check(change: Path, intent: Path | None = None) -> tuple[int, list[str]]:
     if not (change / 'proposal.md').is_file():
         return 2, [f'spec_check: {change} holds no proposal.md, so it is no change root']
     repo_root, name = change.parents[2], change.name
-    lines = clarify_rule(change)
+    lines = explore_rule(change) + clarify_rule(change)
     design_path = change / 'design.md'
     design = design_path.read_text() if design_path.is_file() else None
     lines += design_rule(design) + invariant_rule(design) + citation_rule(design, repo_root) + number_rule(change)

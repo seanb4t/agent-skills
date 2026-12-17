@@ -633,10 +633,17 @@ class SchemaForkTests(unittest.TestCase):
             with self.subTest(template=name):
                 self.assertEqual((SCHEMA / 'templates' / name).read_bytes(), (UPSTREAM / 'templates' / name).read_bytes())
 
+    def test_explore_is_the_first_artifact(self):
+        self.assertEqual(self.fork['version'], 3)
+        explore = self.artifacts['explore']
+        self.assertEqual((explore['generates'], explore['template'], explore['requires']), ('explore.md', 'explore.md', []))
+        waiting = [artifact['id'] for artifact in self.fork['artifacts'] if 'explore' in artifact['requires']]
+        self.assertEqual(waiting, ['proposal'])
+        self.assertNotIn('explore', self.fork['apply']['requires'])
+
     def test_clarify_artifact(self):
-        self.assertEqual(self.fork['version'], 2)
         ids = [artifact['id'] for artifact in self.fork['artifacts']]
-        self.assertEqual(ids, ['proposal', 'clarify', 'specs', 'design', 'tasks', 'review'])
+        self.assertEqual(ids, ['explore', 'proposal', 'clarify', 'specs', 'design', 'tasks', 'review'])
         clarify = self.artifacts['clarify']
         self.assertEqual((clarify['generates'], clarify['template'], clarify['requires']), ('clarify.md', 'clarify.md', ['proposal']))
         self.assertTrue((SCHEMA / 'templates/clarify.md').is_file())
