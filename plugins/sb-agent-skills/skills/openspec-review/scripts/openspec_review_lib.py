@@ -583,6 +583,21 @@ def section(text: str, heading: str, any_level: bool = False) -> str:
         return ''
 
 
+def list_items(body: str) -> list[str]:
+    """Each top-level `- ` item of BODY with its indented continuation lines, joined by spaces."""
+    items: list[str] = []
+    open_item = False
+    for line in body.splitlines():
+        if re.match(r'^[-*] ', line):
+            items.append(line[2:].strip())
+            open_item = True
+        elif open_item and line[:1] in (' ', '\t') and line.strip():
+            items[-1] += ' ' + line.strip()
+        elif line.strip():
+            open_item = False
+    return items
+
+
 def heading_spans(text: str, heading: str) -> list[tuple[int, int]]:
     """(first, last) line numbers, from 1, of each heading with that text at any level: the heading line up to the
     line before the next heading of any level outside fenced code."""

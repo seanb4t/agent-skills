@@ -61,7 +61,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from openspec_review_lib import (  # noqa: E402
-    COVERS, covers_of, markdown_table, post_merge_problems, read_checks_of, section as review_section, squash,
+    COVERS, covers_of, list_items, markdown_table, post_merge_problems, read_checks_of, section as review_section, squash,
     task_read_checks, tasks_of, verify_commands_of, without_read_checks,
 )
 
@@ -103,21 +103,6 @@ def section(text: str, heading: str) -> str | None:
 
 def is_none(body: str) -> bool:
     return ' '.join(body.split()) == 'None.'
-
-
-def list_items(body: str) -> list[str]:
-    """Each top-level `- ` item of BODY with its indented continuation lines, joined by spaces."""
-    items: list[str] = []
-    open_item = False
-    for line in body.splitlines():
-        if re.match(r'^[-*] ', line):
-            items.append(line[2:].strip())
-            open_item = True
-        elif open_item and line[:1] in (' ', '\t') and line.strip():
-            items[-1] += ' ' + line.strip()
-        elif line.strip():
-            open_item = False
-    return items
 
 
 def table_rows(body: str) -> list[list[str]]:

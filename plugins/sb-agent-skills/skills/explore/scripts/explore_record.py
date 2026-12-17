@@ -1,0 +1,428 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Keep the record of an exploration, and check it. No model runs.
+
+Commands:
+  new NAME [--mode full|short]   write the record from the template of the schema, and print its path
+  list                           print `<name> <status> <count> <path>` for each record of the repository that no
+                                 change adopted. The count is the number of items under `## Not yet specified`
+  check NAME [--ready]           print one line for each defect. With --ready, also apply the rules of a ready record
+
+A record is `explore/<repository id>/<name>/explore.md` under the state directory, outside the repository. The id comes
+from the URL of the origin. With no origin, it is a hash of the common git directory, so each worktree of a repository
+finds the same records.
+
+A defect line reads `<rule> explore.md <section or row> <message>`. The rules:
+
+  mode            the mode is `full`, `short` or `skipped`
+  status          the status is `open`, `ready`, `not-building` or `adopted`
+  sections        each section that the mode asks for is there one time, and holds something or `None.`
+  table           each table has the columns of the template, whole rows, its own ids and only the known words. In a ready
+                  record, no row has an empty text
+  triggers        a short record answers the five questions one time each, a `yes` has its section, and no choice
+                  contradicts a `no`. In a ready record, each `no` has a reason, and the section of a `yes` holds something
+  reason          a skipped record has a reason
+
+Exit status: 0 no defect, 1 a defect, 2 a usage error or a file that cannot be read.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SKILLS / 'openspec-review' / 'scripts'))
+from openspec_review_lib import (  # noqa: E402
+    SCHEMA_NAME, SUITE_REVIEW, git, list_items, load_module, markdown_table, prose_lines, read_frontmatter, section,
+    set_frontmatter, squash,
+)
+
+suite = load_module('suite_review', SUITE_REVIEW)
+TEMPLATE = SKILLS.parent / 'schemas' / SCHEMA_NAME / 'templates' / 'explore.md'
+FILE = 'explore.md'
+NAME = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
+COMMENT = re.compile(r'<!--.*?(?:-->|\Z)', re.S)  # a placeholder of the template answers nothing
+TABLE_RULE = re.compile(r'\|?(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?')
+CONSTRAINT = re.compile(r'(K\d+):\s*(.*)', re.S)
+MODES = ('full', 'short', 'skipped')
+STATUSES = ('open', 'ready', 'not-building', 'adopted')
+YES_NO = ('yes', 'no')
+EVENTS = ('renamed', 'moved', 'copied', 'merged', 'made again')
+PROBLEM_LABELS = ('Question', 'Why', 'If nothing is done')
+SHORT_SECTIONS = ('Problem', 'Assumptions', 'Choices', 'Triggers', 'Not yet specified')
+# The section that a `yes` of a trigger adds to a short record.
+TRIGGERS = {'stores': 'Stored names', 'adds': 'Prior art', 'hard': 'Options', 'visible': 'Walkthrough', 'breaks': 'Risks'}
+
+
+@dataclass(frozen=True)
+class Table:
+    """The columns of one table. `prefix` is the letter of its ids, `words` the words that a cell can hold, `exact` the
+    columns that hold one of their words in each record, and `text` the columns that a ready record fills."""
+    columns: tuple[str, ...]
+    prefix: str | None = None
+    words: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    exact: tuple[str, ...] = ()
+    text: tuple[str, ...] = ()
+
+
+TABLES = {
+    'Facts': Table(('id', 'fact', 'source'), 'F', text=('fact', 'source')),
+    'Assumptions': Table(('id', 'assumption', 'if false', 'status', 'evidence', 'memory'), 'A',
+                         (('status', ('open', 'tested', 'accepted', 'broken')),), text=('assumption', 'if false')),
+    'Choices': Table(('id', 'question', 'answer', 'decided', 'hard', 'notice', 'shown'), 'C',
+                     (('decided', ('operator', 'agent')), ('hard', YES_NO), ('notice', YES_NO), ('shown', YES_NO)),
+                     ('decided', 'hard', 'notice', 'shown'), ('question', 'answer')),
+    'Triggers': Table(('trigger', 'answer', 'reason')),
+    'Options': Table(('choice', 'option', 'depends on', 'source'), text=('option',)),
+    'Stored names': Table(('id', 'name', *EVENTS), 'N', text=('name',)),
+    'Prior art': Table(('id', 'problem', 'verdict', 'queries', 'sources', 'reason'), 'P',
+                       (('verdict', ('adopt', 'wrap', 'borrow', 'build', 'not-searched')),), text=('problem',)),
+    'Risks': Table(('id', 'risk', 'outcome', 'evidence'), 'R', (('outcome', ('tested', 'designed-out', 'accepted')),),
+                   text=('risk',)),
+    'Objections': Table(('id', 'against', 'claim', 'answer', 'evidence', 'shown'), '',
+                        (('answer', ('fixed', 'refuted', 'accepted')), ('shown', YES_NO)), text=('against', 'claim')),
+}
+
+
+class Refused(Exception):
+    """The command does nothing. The message is the reason, and `code` the exit status."""
+
+    def __init__(self, message: str, code: int = 2):
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Defect:
+    rule: str
+    location: str
+    message: str
+
+    def line(self) -> str:
+        return f'{self.rule} {FILE} {self.location} {squash(self.message)}'
+
+
+def blank(cell: str) -> bool:
+    """Whether a cell says nothing: it is empty, or holds only marks such as `-` or `?`."""
+    return not re.search(r'\w', cell)
+
+
+class Record:
+    """The parts of one record. Raises ValueError for a text with no frontmatter block."""
+
+    def __init__(self, text: str):
+        self.front = read_frontmatter(text)
+        self.text = COMMENT.sub('', text)
+        self.titles = [line[3:].strip() for line, prose in prose_lines(self.text) if prose and line.startswith('## ')]
+        self.tables: dict[str, tuple[list[dict], list[str]]] = {}
+
+    def value(self, key: str) -> str:
+        found = self.front.get(key)
+        return found if isinstance(found, str) else ''
+
+    @property
+    def mode(self) -> str:
+        return self.value('mode')
+
+    def body(self, title: str) -> str:
+        """The text of the section without its comments, and '' for a missing one."""
+        heading = next((line for line, prose in prose_lines(self.text) if prose and line.startswith('## ')
+                        and line[3:].strip() == title), '')
+        return section(self.text, heading) if heading else ''
+
+    def none(self, title: str) -> bool:
+        return squash(self.body(title)) == 'None.'
+
+    def table(self, title: str) -> tuple[list[dict], list[str]]:
+        """The whole rows of the table of a section, and one message for each thing that is no row of it."""
+        if title not in self.tables:
+            self.tables[title] = self.read_table(title)
+        return self.tables[title]
+
+    def read_table(self, title: str) -> tuple[list[dict], list[str]]:
+        lines = [line for line in self.body(title).splitlines() if line.strip()]
+        if not lines or self.none(title):
+            return [], []
+        columns = TABLES[title].columns
+        rows, problems = [], []
+        head = [line for line in lines if line.strip().startswith('|')][:2]
+        if len(head) < 2 or not TABLE_RULE.fullmatch(head[1].strip()):
+            return [], [f'the section holds no table with the columns {", ".join(columns)}']
+        started = 0
+        for line in lines:
+            if not line.strip().startswith('|'):
+                problems.append(f'a line is no row of the table; each row starts with a pipe: {line.strip()[:60]!r}')
+                continue
+            started += 1
+            if started <= 2:
+                continue
+            try:
+                rows += markdown_table('\n'.join([*head, line]))
+            except ValueError as error:
+                problems.append(str(error))
+        header = tuple(markdown_table('\n'.join([*head, head[0]]))[0])
+        if header != columns:
+            return [], [f'the columns are {", ".join(header)}, and must be {", ".join(columns)}']
+        return rows, problems
+
+    def rows(self, title: str) -> list[dict]:
+        return self.table(title)[0]
+
+    def hard_choices(self) -> list[str]:
+        return [row['id'] for row in self.rows('Choices') if row['hard'] == 'yes']
+
+    def problem(self) -> dict[str, str]:
+        """The text after each label of `## Problem`, with its continuation lines."""
+        values: dict[str, str] = {}
+        label = None
+        for line in self.body('Problem').splitlines():
+            found = next((name for name in PROBLEM_LABELS if line.startswith(f'{name}:')), None)
+            if found:
+                label = found
+                values[label] = line[len(found) + 1:]
+            elif not line.strip() or re.match(r'[-*] ', line):
+                label = None
+            elif label:
+                values[label] += f' {line}'
+        return {name: squash(text) for name, text in values.items()}
+
+    def constraints(self) -> list[tuple[str, str]]:
+        """(id, text) of each `- K<n>: <text>` item of `## Problem`."""
+        found = [CONSTRAINT.fullmatch(item) for item in list_items(self.body('Problem'))]
+        return [(match[1], squash(match[2])) for match in found if match]
+
+    def row_ids(self) -> set[str]:
+        """The id of each constraint and of each row with an id."""
+        ids = {ident for ident, _ in self.constraints()}
+        return ids | {row['id'] for title, table in TABLES.items() if table.prefix is not None for row in self.rows(title)}
+
+    def reason(self) -> str:
+        """The reason of a skipped record."""
+        body = self.body('Reason')
+        items = list_items(body)
+        return items[0] if items else squash(body)
+
+
+# ------------------------------------------------------------------ the rules
+
+def template_titles() -> list[str]:
+    return [line[3:].strip() for line in TEMPLATE.read_text(encoding='utf-8').splitlines() if line.startswith('## ')]
+
+
+def section_defects(record: Record) -> list[Defect]:
+    wanted = [title for title in template_titles()
+              if (title != 'Triggers' if record.mode == 'full' else title in SHORT_SECTIONS)]
+    found = []
+    for title in template_titles():
+        count = record.titles.count(title)
+        if count > 1:
+            found.append(Defect('sections', f'## {title}', f'the heading stands {count} times'))
+        if count == 0:
+            if title in wanted:
+                found.append(Defect('sections', f'## {title}', f'a {record.mode} record has this heading'))
+            continue
+        empty = blank(record.body(title)) if title not in TABLES else not record.none(title) and not any(record.table(title))
+        if empty:
+            found.append(Defect('sections', f'## {title}', 'the section holds nothing; write None. when there is nothing'))
+    if 'Problem' in record.titles:
+        values = record.problem()
+        found += [Defect('sections', '## Problem', f'there is no text after {label}:')
+                  for label in PROBLEM_LABELS if blank(values.get(label, ''))]
+        ids = [ident for ident, _ in record.constraints()]
+        found += [Defect('sections', ident, 'two constraints have this id') for ident in sorted(set(ids)) if ids.count(ident) > 1]
+    return found
+
+
+def table_defects(record: Record, ready: bool) -> list[Defect]:
+    found = []
+    for title, table in TABLES.items():
+        rows, problems = record.table(title)
+        found += [Defect('table', f'## {title}', problem) for problem in problems]
+        ids = [row['id'] for row in rows] if table.prefix is not None else []
+        for number, row in enumerate(rows, 1):
+            location = row.get('id') or row.get('choice') or row.get('trigger') or f'## {title} row {number}'
+            if table.prefix is not None:
+                form = rf'{table.prefix}\d+' if table.prefix else r'\S+'
+                if not re.fullmatch(form, row['id']):
+                    found.append(Defect('table', f'## {title}', f'row {number} has the id {row["id"]!r}, and an id '
+                                        f'reads {table.prefix or "ATTACK-"}<n>'))
+                elif ids.index(row['id']) != number - 1:
+                    found.append(Defect('table', row['id'], f'two rows of ## {title} have this id'))
+            for column, words in table.words:
+                if row[column] not in words and (row[column] or column in table.exact):
+                    found.append(Defect('table', location, f'the cell {column} holds {row[column]!r}, and must hold one '
+                                        f'of {", ".join(words)}'))
+            if ready:
+                found += [Defect('table', location, f'the cell {column} of ## {title} is empty')
+                          for column in table.text if blank(row[column])]
+    return found
+
+
+def trigger_defects(record: Record, ready: bool) -> list[Defect]:
+    if 'Triggers' not in record.titles:
+        return []  # the rule `sections` names the missing heading
+    rows = record.rows('Triggers')
+    names = [row['trigger'] for row in rows]
+    found = [Defect('triggers', name, 'no row of ## Triggers has this name') for name in TRIGGERS if name not in names]
+    found += [Defect('triggers', name, 'two rows of ## Triggers have this name') for name in TRIGGERS if names.count(name) > 1]
+    found += [Defect('triggers', name or '## Triggers', f'a row is none of {", ".join(TRIGGERS)}')
+              for name in names if name not in TRIGGERS]
+    answers: dict[str, set[str]] = {}
+    for row in rows:
+        name, title = row['trigger'], TRIGGERS.get(row['trigger'])
+        if title is None:
+            continue
+        answers.setdefault(name, set()).add(row['answer'])
+        if row['answer'] not in YES_NO:
+            found.append(Defect('triggers', name, f'the answer is {row["answer"]!r}, and must be yes or no'))
+        elif row['answer'] == 'yes' and title not in record.titles:
+            found.append(Defect('triggers', name, f'the answer is yes, so the record needs the heading ## {title}'))
+        elif row['answer'] == 'yes' and ready and record.none(title):
+            found.append(Defect('triggers', name, f'the answer is yes, and ## {title} says None.'))
+        elif row['answer'] == 'no' and ready and blank(row['reason']):
+            found.append(Defect('triggers', name, 'the answer is no, and it has no reason'))
+    for row in record.rows('Choices'):
+        for column, name in (('hard', 'hard'), ('notice', 'visible')):
+            if row[column] == 'yes' and 'no' in answers.get(name, ()):
+                found.append(Defect('triggers', row['id'], f'the choice has {column}: yes, and the trigger {name} says no'))
+    return found
+
+
+def defects(text: str, ready: bool = False) -> list[Defect]:
+    """The defects of a record. Raises ValueError for a text with no frontmatter block."""
+    record = Record(text)
+    if record.mode not in MODES:
+        return [Defect('mode', 'mode', f'the mode is {record.mode!r}, and must be one of {", ".join(MODES)}')]
+    if record.mode == 'skipped':
+        reason = record.reason()
+        return [Defect('reason', '## Reason', 'a skipped exploration needs a reason')] if blank(reason) or reason == 'None.' else []
+    found = []
+    if record.value('status') not in STATUSES:
+        found.append(Defect('status', 'status', f'the status is {record.value("status")!r}, and must be one of '
+                            f'{", ".join(STATUSES)}'))
+    found += section_defects(record) + table_defects(record, ready)
+    if record.mode == 'short':
+        found += trigger_defects(record, ready)
+    return found
+
+
+# ------------------------------------------------------------------ the place of a record
+
+def repository_id(root: Path) -> str:
+    """The directory of the repository under `explore/`: the same for each worktree."""
+    origin = git(root, 'remote', 'get-url', 'origin')
+    if origin.returncode == 0:
+        return suite.repo_id(origin.stdout)
+    common = git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    if common.returncode:
+        raise Refused(f'{root} is in no git repository')
+    return 'local/' + hashlib.sha256(os.path.realpath(common.stdout.strip()).encode()).hexdigest()[:12]
+
+
+def records_dir(state: Path, root: Path) -> Path:
+    explore = state / 'explore'
+    directory = explore / repository_id(root)
+    if not directory.resolve().is_relative_to(explore.resolve()):
+        raise Refused(f'the directory of the repository would leave {explore}')
+    return directory
+
+
+def record_path(state: Path, root: Path, name: str) -> Path:
+    if not NAME.fullmatch(name):
+        raise Refused(f'the name {name!r} is not kebab-case, such as shelf-log')
+    directory = records_dir(state, root)
+    if (directory / name).resolve() != directory.resolve() / name:
+        raise Refused(f'the directory of {name} would leave {directory}')
+    return directory / name / FILE
+
+
+def read_record(path: Path) -> str:
+    try:
+        text = path.read_text(encoding='utf-8')
+        read_frontmatter(text)
+    except (OSError, ValueError) as error:
+        raise Refused(f'{path} cannot be read: {error}') from None
+    return text
+
+
+# ------------------------------------------------------------------ commands
+
+def new_text(name: str, mode: str) -> str:
+    """The template as the record NAME, with the sections of MODE."""
+    parts = re.split(r'(?m)^(?=## )', TEMPLATE.read_text(encoding='utf-8'))
+    kept = [part for part in parts[1:]
+            if (part[3:].split('\n')[0].strip() in SHORT_SECTIONS if mode == 'short' else not part.startswith('## Triggers'))]
+    head = set_frontmatter(set_frontmatter(parts[0], 'name', name), 'mode', mode)
+    if mode == 'short':
+        head = re.sub(r'(?m)^(?:options-agent|attacker):.*\n', '', head)
+    return head.replace('# Exploration\n', f'# Exploration: {name}\n') + ''.join(kept)
+
+
+def new(path: Path, name: str, mode: str) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open('x', encoding='utf-8') as record:
+            record.write(new_text(name, mode))
+    except FileExistsError:
+        raise Refused(f'{name} has a record: {path}') from None
+    print(path)
+    return 0
+
+
+def list_records(directory: Path) -> int:
+    for path in sorted(directory.glob(f'*/{FILE}')):
+        try:
+            record = Record(path.read_text(encoding='utf-8'))
+            status = record.value('status') or 'unreadable'
+            count = len(list_items(record.body('Not yet specified')))
+        except (OSError, ValueError):
+            status, count = 'unreadable', 0
+        if status != 'adopted':
+            print(f'{path.parent.name} {status} {count} {path}')
+    return 0
+
+
+def check(path: Path, ready: bool) -> int:
+    found = defects(read_record(path), ready)
+    for defect in found:
+        print(defect.line())
+    return 1 if found else 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--state-dir', type=Path, default=suite.STATE, help='where the records are (default %(default)s)')
+    commands = parser.add_subparsers(dest='command', required=True)
+    new_parser = commands.add_parser('new', help='write a new record')
+    new_parser.add_argument('name')
+    new_parser.add_argument('--mode', choices=('full', 'short'), default='short')
+    commands.add_parser('list', help='print the records that no change adopted')
+    check_parser = commands.add_parser('check', help='print the defects of a record')
+    check_parser.add_argument('name')
+    check_parser.add_argument('--ready', action='store_true', help='apply the rules of a ready record')
+    args = parser.parse_args(argv)
+    root = Path.cwd()
+    try:
+        if args.command == 'list':
+            return list_records(records_dir(args.state_dir, root))
+        path = record_path(args.state_dir, root, args.name)
+        if args.command == 'new':
+            return new(path, args.name, args.mode)
+        return check(path, args.ready)
+    except (Refused, OSError, subprocess.SubprocessError) as error:
+        print(f'explore_record: {error}', file=sys.stderr)
+        return getattr(error, 'code', 2)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
