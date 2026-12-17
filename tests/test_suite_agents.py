@@ -296,14 +296,14 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         lib = importlib.util.module_from_spec(spec)
         sys.modules['openspec_review_lib'] = lib
         spec.loader.exec_module(lib)
-        closed = set(lib.CLOSED_DISPOSITIONS)
+        closed = set(lib.TRIAGE_CLOSED)
         for name in lenses:
             _, body = self.claude(name)
             with self.subTest(name=name):
                 sentence = re.search(r'A row is closed when its disposition is (.+?)\. ', body)
                 self.assertIsNotNone(sentence)
                 self.assertEqual(set(re.findall(r'`(\w+)`', sentence.group(1))), closed)
-                self.assertIn('A `fixed` row is not closed. If its defect is still there, raise it again with its id in `prior`', body)
+                self.assertIn('A `fixed` or `resolved` row is not closed. If its defect is still there, raise it again with its id in `prior`', body)
                 self.assertIn('If the prompt has no `prior:` line, the round is a first round', body)
 
     def test_lens_text_has_no_bound(self):

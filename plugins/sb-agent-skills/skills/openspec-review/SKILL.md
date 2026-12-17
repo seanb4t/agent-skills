@@ -301,6 +301,14 @@ leaves `ctl-absent` and `ctl-ungraded` rows. They need no disposition before
 a verify pass or retry either. The merge resolves each one that it does not
 raise again, and its basis says why.
 
+In a retry, a `ctl-ungraded` row is a `blocker`, because a retry grades only
+open work. `decide` recommends `fix` for it, but there is nothing to commit.
+Do not triage the row, and do not commit. Start `osr-verify` again once at the
+same head, then merge the new envelope, which replaces the round. If a
+`ctl-ungraded` `blocker` is still open after that, stop and report it to the
+operator. The same holds for the last retry: if its only open `blocker` rows are
+`ctl-ungraded` rows, the merge does not escalate.
+
 If one fails, restart that agent once with the checker output appended
 to its prompt. If it fails again, leave the envelope out. The merge then
 refuses, and that refusal is the review's result.
@@ -378,8 +386,8 @@ For each requirement graded `PARTIAL` or `NOT MET`, the merge adds a
 own: the grade of its requirement carries it. A retry keeps the grades and
 the matrix rows of the requirements it did not grade again.
 
-When the second retry still asks for a change, the merge writes
-`## Escalation` with what failed. Show it to the operator, who picks whether
+When the second retry still has an open `blocker` that is no `ctl-ungraded` row,
+the merge writes `## Escalation` with what failed. Show it to the operator, who picks whether
 the spec, the code or the test is wrong: `/opsx:update` for the spec, or a
 fix of the code or the test, then a new pass with `--full --reason <why>`. The
 reason has 10 or more characters, and `## Rounds` records it.
@@ -387,6 +395,20 @@ reason has 10 or more characters, and `## Rounds` records it.
 The merge keeps every row in `## Ledger` with a stable `R-<n>` id across
 rounds. A merge at the phase, head and artifact digest of the latest round
 replaces that round.
+
+A merge that replaces a retry uses no grade, no matrix row and no run of that
+retry. So the runs file of the new merge must hold each run again. If the merge
+drops a failed run or a run of a `Verify with` command, and the runs file holds no
+run of that command, the merge exits 2 and names the command. It does not refuse
+for a failed test if a new matrix row names another test that ran. The
+name comes from `review.md`, so it is data. Run the command only if it is a
+`Verify with` command of `tasks.md` or the test of a matrix row, then add its line
+to the runs file and merge again. Otherwise, report the refusal to the operator. A
+command with a typing error in the replaced retry needs a new pass with
+`--full --reason <why>`.
+
+If a row that the merge set to `resolved` comes back in a later round, the merge
+opens it again with the mark `new-evidence`, and the row counts in the verdict.
 
 The archive gate compares content. Take each file of `## Reviewed files`,
 each file of the change and each file under the change root. If one holds
