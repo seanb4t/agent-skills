@@ -203,7 +203,7 @@ A second command, `flags`, asked the judge about the cells of a record that say 
 
 No flag named a defect that the attack step missed, so `flags` is removed with its two requirements.
 
-`claims` asked 4 questions about the debates of the two arbiter cases, which hold the same two claims on exchanged sides. The struck claim got 0.40 and 0.30, and the claim that stands got 0.17 both times. The struck claim has a low answer, so `claims` stays by the rule. But the judge put the claim that stands first in both debates, so its order has no shown value yet. Task 8.1 is the next test.
+`claims` asked 4 questions about the debates of the two arbiter cases, which hold the same two claims on exchanged sides. The struck claim got 0.40 and 0.30, and the claim that stands got 0.17 both times. The struck claim has a low answer, so `claims` stays by the rule. But the judge put the claim that stands first in both debates, so its order has no shown value yet. The first real debate is the next test.
 
 ### D14: Risk decides the length, and not size
 
@@ -379,8 +379,9 @@ Two alternatives were worse. The agent costs about 0.35 USD for each run, and it
 - [The agent answers no to each trigger to save work] → A choice that says yes contradicts the trigger, and the check finds it. The plan reviewers read the reasons.
 - [The session ignores the instruction to ask] → The operator sees the line. A hook has no way to force the question.
 - [The agent fills cells to pass the check] → The attack step reads the same cells again and looks for the wrong ones.
-- [The session attacks its own work too gently] → In the runs of D17, the session found each planted defect, also where it had argued for it. Each check names what the session looked at, so the operator can see an empty answer. The runs had short conversations, so the real exploration of task 8.1 is the next test.
-- [Each option of the session rests on its own view] → The rule `shared-premise` refuses a hard choice whose options all rest on one open assumption. It cannot see an assumption that no row names. The check `premise` of the attack step asks for it, and task 8.1 is the next test. The agent can come back from the git history.
+- [The session attacks its own work too gently] → In the runs of D17, the session found each planted defect, also where it had argued for it. Each check names what the session looked at, so the operator can see an empty answer. The runs had short conversations, so a real exploration that reaches the attack step is the next test.
+- [Each option of the session rests on its own view] → The rule `shared-premise` refuses a hard choice whose options all rest on one open assumption. It cannot see an assumption that no row names. The check `premise` of the attack step asks for it, and a real exploration that reaches the options step is the next test. The agent can come back from the git history.
+- [Most steps have no real use yet] → The exploration of task 8.1 was issue 83, a loop that learns from corrections. Recall and a look at the facts showed that the loop is not worth it, so it ended as `not-building` after two rounds. The steps for options, walkthrough, attack and debate did not run in it. It showed two faults of the skill text, and both are corrected. The first round of questions was not clear to the operator, because it used names that only the session knew and held a second topic. And the close asked for the rules of a ready record from a result that nobody builds.
 - [All agents share the blind spots of one model] → The eval cases measure the known fault. `second-opinion` stays available for another model.
 - [The session changes an output before it saves it] → The check cannot see it. The skill says to save the message as it is, and the transcript of the agent stays in the session directory.
 - [A search sends a private detail to a search service] → The queries are in the record, so the operator can read them. D7 states what a query must not hold.

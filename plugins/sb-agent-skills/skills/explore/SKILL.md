@@ -205,6 +205,11 @@ These rules hold for each agent:
 
 ## Close
 
+An exploration can end early, when the facts show that the work is not worth it.
+If the operator decides not to build it, set `status: not-building`, and write
+the decision and its reason as a choice. Then run `explore_record.py check
+<name>` with no `--ready`, do step 2, and stop. Otherwise:
+
 1. Run `explore_record.py check <name> --ready`, and correct each defect at its
    cause. Never fill a cell only to pass the check.
 2. Propose records for engram through the `curating-memory` skill: each accepted
@@ -213,8 +218,7 @@ These rules hold for each agent:
    the exploration showed that a recalled assumption is false, propose to
    supersede its record. Store only what the operator accepts, and write the id
    into the cell `memory`, or `none: <reason>`.
-3. Set `status: ready`. If the operator decides not to build it, set
-   `status: not-building` and write the reason into the answer of a choice.
+3. Set `status: ready`.
 4. If a change exists, run
    `explore_record.py adopt <name> --change-root <change root>`. Otherwise say
    that the record is ready, and that the proposal comes next. The record goes
