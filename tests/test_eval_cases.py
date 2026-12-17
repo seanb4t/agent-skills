@@ -24,7 +24,7 @@ def evals(tmp_path):
 
 
 @pytest.mark.parametrize('path, cases', [
-    (f'{PLUGIN}agents/explore-attacker.md', ['explore-one', 'unknown-one']),
+    (f'{PLUGIN}agents/explore-arbiter.md', ['explore-one', 'unknown-one']),
     (f'{PLUGIN}skills/explore/scripts/explore_agents.py', ['explore-one', 'unknown-one']),
     (f'{PLUGIN}agents/osr-verify.md', [*OSR, 'unknown-one']),
     (f'{PLUGIN}agents/osr-plan-approach.md', ['osr-plan-approach-one', 'unknown-one']),

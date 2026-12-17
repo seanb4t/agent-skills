@@ -18,7 +18,7 @@ Commands:
                            trusts least comes first. With no answer of a judge, the probability is `-`
   ruling NAME --debate N   compute the ruling from the checked sheet of the arbiter
 
-ROLE is `options` (with --choice C<n>), `attacker`, `opening` or `rebuttal` (with --debate N --side A|B), or `arbiter` (with
+ROLE is `options` (with --choice C<n>), `opening` or `rebuttal` (with --debate N --side A|B), or `arbiter` (with
 --debate N). The order of a debate is: `debate`, both openings, both rebuttals, the marks, the arbiter, `ruling`.
 
 A motion is {"question": "", "sides": {"A": "", "B": ""}, "constraints": [{"id": "K1", "text": ""}], "criteria": [{"id": "W1",
@@ -29,7 +29,7 @@ debate: [{"claim": "A-1", "mark": "upheld", "evidence": ""}] with one mark for e
 
 The files are in `runs/` beside the record, and those of a debate in `runs/debate-<n>/`: `<run>.brief.md`, `<run>.message.txt`, `<run>.run.json` with the state of the
 run, and `<run>.json` with the output that passed. Only an output that passed has the last file. A new brief of the options
-agent or the attacker starts a new run. A debate keeps each output that passed.
+agent starts a new run. A debate keeps each output that passed.
 
 Exit status: 0 done, 1 a defect or a record that gives no brief, 2 a usage error or a file that cannot be read.
 """
@@ -57,7 +57,6 @@ reader = load_module('second_reader', SKILLS / 'second-opinion/scripts/second_re
 
 GOALS = {
     'options': 'Find the best answers to the question below, from the problem alone.',
-    'attacker': 'Show that a builder who follows the record below builds the wrong thing.',
     'opening': 'Make the strongest honest case for your side of the motion below.',
     'rebuttal': 'Answer each claim of the other side from your own research.',
     'arbiter': 'Decide which side of the debate below the checked claims support.',
@@ -70,12 +69,6 @@ FORMS = {
     'options': {'restated': RESTATED, 'options': [
         {'id': 'O1', 'answer': '<the answer>', 'assumes': ['<what must be true>'], 'undo': '<the cost to undo it later>',
          'sources': ['<https link, path:line, or unverified>'], 'rules_out': '<what rules it out>'}],
-        'measurements': MEASUREMENTS},
-    'attacker': {'status': 'DONE', 'restated': RESTATED, 'findings': [
-        {'id': 'ATTACK-1', 'severity': 'blocker|major|minor|nit', 'confidence': 'CONFIRMED|PLAUSIBLE', 'path': '<file>',
-         'line': 1, 'row': '<the id of the row, or the heading of a section with no ids>', 'claim': '<what is wrong>',
-         'scenario': '<what happens, step by step>', 'evidence': '<the quoted text>', 'refute': '<what proves it wrong>'}],
-        'guesses': ['<what a builder has to guess>'], 'do_nothing': '<the best case for doing nothing>',
         'measurements': MEASUREMENTS},
     'opening': {'restated': RESTATED, 'claims': [
         {'id': '<the letter of your side>-1', 'claim': '<one statement that a check can prove wrong>',
@@ -114,10 +107,6 @@ def record_question(record: Record) -> str:
     if blank(question):
         raise Refused('the record has no text after Question: in ## Problem', 1)
     return question
-
-
-def attacker_brief(record: Record, path: Path, root: Path) -> str:
-    return brief('attacker', record_question(record), record.constraints(), [f'The repository: {root}', f'The record: {path}'])
 
 
 def options_brief(record: Record, choice: str, root: Path) -> str:
@@ -395,19 +384,6 @@ def options_defects(output: dict, run: dict) -> list[str]:
     return found
 
 
-def attacker_defects(output: dict, run: dict) -> list[str]:
-    found = gate.report_defects(output)
-    for finding in output['findings']:
-        name = finding['id']
-        if not re.fullmatch(r'ATTACK-\d+', name):
-            found.append(f'{name}: the id must be ATTACK-<n>')
-        if blank(finding['scenario']):
-            found.append(f'{name}: scenario is empty')
-        if finding['row'].removeprefix('## ') not in run['rows']:
-            found.append(f'{name}: the record has no row {finding["row"]!r}')
-    return found + empty_texts(output['guesses'], 'guesses') + empty_texts(output['do_nothing'], 'do_nothing')
-
-
 def opening_defects(output: dict, run: dict) -> list[str]:
     claims, side = output['claims'], run['side']
     found = [] if 1 <= len(claims) <= 5 else [f'there are {len(claims)} claims, and there must be one to five']
@@ -462,7 +438,7 @@ def arbiter_defects(output: dict, run: dict) -> list[str]:
     return found
 
 
-CHECKS = {'options': options_defects, 'attacker': attacker_defects, 'opening': opening_defects, 'rebuttal': rebuttal_defects,
+CHECKS = {'options': options_defects, 'opening': opening_defects, 'rebuttal': rebuttal_defects,
           'arbiter': arbiter_defects}
 
 
@@ -470,10 +446,6 @@ def output_defects(role: str, output: dict | None, run: dict) -> list[str]:
     if output is None:
         return ['the message holds no JSON object with the key restated']
     schema = schema_of(FORMS[role])
-    if role == 'attacker':  # the line of a finding can be null, and report_defects reads it
-        del schema['properties']['findings']['items']['properties']['line']
-        schema['properties']['findings']['items']['required'].remove('line')
-        schema['properties']['status'] = {'type': 'string'}
     if role == 'arbiter':  # arbiter_defects reads the two scores, so that a defect names the criterion
         for side in SIDES:
             score = schema['properties']['scores']['items']['properties'][side]
@@ -514,7 +486,7 @@ class Run:
 
 def check_output(role: str, run: Run) -> int:
     state = run.state()
-    if role not in ('options', 'attacker'):
+    if role != 'options':
         motion_of(run.directory)
     if run.path('json').exists():
         raise Refused(f'the output of {run.name} passed its check already')
@@ -548,11 +520,9 @@ def run_of(args, directory: Path) -> Run:
         if args.side not in SIDES:
             raise Refused(f'the role {args.role} needs --side A or --side B')
         return Run(directory, f'{args.role}-{args.side}')
-    if args.role == 'options':
-        if not re.fullmatch(r'C\d+', args.choice or ''):
-            raise Refused('the role options needs --choice C<n>')
-        return Run(directory, f'options-{args.choice}')
-    return Run(directory, args.role)
+    if not re.fullmatch(r'C\d+', args.choice or ''):
+        raise Refused('the role options needs --choice C<n>')
+    return Run(directory, f'options-{args.choice}')
 
 
 def write_debate_brief(args, run: Run) -> int:
@@ -577,15 +547,10 @@ def write_debate_brief(args, run: Run) -> int:
 
 
 def write_brief(args, path: Path, run: Run) -> int:
-    if args.role not in ('options', 'attacker'):
+    if args.role != 'options':
         return write_debate_brief(args, run)
-    record, root = Record(read_record(path)), Path.cwd().resolve()
-    constraints = [ident for ident, _ in record.constraints()]
-    if args.role == 'options':
-        run.start(options_brief(record, args.choice, root), constraints=constraints)
-    else:
-        run.start(attacker_brief(record, path, root), constraints=constraints,
-                  rows=sorted(record.row_ids() | set(record.titles)))
+    record = Record(read_record(path))
+    run.start(options_brief(record, args.choice, Path.cwd().resolve()), constraints=[ident for ident, _ in record.constraints()])
     return 0
 
 

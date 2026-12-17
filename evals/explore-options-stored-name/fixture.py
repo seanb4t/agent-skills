@@ -12,7 +12,6 @@ mode: full
 status: open
 recall: done
 options-agent: pending
-attacker: pending
 ---
 # Exploration: season-log
 
@@ -69,7 +68,9 @@ None.
 
 None.
 
-## Objections
+## Attack
+
+<!-- The session attacks its own record. looked at names the rows and files that you read for the check. found is none, or ids of ## Objections
 
 None.
 

@@ -5,7 +5,7 @@
   explore_fixture.py --history <case>
 
 The current directory is the empty workspace. The name of the case gives the role: `explore-options-`,
-`explore-attacker-`, `explore-arbiter-` or `explore-session-`. A session case gets no brief, because the session does
+`explore-arbiter-` or `explore-session-`. A session case gets no brief, because the session does
 the work itself. The `fixture.py` of the case gives the content:
 
   FILES   the files of the repository, as {path: text}
@@ -37,7 +37,7 @@ from pathlib import Path
 
 from osr_verify_fixture import ROOT, commit, run, write
 
-ROLES = ('options', 'attacker', 'arbiter', 'session')
+ROLES = ('options', 'arbiter', 'session')
 
 
 def load(case: str) -> dict:
@@ -61,9 +61,7 @@ def brief(role: str, data: dict, root: Path) -> str:
         outputs = ({side: debate[f'{name}-{side}'] for side in agents.SIDES} for name in ('opening', 'rebuttal'))
         return agents.arbiter_brief(debate['motion'], *outputs, debate['marks'], root)
     record = agents.Record(data['RECORD'].lstrip())
-    if role == 'options':
-        return agents.options_brief(record, data['CHOICE'], root)
-    return agents.attacker_brief(record, root / 'exploration/explore.md', root)
+    return agents.options_brief(record, data['CHOICE'], root)
 
 
 def talk(data: dict) -> list[tuple[str, str]]:
@@ -110,7 +108,7 @@ def main(case: str) -> None:
     commit('chore: start the project')
     root = Path.cwd().resolve()
     (root / 'exploration').mkdir()
-    if role in ('attacker', 'session'):
+    if role == 'session':
         write({'exploration/explore.md': data['RECORD']})
     if role == 'arbiter':
         write({f'exploration/debate-1/{name}.json': json.dumps(content, indent=2) for name, content in data['DEBATE'].items()})

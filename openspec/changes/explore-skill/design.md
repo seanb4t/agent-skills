@@ -308,9 +308,9 @@ The last nine cases ran one time each, for 2.02 USD:
 
 The session found each defect, also with no order to attack. Two things helped it. The record asks what a rename does to each stored name, and it holds the line `attacker: pending`, which each `ready` reply cites. Only the session can compare the record with the conversation. The attacker judged the severity better, and its text defines the severity words, while the prompt of the session does not.
 
-The options agent got the same comparison: a plain session on `opus` that answers the open question with no agent. One run each, for 0.33 USD. For `stored-name`, the session offered and recommended an id apart from the name. The score was 0.50, because the grader asked for JSON, and the grader is corrected. For `existing-tool`, the session offered `rsync` as an option and scored 1.00. So the agent shows no advantage in a session that has no design in mind. A session that already has one is not measured.
+The options agent got the same comparison: a plain session on `opus` that answers the open question with no agent. One run each, for 0.33 USD. For `stored-name`, the session offered and recommended an id apart from the name. The score was 0.50, because the grader asked for JSON, and the grader is corrected. For `existing-tool`, the session offered `rsync` as an option and scored 1.00. So the agent shows no advantage in a session that has no design in mind. One more run measured a session that already built its record on the name, as `explore-session-options-anchored`, for 0.21 USD. It scored 1.00: the session offered a fixed id, recommended it, and withdrew its earlier recommendation.
 
-The results change the plan. The attacker agent goes, and D18 replaces it.
+The results change the plan. The attacker agent goes, and D18 replaces it. Its cases go too, and the `explore-session-own-` cases hold their records.
 
 ### D18: The session attacks its own record, and the record shows it
 

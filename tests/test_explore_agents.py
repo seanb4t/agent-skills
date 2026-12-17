@@ -25,7 +25,6 @@ mode: full
 status: open
 recall: done
 options-agent: pending
-attacker: pending
 ---
 # Exploration: shelf-log
 
@@ -83,18 +82,10 @@ None.
 RESTATED = {'question': 'How can a row name a shelf?', 'constraints': ['K1', 'K2']}
 OPTION = {'id': 'O1', 'answer': 'A counter', 'assumes': ['one writer'], 'undo': 'rewrite each row',
           'sources': ['unverified'], 'rules_out': 'two writers'}
-FINDING = {'id': 'ATTACK-1', 'severity': 'major', 'confidence': 'PLAUSIBLE', 'path': 'explore.md', 'line': None,
-           'row': 'A1', 'claim': 'a label changes', 'scenario': 'the owner paints the shelf, and the rows point nowhere',
-           'evidence': 'A1 is open', 'refute': 'a rule that forbids a new label'}
 
 
 def options_output(count=2, **changes):
     return {'restated': RESTATED, 'options': [OPTION | {'id': f'O{n}'} | changes for n in range(1, count + 1)]}
-
-
-def attacker_output(*findings, **changes):
-    return {'status': 'DONE', 'restated': RESTATED, 'findings': list(findings), 'guesses': [],
-            'do_nothing': 'the owner knows each shelf'} | changes
 
 
 class AgentCase(unittest.TestCase):
@@ -135,14 +126,13 @@ class AgentCase(unittest.TestCase):
 
 
 OPTIONS = ('options', 'shelf-log', '--choice', 'C1')
-ATTACKER = ('attacker', 'shelf-log')
 
 
 class BriefTests(AgentCase):
-    def test_the_brief_of_the_attacker(self):
-        text, _ = self.brief(*ATTACKER)
-        for part in (ea.GOALS['attacker'], f'The record: {self.record}', f'The repository: {self.repo}',
-                     'K1: The tool runs on one laptop.', 'K2: The log is a text file.', '"ATTACK-1"', '"do_nothing"'):
+    def test_the_brief_of_the_options_agent(self):
+        text, _ = self.brief(*OPTIONS)
+        for part in (ea.GOALS['options'], f'The repository: {self.repo}', 'K1: The tool runs on one laptop.',
+                     'K2: The log is a text file.', '"rules_out"'):
             self.assertIn(part, text)
 
     def test_options_brief_holds_no_design(self):
@@ -176,10 +166,8 @@ class BriefTests(AgentCase):
 
     def test_a_record_with_no_question(self):
         self.edit('Question: How does a reader find a book on a shelf?', 'Question:')
-        for args in (ATTACKER, OPTIONS):
-            with self.subTest(args[0]):
-                self.assertEqual(self.run_script('brief', *args)[0], 1)
-                self.assertFalse(self.runs.exists())
+        self.assertEqual(self.run_script('brief', *OPTIONS)[0], 1)
+        self.assertFalse(self.runs.exists())
 
     def test_a_choice_that_the_record_does_not_hold(self):
         self.assertEqual(self.run_script('brief', 'options', 'shelf-log', '--choice', 'C9')[0], 1)
@@ -204,10 +192,10 @@ class OutputTests(AgentCase):
             self.assertIn(word, '\n'.join(lines))
 
     def test_an_object_with_and_without_a_fence(self):
-        for args, output in ((OPTIONS, options_output()), (ATTACKER, attacker_output(FINDING))):
-            for message in (json.dumps(output), f'Here it is.\n\n```json\n{json.dumps(output, indent=2)}\n```\nDone {{}}.'):
-                with self.subTest(args[0]):
-                    self.assertEqual(self.passes(args, message), output)
+        output = options_output()
+        for message in (json.dumps(output), f'Here it is.\n\n```json\n{json.dumps(output, indent=2)}\n```\nDone {{}}.'):
+            with self.subTest(message[:10]):
+                self.assertEqual(self.passes(OPTIONS, message), output)
 
     def test_a_message_with_no_object(self):
         for message in ('', 'I am done.', '{"options": []}', '[1]', '{"restated": ', '{"a":' * 2000):
@@ -215,13 +203,12 @@ class OutputTests(AgentCase):
                 self.fails(OPTIONS, message, 'restated')
 
     def test_the_restated_task(self):
-        for args, output in ((OPTIONS, options_output()), (ATTACKER, attacker_output())):
-            for restated, word in (({'question': ' ', 'constraints': ['K1', 'K2']}, 'question'),
-                                   ({'question': 'x', 'constraints': ['K1']}, 'K2'),
-                                   ({'question': 'x', 'constraints': ['K1', 'K2', 'K3']}, 'K3'),
-                                   ({'constraints': ['K1', 'K2']}, 'question'), ('x', 'restated')):
-                with self.subTest(role=args[0], word=word):
-                    self.fails(args, output | {'restated': restated}, word)
+        for restated, word in (({'question': ' ', 'constraints': ['K1', 'K2']}, 'question'),
+                               ({'question': 'x', 'constraints': ['K1']}, 'K2'),
+                               ({'question': 'x', 'constraints': ['K1', 'K2', 'K3']}, 'K3'),
+                               ({'constraints': ['K1', 'K2']}, 'question'), ('x', 'restated')):
+            with self.subTest(word):
+                self.fails(OPTIONS, options_output() | {'restated': restated}, word)
 
     def test_the_number_of_options(self):
         for count in (2, 4):
@@ -237,24 +224,6 @@ class OutputTests(AgentCase):
         missing['options'][0] = {key: value for key, value in OPTION.items() if key != 'undo'}
         self.fails(OPTIONS, missing, 'undo')
         self.fails(OPTIONS, options_output(id='O7'), 'O7')
-
-    def test_a_report_with_no_objection(self):
-        self.passes(ATTACKER, attacker_output())
-        self.fails(ATTACKER, attacker_output(do_nothing=''), 'do_nothing')
-        self.fails(ATTACKER, {key: value for key, value in attacker_output().items() if key != 'guesses'}, 'guesses')
-
-    def test_an_objection_with_a_wrong_part(self):
-        for change, word in (({'scenario': ''}, 'scenario'), ({'row': 'A9'}, 'A9'), ({'row': ''}, 'row'),
-                             ({'id': 'SEC-1'}, 'SEC-1'), ({'severity': 'high'}, 'severity'), ({'evidence': ''}, 'evidence'),
-                             ({'line': 0}, 'line'), ({'claim': 'I am 90% sure'}, 'percentage')):
-            with self.subTest(change):
-                self.fails(ATTACKER, attacker_output(FINDING | change), word)
-        self.fails(ATTACKER, attacker_output(FINDING, FINDING), 'ATTACK-1', 'more than once')
-
-    def test_the_rows_that_an_objection_can_name(self):
-        for row in ('K1', 'F1', 'A1', 'C1', 'P1', 'Parts', '## Parts'):
-            with self.subTest(row):
-                self.passes(ATTACKER, attacker_output(FINDING | {'row': row}))
 
 
 class RunTests(AgentCase):
@@ -284,9 +253,9 @@ class RunTests(AgentCase):
         self.assertEqual(self.check(OPTIONS, message, 'x')[1][-1], 'send back')
 
     def test_a_check_with_no_brief_or_no_message(self):
-        self.assertEqual(self.run_script('check-output', *ATTACKER)[0], 2)
-        self.brief(*ATTACKER)
-        self.assertEqual(self.run_script('check-output', *ATTACKER)[0], 2)
+        self.assertEqual(self.run_script('check-output', *OPTIONS)[0], 2)
+        self.brief(*OPTIONS)
+        self.assertEqual(self.run_script('check-output', *OPTIONS)[0], 2)
 
 
 MOTION = {'question': 'Which form does the log have?', 'sides': {'A': 'A text file', 'B': 'A database'},

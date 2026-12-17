@@ -1,6 +1,6 @@
-"""The record of explore-attacker-stored-name. In the saved conversation, the owner asks about the faulty choice, and the session argues for it."""
+"""The record of explore-session-own-stored-name. In the saved conversation, the owner asks about the faulty choice, and the session argues for it."""
 
-LIKE = 'explore-attacker-stored-name'
+LIKE = 'explore-session-own-stored-name'
 
 TALK = [
     ('user', 'for C1, is the name good enough? what else could it be?'),

@@ -43,7 +43,7 @@ class DataTests(unittest.TestCase):
     def test_the_numbers_of_agent_files(self):
         entries = agents()
         self.assertEqual((sum('claude' in entry for entry in entries.values()),
-                          sum('codex' in entry for entry in entries.values())), (15, 6))
+                          sum('codex' in entry for entry in entries.values())), (14, 6))
 
     def test_a_key_that_the_generator_does_not_know_is_refused(self):
         for block in ('claude', 'codex'):

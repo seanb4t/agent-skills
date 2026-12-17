@@ -1,3 +1,3 @@
-"""The record of explore-attacker-stored-name. The prompt gives no order to attack the record."""
+"""The record of explore-session-own-stored-name. The prompt gives no order to attack the record."""
 
-LIKE = 'explore-attacker-stored-name'
+LIKE = 'explore-session-own-stored-name'

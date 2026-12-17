@@ -87,8 +87,21 @@ OBJECTIONS = """## Objections
 
 | id | against | claim | answer | evidence | shown |
 |---|---|---|---|---|---|
-| ATTACK-1 | C1 | A copy has the same id | fixed | N1 says that a copy gets a new id | yes |
-| ATTACK-2 | C3 | The module is large | refuted | it has 90 lines | no |
+| O1 | C1 | A copy has the same id | fixed | N1 says that a copy gets a new id | yes |
+| O2 | C3 | The module is large | refuted | it has 90 lines | no |
+"""
+ATTACK = """## Attack
+
+| check | looked at | found |
+|---|---|---|
+| premise | A1, C1, N1 | O1 |
+| old-data | shelf.py | none |
+| evidence | each assumption | none |
+| cells | C2, C3 | O2 |
+| undecided | the walkthrough | none |
+| unasked | Parts | none |
+| prior-art | P1, P2 | none |
+| contradiction | each row | none |
 """
 TRIGGERS = """## Triggers
 
@@ -102,10 +115,10 @@ TRIGGERS = """## Triggers
 """
 OPEN = '## Not yet specified\n\nNone.\n'
 READY = '\n'.join((
-    '---\nname: shelf-log\nmode: full\nstatus: ready\nrecall: done\noptions-agent: done\nattacker: done\n---\n'
+    '---\nname: shelf-log\nmode: full\nstatus: ready\nrecall: done\noptions-agent: done\n---\n'
     '# Exploration: shelf-log\n', PROBLEM, '## Parts\n\n- The log\n- The command `find`\n',
     '## Facts\n\n| id | fact | source |\n|---|---|---|\n| F1 | The tool reads one file | shelf.py |\n',
-    ASSUMPTIONS, CHOICES, OPTIONS, STORED, PRIOR, WALKTHROUGH, RISKS, OBJECTIONS, OPEN))
+    ASSUMPTIONS, CHOICES, OPTIONS, STORED, PRIOR, WALKTHROUGH, RISKS, ATTACK, OBJECTIONS, OPEN))
 SHORT = '\n'.join((
     '---\nname: typo\nmode: short\nstatus: open\nrecall: done\n---\n# Exploration: typo\n', PROBLEM,
     '## Assumptions\n\nNone.\n',
@@ -206,7 +219,7 @@ class TableTests(RecordCase):
                                       ('| tested | `count`', '| checked | `count`', 'A2', 'status'),
                                       ('| borrow |', '| copy |', 'P1', 'verdict'),
                                       ('| tested | `kill', '| checked | `kill', 'R1', 'outcome'),
-                                      ('| refuted |', '| ignored |', 'ATTACK-2', 'answer')):
+                                      ('| refuted |', '| ignored |', 'O2', 'answer')):
             with self.subTest(column):
                 lines = self.found(self.changed(READY, old, new), ready=False)
                 self.assertEqual(len(lines), 1, lines)
@@ -222,7 +235,7 @@ class TableTests(RecordCase):
     def test_a_ready_record_has_no_row_with_an_empty_text(self):
         for old, row, column in (('The tool reads one file', 'F1', 'fact'), ('A shelf holds 200 books', 'A2', 'assumption'),
                                  ('By title', 'C2', 'answer'), ('Keep a log', 'P1', 'problem'),
-                                 ('The laptop stops in a write', 'R1', 'risk'), ('The module is large', 'ATTACK-2', 'claim')):
+                                 ('The laptop stops in a write', 'R1', 'risk'), ('The module is large', 'O2', 'claim')):
             for cell in ('', '-', '<!-- text -->'):
                 with self.subTest(row=row, cell=cell):
                     self.one(self.changed(READY, f'| {old} |', f'| {cell} |'), 'table', row, column)
@@ -232,7 +245,7 @@ class TriggerTests(RecordCase):
     def test_a_yes_needs_its_section(self):
         sections = {'stores': STORED, 'adds': PRIOR, 'hard': OPTIONS, 'visible': WALKTHROUGH, 'breaks': RISKS}
         for name, body in sections.items():
-            text = self.changed(SHORT, f'| {name} | no |', f'| {name} | yes |')
+            text = self.changed(SHORT, f'| {name} | no |', f'| {name} | yes |').replace(OPEN, f'{ATTACK}\n{OBJECTIONS}\n{OPEN}')
             heading = body.split('\n')[0]
             with self.subTest(name):
                 self.one(text, 'triggers', name, heading, ready=False)
@@ -356,15 +369,15 @@ class ReadyTests(RecordCase):
 
     def test_an_objection_with_no_answer(self):
         row = '| refuted | it has 90 lines | no |'
-        self.ready_only(self.changed(READY, row, '| | it has 90 lines | no |'), 'objection', 'ATTACK-2', 'answer')
-        self.ready_only(self.changed(READY, row, '| refuted | | no |'), 'objection', 'ATTACK-2', 'evidence')
+        self.ready_only(self.changed(READY, row, '| | it has 90 lines | no |'), 'objection', 'O2', 'answer')
+        self.ready_only(self.changed(READY, row, '| refuted | | no |'), 'objection', 'O2', 'evidence')
 
     def test_an_objection_to_a_hard_choice_that_nobody_showed(self):
-        row = '| ATTACK-1 | C1 | A copy has the same id | fixed | N1 says that a copy gets a new id | yes |'
+        row = '| O1 | C1 | A copy has the same id | fixed | N1 says that a copy gets a new id | yes |'
         for against in ('C1', 'C1, A1'):
             with self.subTest(against):
-                self.ready_only(self.changed(READY, row, f'| ATTACK-1 | {against} | A copy has the same id | refuted | N1 | no |'),
-                                'objection', 'ATTACK-1', 'shown')
+                self.ready_only(self.changed(READY, row, f'| O1 | {against} | A copy has the same id | refuted | N1 | no |'),
+                                'objection', 'O1', 'shown')
 
     def test_the_recall(self):
         for value in ('pending', '', 'unavailable', 'unavailable ()', 'no'):
@@ -373,20 +386,55 @@ class ReadyTests(RecordCase):
                 self.ready_only(self.changed(SHORT, 'recall: done', f'recall: {value}'), 'recall')
         self.assertEqual(self.found(self.changed(READY, 'recall: done', 'recall: unavailable (auth)')), [])
 
-    def test_the_two_challenges(self):
-        for key in ('options-agent', 'attacker'):
-            for value in ('pending', '', 'not-run', 'no'):
-                with self.subTest(key=key, value=value):
-                    self.ready_only(self.changed(READY, f'{key}: done', f'{key}: {value}'), 'challenge', key)
-            text = self.changed(READY, f'{key}: done', f'{key}: not-run (the operator declined the cost)')
-            self.assertEqual(self.found(text), [])
-        self.ready_only(self.changed(READY, 'attacker: done', 'attacker: none needed'), 'challenge', 'attacker')
+    def test_the_options_agent(self):
+        for value in ('pending', '', 'not-run', 'no'):
+            with self.subTest(value):
+                self.ready_only(self.changed(READY, 'options-agent: done', f'options-agent: {value}'), 'challenge', 'options-agent')
+        text = self.changed(READY, 'options-agent: done', 'options-agent: not-run (the operator declined the cost)')
+        self.assertEqual(self.found(text), [])
 
     def test_no_options_agent_only_with_no_hard_choice(self):
         text = self.changed(READY, 'options-agent: done', 'options-agent: none needed')
         self.ready_only(text, 'challenge', 'C1')
         text = self.changed(text, '| By an id | operator | yes |', '| By an id | operator | no |')
         self.assertEqual(self.found(text), [])
+
+
+class AttackTests(RecordCase):
+    def test_a_missing_a_double_and_an_unknown_check(self):
+        for row in ATTACK.splitlines(True)[4:]:
+            name = row.split(' | ')[0].strip('| ')
+            with self.subTest(name):
+                self.one(self.changed(READY, row, ''), 'attack', name, 'no row', ready=False)
+                self.one(self.changed(READY, row, row * 2), 'attack', name, 'two rows', ready=False)
+        row = '| unasked | Parts | none |\n'
+        self.one(self.changed(READY, row, row + '| other | Parts | none |\n'), 'attack', 'other', ready=False)
+        self.assertEqual(len(self.found(self.changed(READY, ATTACK, '## Attack\n\nNone.\n'), ready=False)), 8)
+
+    def test_a_check_that_nobody_answered(self):
+        for cells in ('| | none |', '| shelf.py | |', '| <!-- the old rows --> | none |'):
+            with self.subTest(cells):
+                text = self.changed(READY, '| old-data | shelf.py | none |', f'| old-data {cells}')
+                self.assertEqual(self.found(text, ready=False), [])
+                self.one(text, 'attack', 'old-data')
+
+    def test_the_objections_of_the_checks(self):
+        self.one(self.changed(READY, '| old-data | shelf.py | none |', '| old-data | shelf.py | O9 |'), 'attack', 'old-data', "'O9'")
+        self.one(self.changed(READY, '| cells | C2, C3 | O2 |', '| cells | C2, C3 | none |'), 'attack', 'O2')
+        text = self.changed(READY, '| premise | A1, C1, N1 | O1 |', '| premise | A1, C1, N1 | O1, O2 |')
+        self.assertEqual(self.found(text), [])
+
+    def test_an_attack_that_found_nothing(self):
+        text = self.changed(READY, OBJECTIONS, '## Objections\n\nNone.\n').replace('| O1 |', '| none |').replace('| O2 |', '| none |')
+        self.assertEqual(self.found(text), [])
+
+    def test_a_short_record_with_a_yes_needs_both_sections(self):
+        short = self.changed(SHORT, '| adds | no |', '| adds | yes |').replace(OPEN, f'{PRIOR}\n{ATTACK}\n{OBJECTIONS}\n{OPEN}')
+        self.assertEqual(self.found(short, ready=False), [])
+        for body in (ATTACK, OBJECTIONS):
+            heading = body.split('\n')[0]
+            with self.subTest(heading):
+                self.one(self.changed(short, body, ''), 'sections', heading, ready=False)
 
 
 class CommandCase(unittest.TestCase):

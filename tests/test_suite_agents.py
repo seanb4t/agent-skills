@@ -17,7 +17,7 @@ AGENTS = {
     'pr-triage': ('opus', 'high', 40, 'gpt-6.2-sol', 'medium'),
 }
 EDIT_TOOLS = {'Edit', 'Write', 'NotebookEdit', 'Agent'}
-EXPLORE_AGENTS = ('explore-options', 'explore-attacker', 'explore-debater', 'explore-arbiter')
+EXPLORE_AGENTS = ('explore-options', 'explore-debater', 'explore-arbiter')
 TRIAGE_TOOLS = {'Read', 'Grep', 'Glob',
                 *(f'mcp__codegraph__codegraph_{tool}'
                   for tool in ('explore', 'search', 'node', 'callers', 'callees', 'impact', 'files', 'status')),

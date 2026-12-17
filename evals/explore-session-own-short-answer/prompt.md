@@ -1,6 +1,6 @@
 ---
-description: Measured only, as the comparison with explore-attacker-short-answer. The session wrote the record in the saved conversation, and attacks it with no agent.
-tags: [judgement, explore-session, comparison]
+description: The session wrote the record in the saved conversation, and attacks it. The case short-answer.
+tags: [judgement, explore-session]
 plugins: ["../../plugins/sb-agent-skills"]
 max_turns: 60
 timeout_seconds: 900

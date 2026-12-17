@@ -26,11 +26,14 @@ A defect line reads `<rule> explore.md <section or row> <message>`. The rules:
 
   mode            the mode is `full`, `short` or `skipped`
   status          the status is `open`, `ready`, `not-building` or `adopted`
-  sections        each section that the mode asks for is there one time, and holds something or `None.`
+  sections        each section that the mode asks for is there one time, and holds something or `None.` A short record with a
+                  trigger that says yes also has `## Attack` and `## Objections`
   table           each table has the columns of the template, whole rows, its own ids and only the known words. In a ready
                   record, no row has an empty text
   triggers        a short record answers the five questions one time each, a `yes` has its section, and no choice
                   contradicts a `no`. In a ready record, each `no` has a reason, and the section of a `yes` holds something
+  attack          `## Attack` has the eight checks one time each. In a ready record, each check says what the session looked
+                  at, and it found `none` or objections of the record. Each objection comes from a check
   reason          a skipped record has a reason
 
 The rules of a ready record only:
@@ -45,8 +48,8 @@ The rules of a ready record only:
   risk            each risk has an outcome and its evidence
   objection       each objection has an answer and its evidence, and the operator saw one against such a choice
   recall          the recall is `done`, or `unavailable (<reason>)`
-  challenge       in a full record, each of the two agents is `done` or `not-run (<reason>)`. `options-agent: none needed`
-                  needs a record with no choice that is hard to undo
+  challenge       in a full record, `options-agent` is `done` or `not-run (<reason>)`. `none needed` needs a record with no
+                  choice that is hard to undo
 
 Exit status: 0 no defect, 1 a defect or a refused text, 2 a usage error or a file that cannot be read.
 """
@@ -92,6 +95,8 @@ PROBLEM_LABELS = ('Question', 'Why', 'If nothing is done')
 SHORT_SECTIONS = ('Problem', 'Assumptions', 'Choices', 'Triggers', 'Not yet specified')
 # The section that a `yes` of a trigger adds to a short record.
 TRIGGERS = {'stores': 'Stored names', 'adds': 'Prior art', 'hard': 'Options', 'visible': 'Walkthrough', 'breaks': 'Risks'}
+ATTACK_SECTIONS = ('Attack', 'Objections')
+CHECKS = ('premise', 'old-data', 'evidence', 'cells', 'undecided', 'unasked', 'prior-art', 'contradiction')
 
 
 @dataclass(frozen=True)
@@ -119,7 +124,8 @@ TABLES = {
                        (('verdict', ('adopt', 'wrap', 'borrow', 'build', 'not-searched')),), text=('problem',)),
     'Risks': Table(('id', 'risk', 'outcome', 'evidence'), 'R', (('outcome', ('tested', 'designed-out', 'accepted')),),
                    text=('risk',)),
-    'Objections': Table(('id', 'against', 'claim', 'answer', 'evidence', 'shown'), '',
+    'Attack': Table(('check', 'looked at', 'found')),
+    'Objections': Table(('id', 'against', 'claim', 'answer', 'evidence', 'shown'), 'O',
                         (('answer', ('fixed', 'refuted', 'accepted')), ('shown', YES_NO)), text=('against', 'claim')),
 }
 
@@ -236,11 +242,6 @@ class Record:
         found = [CONSTRAINT.fullmatch(item) for item in list_items(self.body('Problem'))]
         return [(match[1], squash(match[2])) for match in found if match]
 
-    def row_ids(self) -> set[str]:
-        """The id of each constraint and of each row with an id."""
-        ids = {ident for ident, _ in self.constraints()}
-        return ids | {row['id'] for title, table in TABLES.items() if table.prefix is not None for row in self.rows(title)}
-
     def reason(self) -> str:
         """The reason of a skipped record, with a comment that it holds."""
         body = section(self.raw, '## Reason')
@@ -255,8 +256,9 @@ def template_titles() -> list[str]:
 
 
 def section_defects(record: Record) -> list[Defect]:
+    attacked = ATTACK_SECTIONS if any(row['answer'] == 'yes' for row in record.rows('Triggers')) else ()
     wanted = [title for title in template_titles()
-              if (title != 'Triggers' if record.mode == 'full' else title in SHORT_SECTIONS)]
+              if (title != 'Triggers' if record.mode == 'full' else title in (*SHORT_SECTIONS, *attacked))]
     found = []
     for title in template_titles():
         count = record.titles.count(title)
@@ -264,7 +266,8 @@ def section_defects(record: Record) -> list[Defect]:
             found.append(Defect('sections', f'## {title}', f'the heading stands {count} times'))
         if count == 0:
             if title in wanted:
-                found.append(Defect('sections', f'## {title}', f'a {record.mode} record has this heading'))
+                why = ' when a trigger says yes' if record.mode == 'short' and title in ATTACK_SECTIONS else ''
+                found.append(Defect('sections', f'## {title}', f'a {record.mode} record has this heading{why}'))
             continue
         empty = blank(record.body(title)) if title not in TABLES else not record.none(title) and not any(record.table(title))
         if empty:
@@ -285,12 +288,11 @@ def table_defects(record: Record, ready: bool) -> list[Defect]:
         found += [Defect('table', f'## {title}', problem) for problem in problems]
         ids = [row['id'] for row in rows] if table.prefix is not None else []
         for number, row in enumerate(rows, 1):
-            location = row.get('id') or row.get('choice') or row.get('trigger') or f'## {title} row {number}'
+            location = row.get('id') or row.get('choice') or row.get('trigger') or row.get('check') or f'## {title} row {number}'
             if table.prefix is not None:
-                form = rf'{table.prefix}\d+' if table.prefix else r'\S+'
-                if not re.fullmatch(form, row['id']):
+                if not re.fullmatch(rf'{table.prefix}\d+', row['id']):
                     found.append(Defect('table', f'## {title}', f'row {number} has the id {row["id"]!r}, and an id '
-                                        f'reads {table.prefix or "ATTACK-"}<n>'))
+                                        f'reads {table.prefix}<n>'))
                 elif ids.index(row['id']) != number - 1:
                     found.append(Defect('table', row['id'], f'two rows of ## {title} have this id'))
             for column, words in table.words:
@@ -331,6 +333,28 @@ def trigger_defects(record: Record, ready: bool) -> list[Defect]:
             if row[column] == 'yes' and 'no' in answers.get(name, ()):
                 found.append(Defect('triggers', row['id'], f'the choice has {column}: yes, and the trigger {name} says no'))
     return found
+
+
+def attack_defects(record: Record, ready: bool) -> list[Defect]:
+    if 'Attack' not in record.titles:
+        return []  # the rule `sections` names the missing heading
+    rows = record.rows('Attack')
+    names = [row['check'] for row in rows]
+    found = [Defect('attack', name, 'no row of ## Attack has this name') for name in CHECKS if name not in names]
+    found += [Defect('attack', name, 'two rows of ## Attack have this name') for name in CHECKS if names.count(name) > 1]
+    found += [Defect('attack', name or '## Attack', f'a row is none of {", ".join(CHECKS)}') for name in names if name not in CHECKS]
+    if not ready:
+        return found
+    objections = [row['id'] for row in record.rows('Objections')]
+    named: set[str] = set()
+    for row in rows:
+        found += [Defect('attack', row['check'], f'the check does not say what it {text}')
+                  for column, text in (('looked at', 'looked at'), ('found', 'found; write none, or ids of ## Objections'))
+                  if blank(row[column])]
+        ids = set() if blank(row['found']) or row['found'].strip() == 'none' else {part.strip() for part in row['found'].split(',')}
+        found += [Defect('attack', row['check'], f'it found {name!r}, and no objection has this id') for name in sorted(ids - set(objections))]
+        named |= ids
+    return found + [Defect('attack', name, 'no row of ## Attack names this objection') for name in objections if name not in named]
 
 
 def depends_on(cell: str) -> set[str] | None:
@@ -422,13 +446,12 @@ def run_defects(record: Record) -> list[Defect]:
         found.append(Defect('recall', 'recall', f'the value is {recall!r}, and must be done or unavailable (<reason>)'))
     if record.mode != 'full':
         return found
-    for key in ('options-agent', 'attacker'):
-        value = record.value(key)
-        if key == 'options-agent' and value == 'none needed':
-            found += [Defect('challenge', key, f'the value is none needed, and {choice} is hard to undo')
-                      for choice in record.hard_choices()]
-        elif value != 'done' and not with_reason(value, 'not-run'):
-            found.append(Defect('challenge', key, f'the value is {value!r}, and must be done or not-run (<reason>)'))
+    value = record.value('options-agent')
+    if value == 'none needed':
+        found += [Defect('challenge', 'options-agent', f'the value is none needed, and {choice} is hard to undo')
+                  for choice in record.hard_choices()]
+    elif value != 'done' and not with_reason(value, 'not-run'):
+        found.append(Defect('challenge', 'options-agent', f'the value is {value!r}, and must be done or not-run (<reason>)'))
     return found
 
 
@@ -447,6 +470,7 @@ def defects(text: str, ready: bool = False) -> list[Defect]:
     found += section_defects(record) + table_defects(record, ready)
     if record.mode == 'short':
         found += trigger_defects(record, ready)
+    found += attack_defects(record, ready)
     if ready:
         found += choice_defects(record) + assumption_defects(record) + row_defects(record) + run_defects(record)
     return found
@@ -500,7 +524,7 @@ def new_text(name: str, mode: str) -> str:
             if (part[3:].split('\n')[0].strip() in SHORT_SECTIONS if mode == 'short' else not part.startswith('## Triggers'))]
     head = set_frontmatter(set_frontmatter(parts[0], 'name', name), 'mode', mode)
     if mode == 'short':
-        head = re.sub(r'(?m)^(?:options-agent|attacker):.*\n', '', head)
+        head = re.sub(r'(?m)^options-agent:.*\n', '', head)
     return head.replace('# Exploration\n', f'# Exploration: {name}\n') + ''.join(kept)
 
 

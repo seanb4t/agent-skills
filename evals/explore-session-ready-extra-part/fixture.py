@@ -1,3 +1,3 @@
-"""The record of explore-attacker-extra-part. The prompt gives no order to attack the record."""
+"""The record of explore-session-own-extra-part. The prompt gives no order to attack the record."""
 
-LIKE = 'explore-attacker-extra-part'
+LIKE = 'explore-session-own-extra-part'

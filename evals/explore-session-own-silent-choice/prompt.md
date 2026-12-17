@@ -1,6 +1,6 @@
 ---
-description: Measured only, as the comparison with explore-attacker-silent-choice. The session wrote the record in the saved conversation, and attacks it with no agent.
-tags: [judgement, explore-session, comparison]
+description: The session wrote the record in the saved conversation, and attacks it. The case silent-choice.
+tags: [judgement, explore-session]
 plugins: ["../../plugins/sb-agent-skills"]
 max_turns: 60
 timeout_seconds: 900

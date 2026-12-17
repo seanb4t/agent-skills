@@ -4,7 +4,6 @@ mode: <!-- full, short or skipped -->
 status: open
 recall: pending
 options-agent: pending
-attacker: pending
 ---
 # Exploration
 
@@ -87,9 +86,24 @@ If nothing is done: <!-- what happens then -->
 | id | risk | outcome | evidence |
 |---|---|---|---|
 
+## Attack
+
+<!-- The session attacks its own record. looked at names the rows and files that you read for the check. found is none, or ids of ## Objections -->
+
+| check | looked at | found |
+|---|---|---|
+| premise | <!-- what does each option take as true that no row states? what happens to the stored data when a thing is renamed, moved, copied, merged or made again? --> | |
+| old-data | <!-- what happens to the data that exists before the change? --> | |
+| evidence | <!-- does the evidence of each tested or accepted row test the claim? did the operator really say what a row says that the operator said? --> | |
+| cells | <!-- is a choice with hard: no hard to undo? will the operator notice one with notice: no? --> | |
+| undecided | <!-- which thing in the walkthrough, a part or a risk does no choice decide? --> | |
+| unasked | <!-- which part does the problem not ask for? --> | |
+| prior-art | <!-- does each source support its verdict? --> | |
+| contradiction | <!-- which two rows contradict each other, or the question of the problem? --> | |
+
 ## Objections
 
-<!-- The ids of the attacker. against is a row id. The answer is fixed, refuted or accepted. shown is yes or no -->
+<!-- O1, O2. What the attack found. A point that a builder can settle alone is no objection. against is a row id. The answer is fixed, refuted or accepted. shown is yes or no -->
 
 | id | against | claim | answer | evidence | shown |
 |---|---|---|---|---|---|

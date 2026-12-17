@@ -125,7 +125,6 @@ mode: full
 status: open
 recall: done
 options-agent: done
-attacker: pending
 ---
 # Exploration: season-log
 
@@ -216,7 +215,9 @@ If nothing is done: The owner copies two numbers for each day into a notebook, a
 | R2 | `greenhouses.json` loses an `id`, and the rows with that `id` have no name | designed-out | `plantlog` writes the file under another name and then renames it, so a crash leaves the old file. `import` and `history` stop and name the `id` when the log holds one that `greenhouses.json` does not. The owner then restores both files from the backup |
 | R3 | The owner answers `y` for the wrong greenhouse | accepted | The owner accepted it, with its cost: the wrong rows stay, and the right file adds no row for those times. The backup keeps a copy of each night for 60 days. The owner restores the copy from before the mistake and imports the later files again |
 
-## Objections
+## Attack
+
+<!-- The session attacks its own record. looked at names the rows and files that you read for the check. found is none, or ids of ## Objections
 
 None.
 
