@@ -353,8 +353,7 @@ def rebuttal_defects(output: dict, run: dict) -> list[str]:
     found = [f'there is no answer to {ident}' for ident in run['claims'] if ident not in ids]
     found += [f'{ident} has two answers' for ident in repeated(ids)]
     found += [f'{ident} is no claim of the other side' for ident in ids if ident not in run['claims']]
-    new = output.get('claims') if isinstance(output.get('claims'), list) else []
-    found += [f'a rebuttal makes no new claim: {claim.get("id") if isinstance(claim, dict) else claim}' for claim in new]
+    found += [f'a rebuttal makes no new claim: {claim.get("id") if isinstance(claim, dict) else claim}' for claim in output.get('claims', [])]
     for answer in answers:
         for word, key in (('dispute', 'evidence'), ('not-relevant', 'reason')):
             if answer['answer'] == word and blank(answer[key]):
@@ -400,7 +399,7 @@ def output_defects(role: str, output: dict | None, run: dict) -> list[str]:
         return ['the message holds no JSON object with the key restated']
     schema = schema_of(FORMS[role], closed=True)  # the text of another key would reach the next brief
     if role == 'rebuttal':  # rebuttal_defects names the id of each new claim
-        schema['properties']['claims'] = {}
+        schema['properties']['claims'] = {'type': 'array'}
     if role == 'arbiter':  # arbiter_defects reads the two scores, so that a defect names the criterion
         for side in SIDES:
             score = schema['properties']['scores']['items']['properties'][side]

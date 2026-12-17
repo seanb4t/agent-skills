@@ -315,7 +315,8 @@ class RebuttalTests(DebateCase):
         self.openings()
         one, two = answer('B-1'), answer('B-2')
         for output, word in ((rebuttal(one), 'B-2'), (rebuttal(one, one, two), 'B-1 has two'), (rebuttal(one, two, answer('A-6')), 'A-6'),
-                             (rebuttal(one, two, claims=[{'id': 'A-6'}]), 'A-6'), (rebuttal(one, answer('B-2', 'dispute')), 'evidence'),
+                             (rebuttal(one, two, claims=[{'id': 'A-6'}]), 'A-6'), (rebuttal(one, two, claims=['my text']), 'my text'),
+                             (rebuttal(one, two, claims='my text'), 'claims'), (rebuttal(one, two, claims={'id': 'A-6'}), 'claims'), (rebuttal(one, answer('B-2', 'dispute')), 'evidence'),
                              (rebuttal(one, answer('B-2', 'not-relevant', 'x')), 'reason'), (rebuttal(one, answer('B-2', 'agree')), 'agree')):
             with self.subTest(word):
                 code, lines = self.give('rebuttal', output, 'A')
