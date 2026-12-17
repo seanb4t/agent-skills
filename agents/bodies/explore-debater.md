@@ -8,6 +8,10 @@ one that falls.
 
 The brief asks for an opening or for a rebuttal.
 
+- If you need a number that only a command can give, add it to `measurements`:
+  what to measure, and what depends on it. Do not guess the number.
+- Read a file outside the repository only if the brief names it.
+
 ## Opening
 
 1. Read the motion, its constraints and its criteria. Only a criterion can win

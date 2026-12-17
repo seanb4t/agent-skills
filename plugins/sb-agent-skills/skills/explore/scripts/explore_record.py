@@ -79,6 +79,7 @@ LINK_PATH = re.compile(r'https://(?![^/\s]*@)[^\s|)>?#]+')  # the query and the 
 LOGIN = re.compile(r'://[^/\s:@]*:[^/\s@]+@')  # for each scheme, such as that of a database
 SOURCE = re.compile(r'https://[^\s|)>]+\.[^\s|)>]+')
 ROW_ID = re.compile(r'\b[A-Z]\d+\b')
+UNAVAILABLE = re.compile(r'unavailable\b(.*)', re.S)
 NO_MEMORY = re.compile(r'none\b\W*', re.I)
 CONSTRAINT = re.compile(r'(K\d+):\s*(.*)', re.S)
 MODES = ('full', 'short', 'skipped')
@@ -95,12 +96,12 @@ CHECKS = ('premise', 'old-data', 'evidence', 'cells', 'undecided', 'unasked', 'p
 
 @dataclass(frozen=True)
 class Table:
-    """The columns of one table. `prefix` is the letter of its ids, `words` the words that a cell can hold, `exact` the
-    columns that hold one of their words in each record, and `text` the columns that a ready record fills."""
+    """The columns of one table. `prefix` is the letter of its ids, `words` the words that a cell can hold, `exact`
+    whether an open record fills those cells too, and `text` the columns that a ready record fills."""
     columns: tuple[str, ...]
     prefix: str | None = None
     words: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    exact: tuple[str, ...] = ()
+    exact: bool = False
     text: tuple[str, ...] = ()
 
 
@@ -110,7 +111,7 @@ TABLES = {
                          (('status', ('open', 'tested', 'accepted', 'broken')),), text=('assumption', 'if false')),
     'Choices': Table(('id', 'question', 'answer', 'decided', 'hard', 'notice', 'shown'), 'C',
                      (('decided', ('operator', 'agent')), ('hard', YES_NO), ('notice', YES_NO), ('shown', YES_NO)),
-                     ('decided', 'hard', 'notice', 'shown'), ('question', 'answer')),
+                     True, ('question', 'answer')),
     'Triggers': Table(('trigger', 'answer', 'reason')),
     'Options': Table(('choice', 'option', 'depends on', 'source'), text=('option',)),
     'Stored names': Table(('id', 'name', *EVENTS), 'N', text=('name',)),
@@ -290,7 +291,7 @@ def table_defects(record: Record, ready: bool) -> list[Defect]:
                 elif ids.index(row['id']) != number - 1:
                     found.append(Defect('table', row['id'], f'two rows of ## {title} have this id'))
             for column, words in table.words:
-                if row[column] not in words and (row[column] or column in table.exact):
+                if row[column] not in words and (row[column] or table.exact):
                     found.append(Defect('table', location, f'the cell {column} holds {row[column]!r}, and must hold one '
                                         f'of {", ".join(words)}'))
             if ready:
@@ -420,21 +421,23 @@ def row_defects(record: Record) -> list[Defect]:
     for row in record.rows('Risks'):
         found += [Defect('risk', row['id'], f'the risk has no {column}') for column in ('outcome', 'evidence') if blank(row[column])]
     hard = set(record.hard_choices())
+    known = {row['id'] for title, table in TABLES.items() if table.prefix for row in record.rows(title)}
+    known |= {ident for ident, _ in record.constraints()}
     for row in record.rows('Objections'):
+        against = set(ROW_ID.findall(row['against']))
+        if not against or against - known:
+            found.append(Defect('objection', row['id'], f'against holds {row["against"]!r}, and must name the id of a row'))
         found += [Defect('objection', row['id'], f'the objection has no {column}')
                   for column in ('answer', 'evidence') if blank(row[column])]
-        if hard & set(ROW_ID.findall(row['against'])) and row['shown'] != 'yes':
+        if hard & against and row['shown'] != 'yes':
             found.append(Defect('objection', row['id'], 'it is against a choice that is hard to undo, and shown is not yes'))
     return found
 
 
-def with_reason(value: str, word: str) -> bool:
-    return value.startswith(word) and not blank(value[len(word):])
-
-
 def recall_defects(record: Record) -> list[Defect]:
     recall = record.value('recall')
-    if recall == 'done' or with_reason(recall, 'unavailable'):
+    reason = UNAVAILABLE.fullmatch(recall)
+    if recall == 'done' or (reason and not blank(reason[1])):
         return []
     return [Defect('recall', 'recall', f'the value is {recall!r}, and must be done or unavailable (<reason>)')]
 
@@ -462,32 +465,34 @@ def defects(text: str, ready: bool = False) -> list[Defect]:
 
 # ------------------------------------------------------------------ the place of a record
 
-def repository_id(root: Path) -> str:
-    """The directory of the repository under `explore/`: the same for each worktree."""
+def repository_ids(root: Path) -> list[str]:
+    """The directories of the repository under `explore/`, the same for each worktree. New records go into the first one. The
+    last one holds the records from the time before the repository had an origin."""
     origin = git(root, 'remote', 'get-url', 'origin')
-    if origin.returncode == 0:
-        return suite.repo_id(origin.stdout)
     common = git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')
     if common.returncode:
         raise Refused(f'{root} is in no git repository')
-    return 'local/' + hashlib.sha256(os.path.realpath(common.stdout.strip()).encode()).hexdigest()[:12]
+    local = 'local/' + hashlib.sha256(os.path.realpath(common.stdout.strip()).encode()).hexdigest()[:12]
+    return [suite.repo_id(origin.stdout), local] if origin.returncode == 0 else [local]
 
 
-def records_dir(state: Path, root: Path) -> Path:
+def records_dirs(state: Path, root: Path) -> list[Path]:
     explore = state / 'explore'
-    directory = explore / repository_id(root)
-    if not directory.resolve().is_relative_to(explore.resolve()):
+    directories = [explore / ident for ident in repository_ids(root)]
+    if not all(directory.resolve().is_relative_to(explore.resolve()) for directory in directories):
         raise Refused(f'the directory of the repository would leave {explore}')
-    return directory
+    return directories
 
 
 def record_path(state: Path, root: Path, name: str) -> Path:
     if not NAME.fullmatch(name):
         raise Refused(f'the name {name!r} is not kebab-case, such as shelf-log')
-    directory = records_dir(state, root)
-    if (directory / name).resolve() != directory.resolve() / name:
-        raise Refused(f'the directory of {name} would leave {directory}')
-    return directory / name / FILE
+    directories = records_dirs(state, root)
+    for directory in directories:
+        if (directory / name).resolve() != directory.resolve() / name:
+            raise Refused(f'the directory of {name} would leave {directory}')
+    paths = [directory / name / FILE for directory in directories]
+    return next((path for path in paths if path.exists()), paths[0])
 
 
 def read_record(path: Path) -> str:
@@ -510,19 +515,31 @@ def new_text(name: str, mode: str) -> str:
     return head.replace('# Exploration\n', f'# Exploration: {name}\n') + ''.join(kept)
 
 
+def create(path: Path, text: str) -> None:
+    """Write a new file. A write that fails leaves none, because a part of a record blocks the next try."""
+    with path.open('x', encoding='utf-8') as file:
+        try:
+            file.write(text)
+            file.flush()
+        except OSError:
+            path.unlink()
+            raise
+
+
 def new(path: Path, name: str, mode: str) -> int:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)  # the files of the debates are in it too
     try:
-        with path.open('x', encoding='utf-8') as record:
-            record.write(new_text(name, mode))
+        create(path, new_text(name, mode))
     except FileExistsError:
         raise Refused(f'{name} has a record: {path}') from None
     print(path)
     return 0
 
 
-def list_records(directory: Path) -> int:
-    for path in sorted(directory.glob(f'*/{FILE}')):
+def list_records(directories: list[Path]) -> int:
+    # `iterdir` raises for a directory that cannot be read, and `glob` finds nothing in it.
+    homes = [home for directory in directories if directory.exists() for home in sorted(directory.iterdir())]
+    for path in (home / FILE for home in homes if (home / FILE).exists()):
         try:
             record = Record(path.read_text(encoding='utf-8'))
             status = record.value('status') or 'unreadable'
@@ -573,8 +590,7 @@ def refuse_secrets(text: str) -> None:
 
 def write_new(target: Path, text: str) -> None:
     refuse_secrets(text)
-    with target.open('x', encoding='utf-8') as file:
-        file.write(text)
+    create(target, text)
 
 
 def adopt(path: Path, root: Path) -> int:
@@ -621,7 +637,7 @@ def main(argv=None) -> int:
     check_parser = commands.add_parser('check', help='print the defects of a record')
     check_parser.add_argument('name')
     check_parser.add_argument('--ready', action='store_true', help='apply the rules of a ready record')
-    adopt_parser = commands.add_parser('adopt', help='move a ready record into a change')
+    adopt_parser = commands.add_parser('adopt', help='copy a ready record into a change')
     adopt_parser.add_argument('name')
     skip_parser = commands.add_parser('skip', help='record why a change has no exploration')
     skip_parser.add_argument('--reason', required=True)
@@ -631,7 +647,7 @@ def main(argv=None) -> int:
     root = Path.cwd()
     try:
         if args.command == 'list':
-            return list_records(records_dir(args.state_dir, root))
+            return list_records(records_dirs(args.state_dir, root))
         if args.command == 'skip':
             return skip(args.change_root, args.reason)
         path = record_path(args.state_dir, root, args.name)

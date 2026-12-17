@@ -15,7 +15,7 @@ OpenSpec makes.
 
 Its own rules, one per thing OpenSpec does not check:
 
-  explore          explore.md is there, and it holds a ready record with no defect, or the reason of a skipped exploration
+  explore          explore.md is there, and it holds an adopted record with no defect, or the reason of a skipped exploration
   clarify          only when clarify.md exists: each `### Q<n>:` has a non-empty `**Answer:**`, and
                    .openspec.yaml has a non-empty `goal`
   design-sections  design.md holds `## Requirement map`, `## Reuse`, `## Invariants` and `## Not covered`
@@ -147,9 +147,13 @@ def explore_rule(change: Path) -> list[str]:
         return [out('explore', 'explore.md', '-', 'the change has no record of an exploration; write it with explore_record.py '
                     'adopt, or with explore_record.py skip when the operator skips the exploration')]
     try:
-        found = load_module('explore_record', EXPLORE_RECORD).defects(path.read_text(encoding='utf-8'), ready=True)
+        explore, text = load_module('explore_record', EXPLORE_RECORD), path.read_text(encoding='utf-8')
+        found, record = explore.defects(text, ready=True), explore.Record(text)
     except (OSError, ValueError) as error:
         return [out('explore', 'explore.md', '-', f'the file is no record: {error}')]
+    if record.mode in ('full', 'short') and record.value('status') in ('open', 'ready', 'not-building'):
+        found.append(explore.Defect('status', 'status', f'the status is {record.value("status")}, and the record of a change is '
+                                    'adopted; write it with explore_record.py adopt'))
     return [out('explore', 'explore.md', defect.location, f'{defect.rule}: {defect.message}') for defect in found]
 
 

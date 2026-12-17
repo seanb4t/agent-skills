@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
+import resource
 import shutil
 import subprocess
 import sys
@@ -245,6 +246,7 @@ class TriggerTests(RecordCase):
         sections = {'stores': STORED, 'adds': PRIOR, 'hard': OPTIONS, 'visible': WALKTHROUGH, 'breaks': RISKS}
         for name, body in sections.items():
             text = self.changed(SHORT, f'| {name} | no |', f'| {name} | yes |').replace(OPEN, f'{ATTACK}\n{OBJECTIONS}\n{OPEN}')
+            text = text.replace('| O1 | C1 |', '| O1 | C2 |').replace('| O2 | C3 |', '| O2 | K1 |')
             heading = body.split('\n')[0]
             with self.subTest(name):
                 self.one(text, 'triggers', name, heading, ready=False)
@@ -312,6 +314,7 @@ class ReadyTests(RecordCase):
     def test_options_that_share_an_open_assumption(self):
         shared = self.changed(READY, '| none | https://example.com/ids |', '| A1 | https://example.com/ids |')
         self.assertEqual(self.found(shared), [], 'the operator accepted A1')
+        self.assertEqual(self.found(self.changed(shared, '| accepted | the owner', '| tested | the owner')), [])
         for status in ('open', 'broken'):
             with self.subTest(status):
                 text = self.changed(shared, '| accepted | the owner', f'| {status} | the owner')
@@ -378,8 +381,17 @@ class ReadyTests(RecordCase):
                 self.ready_only(self.changed(READY, row, f'| O1 | {against} | A copy has the same id | refuted | N1 | no |'),
                                 'objection', 'O1', 'shown')
 
+    def test_an_objection_names_a_row(self):
+        row = '| O1 | C1 | A copy has the same id |'
+        for against in ('C9', 'c1', 'Choice 1', 'the storage format', 'C1, C9'):
+            with self.subTest(against):
+                self.ready_only(self.changed(READY, row, f'| O1 | {against} | A copy has the same id |'), 'objection', 'O1', against)
+        for against in ('K1', 'F1, C1', 'N1'):
+            with self.subTest(against):
+                self.assertEqual(self.found(self.changed(READY, row, f'| O1 | {against} | A copy has the same id |')), [])
+
     def test_the_recall(self):
-        for value in ('pending', '', 'unavailable', 'unavailable ()', 'no'):
+        for value in ('pending', '', 'unavailable', 'unavailable ()', 'unavailablex', 'no'):
             with self.subTest(value):
                 self.ready_only(self.changed(READY, 'recall: done', f'recall: {value}'), 'recall')
                 self.ready_only(self.changed(SHORT, 'recall: done', f'recall: {value}'), 'recall')
@@ -436,9 +448,9 @@ class CommandCase(unittest.TestCase):
     def git(self, *args):
         subprocess.run(['git', '-C', str(self.repo), *args], check=True, capture_output=True, env={**os.environ, **GIT_ENV})
 
-    def run_script(self, *args, cwd=None, env=None):
+    def run_script(self, *args, cwd=None, env=None, **options):
         result = subprocess.run([sys.executable, str(SCRIPT), '--state-dir', str(self.state), *map(str, args)],
-                                cwd=cwd or self.repo, capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})})
+                                cwd=cwd or self.repo, capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})}, **options)
         self.assertNotIn('Traceback', result.stderr)
         return result.returncode, result.stdout, result.stderr
 
@@ -527,6 +539,24 @@ class PlaceTests(CommandCase):
                 self.assertEqual(code, 0)
                 self.assertIn(path.strip(), out)
 
+    def test_a_repository_that_gets_an_origin_keeps_its_records(self):
+        self.git('remote', 'remove', 'origin')
+        path = self.run_script('new', 'shelf-log')[1].strip()
+        self.git('remote', 'add', 'origin', 'git@github.com:o/r.git')
+        self.assertIn(path, self.run_script('list')[1])
+        self.assertIn(path, self.run_script('new', 'shelf-log')[2])
+        self.assertEqual(self.run_script('check', 'shelf-log')[0], 1)
+
+    def test_a_write_that_fails_leaves_no_part_of_a_record(self):
+        def full_disk():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (20, 20))
+        root = self.change()
+        for command in (['new', 'shelf-log'], ['skip', '--change-root', root, '--reason', 'a small repair']):
+            with self.subTest(command[0]):
+                before = self.files()
+                self.assertEqual(self.run_script(*command, preexec_fn=full_disk)[0], 2)
+                self.assertEqual(self.files(), before)
+
     def test_a_directory_that_is_in_no_repository(self):
         outside = self.tmp / 'outside'
         outside.mkdir()
@@ -545,6 +575,15 @@ class ListTests(CommandCase):
         self.assertEqual((code, err), (0, ''))
         self.assertEqual(out.splitlines(), [f'a-open open 2 {paths[0]}', f'b-ended not-building 0 {paths[1]}',
                                             f'c-broken unreadable 0 {paths[2]}'])
+
+
+    def test_a_directory_that_cannot_be_read(self):
+        home = self.record().parents[1]
+        home.chmod(0)
+        self.addCleanup(home.chmod, 0o755)
+        code, out, err = self.run_script('list')
+        self.assertEqual((code, out), (2, ''))
+        self.assertIn(str(home), err)
 
 
 class CheckTests(CommandCase):
@@ -596,6 +635,7 @@ class AdoptTests(CommandCase):
         self.refused(READY.replace(RISKS, ''), 1, 'sections explore.md ## Risks')
         self.refused(READY.replace('mode: full', 'mode: light'), 1, 'mode explore.md')
         self.refused('no frontmatter\n', 2)
+        self.refused(SHORT.replace('| it changes one function |', '| |'), 1, 'triggers explore.md adds')
         for status in ('not-building', 'adopted'):
             self.refused(READY.replace('status: ready', f'status: {status}'), 1, status)
 

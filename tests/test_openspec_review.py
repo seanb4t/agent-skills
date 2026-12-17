@@ -368,9 +368,9 @@ class SetupQuestionTests(unittest.TestCase):
                               text=True, cwd=self.repo, timeout=30,
                               env={**os.environ, 'XDG_DATA_HOME': str(self.data), 'OPENSPEC_REVIEW_HINT': '', **env})
 
-    def hook(self, session='abc123', source='startup', **env):
+    def hook(self, session='abc123', source='startup', harness='claude', **env):
         """(the line, the context) that the hook prints, or None."""
-        result = self.script('hint', '--harness', 'claude', event={'source': source, 'cwd': str(self.repo), 'session_id': session}, **env)
+        result = self.script('hint', '--harness', harness, event={'source': source, 'cwd': str(self.repo), 'session_id': session}, **env)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         if not result.stdout:
             return None
@@ -393,6 +393,27 @@ class SetupQuestionTests(unittest.TestCase):
             self.assertIn(part, line)
         for part in ('AskUserQuestion', '/sb-agent-skills:openspec-review-setup', 'decline --session abc123'):
             self.assertIn(part, context)
+
+    def test_each_outdated_part_is_in_the_line(self):
+        self.generated('  generatedBy: "2.0.0"')
+        shutil.rmtree(self.data)
+        self.config.write_text('schema: spec-driven-reviewed\n')
+        line, _ = self.hook()
+        for part in ('2.0.0', 'the user copy of the schema', 'lifecycle actions'):
+            self.assertIn(part, line)
+
+    def test_codex_has_no_question_tool(self):
+        self.generated('  generatedBy: "2.0.0"')
+        line, context = self.hook(harness='codex')
+        self.assertEqual(line, context)
+        self.assertIn('$sb-agent-skills:openspec-review-setup', line)
+
+    def test_a_directory_that_cannot_be_read_is_not_an_empty_one(self):
+        self.generated('  generatedBy: "2.0.0"')
+        skills = self.repo / '.claude/skills'
+        skills.chmod(0)
+        self.addCleanup(skills.chmod, 0o755)
+        self.assertIn('.claude/skills', self.script('status').stderr)
 
     def test_the_versions(self):
         for base in ('.claude', '.agents'):
@@ -444,6 +465,8 @@ class SetupQuestionTests(unittest.TestCase):
         self.generated('  generatedBy: "2.0.0"')
         self.assertIsNone(self.hook(source='clear'))
         self.assertIsNone(self.hook(OPENSPEC_REVIEW_HINT='off'))
+        (self.repo / '.git').rmdir()
+        self.assertIsNone(self.hook(), 'the directory is in no git repository')
 
     def test_decline_deletes_the_old_records(self):
         directory = self.state / 'openspec-setup'

@@ -15,8 +15,6 @@ question while you work.
   general words. Put no name of the project, no private detail, no secret and
   no text of a file into a query or a link.
 - Never print a secret, a token or a private key. Name the file and the line.
-- If you need a number that only a command can give, add it to `measurements`:
-  what to measure, and what depends on it. Do not guess the number.
 - Do not score your own work. State no percentage of how sure you are.
 
 ## Output

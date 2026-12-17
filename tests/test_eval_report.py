@@ -79,6 +79,17 @@ def test_the_transcript_beside_the_saved_conversation_is_removed(results, tmp_pa
     assert [path.name for path in case.iterdir()] == ['history.jsonl']
 
 
+def test_the_transcript_of_a_run_with_no_trace_stays(results, tmp_path):
+    result = json.loads((results / 'aggregate-result.json').read_text())
+    result['cases'][0]['arms']['with'][1]['tracePath'] = None
+    (results / 'aggregate-result.json').write_text(json.dumps(result))
+    case = tmp_path / 'evals/one'
+    case.mkdir(parents=True)
+    (case / '6a1c43cc-8721-5280-9b03-e343825c7f23.jsonl').touch()
+    eval_report.main(results, tmp_path / 'evals')
+    assert len(list(case.iterdir())) == 1
+
+
 def test_only_a_failed_run_leaves_its_transcripts(results):
     eval_report.main(results)
     assert [path.name for path in (results / 'transcripts').iterdir()] == ['one.2']

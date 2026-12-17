@@ -95,7 +95,7 @@ Each setting is an environment variable. The plugin works with none of them.
 | `SB_AGENT_SKILLS_REVIEW_BOT` | The name of the GitHub App that reviews your pull requests |
 | `SB_AGENT_SKILLS_AGENT_ACCOUNT` | The `gh` account that posts a review report |
 | `ENGRAM_SERVER_URL` | The address of your engram server |
-| `OPENSPEC_REVIEW_HINT` | `off` stops the offer of the review step at a session start |
+| `OPENSPEC_REVIEW_HINT` | `off` stops the offer of the review step and the question about an outdated setup at a session start |
 
 ## What the skills do without a question
 
@@ -114,7 +114,8 @@ Read this list before you install the plugin.
   costs money or uses your plan. The script has a limit for each day.
 - `explore` starts agents only for a debate, and it asks you first. The
   agents that argue can read files outside the repository and open web pages.
-  With a search tool, the skill sends general questions to a search service.
+  With a search tool, the skill sends general questions to a search service. If
+  you set a judge command, it gets the disputed claims of a debate.
 - If the OpenSpec setup of a repository is out of date, the session asks you at
   its start whether to update it.
 - A hook starts at each session start. If the locked Python packages of the

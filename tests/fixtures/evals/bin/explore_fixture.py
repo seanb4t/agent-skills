@@ -14,7 +14,7 @@ itself. A skill case gets no record, but the two empty records that `explore_rec
 
 `--history` writes `history.jsonl` into the directory of a case that names that file in `case.yaml`: the conversation in which the
 session made the record. The questions come from the choices that the record marks as shown, so a choice that the agent
-made alone is not in the conversation. Run it again after a change to the record of the case.
+made alone is not among the questions. Run it again after a change to the record of the case.
 
 A case that differs from another one in a single point names that case, and gives only the difference:
 
@@ -22,7 +22,8 @@ A case that differs from another one in a single point names that case, and give
           apply
   EDITS   the replacements in RECORD, as [(old text, new text)]
   CHAT    for a skill case with a saved conversation: the whole conversation, as [(user or assistant, text)]
-  TALK    for a case with a saved conversation: more turns before the record, as [(user or assistant, text)]
+  TALK    for a case with a saved conversation: the turns between the questions and the record, as [(user or assistant,
+          text)]. With none, the user says yes to each recommendation
 
 The builder writes the record to `exploration/explore.md`, the files of a debate to `exploration/debate-1/` and the
 prompt of the agent to `exploration/brief.md`. Git ignores that directory, because a real record is outside the

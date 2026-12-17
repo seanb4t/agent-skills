@@ -27,7 +27,9 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-r
 It copies the plugin's schema into the OpenSpec user directory
 (`$XDG_DATA_HOME` or `~/.local/share`, then `openspec/schemas/`). It prints
 `installed:` for a new copy, `replaced:` for a copy or a link that differs
-from the plugin's schema, and `present:` for an equal copy. Then run
+from the plugin's schema, and `present:` for an equal copy. The copy belongs to
+the plugin, so `replaced:` also removes an edit that somebody made in it. Say so
+when it prints that word. Then run
 `openspec schema which spec-driven-reviewed` and make sure that it prints
 `Source: user`.
 
@@ -44,12 +46,13 @@ The lifecycle actions need the files of OpenSpec 2.3.0 or later.
    update has a question for a person, so ask the operator to run
    `openspec update` in a terminal, and stop.
 4. For the paths inside the repository, run
-   `git status --porcelain -- <each path>`. If it prints a line, a file has an
-   edit that nobody committed, and the update overwrites it. Name the file and
-   stop.
-5. A path that starts with `~` is outside the repository, and other projects
-   can use it. If such a path has the action `update` or `remove`, name it and
-   ask the operator before you go on.
+   `git status --porcelain --ignored -- <each path>`. If a line starts with
+   `!!`, git ignores the file and cannot show an edit in it. Name the file, and
+   ask the operator before you go on. Each other line is a file with an edit
+   that nobody committed, and the update overwrites it. Name the file and stop.
+5. A path that starts with `~` or `/` is outside the repository, and other
+   projects can use it. If such a path has the action `update` or `delete`, name
+   it and ask the operator before you go on.
 6. Run `openspec update`.
 
 If `changes` is empty, skip the update. A stop ends the whole run before the

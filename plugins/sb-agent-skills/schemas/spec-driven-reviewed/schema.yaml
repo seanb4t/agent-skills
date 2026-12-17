@@ -18,8 +18,9 @@ artifacts:
          gets the section that the trigger names, and the sections Attack and
          Objections.
       3. Only the operator decides to skip the exploration. Then run
-         `explore_record.py skip --change-root <change root> --reason "<reason>"`
-         with the reason of the operator. Never skip on your own.
+         `explore_record.py skip --change-root <change root> --reason '<reason>'`
+         with the reason of the operator. Keep the single quotes, and write the
+         reason with no apostrophe. Never skip on your own.
     requires: []
 
   - id: proposal

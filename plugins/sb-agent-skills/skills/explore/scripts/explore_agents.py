@@ -10,12 +10,15 @@ Commands:
                            `message <path>`. The brief is the whole prompt. Save the final message of the agent, as it
                            is, to the second path
   check-output ROLE NAME   check the saved message, and print one line for each defect. The last line of a failed check
-                           is `send back` the first time and `dropped` the second time
+                           is `send back` the first time and `dropped` the second time. It deletes a message that failed,
+                           so a second check of the same output counts nothing
 
   debate NAME MOTION       check the motion in the JSON file MOTION, start a debate with it, and print its directory. With
-                           --debate N, replace the motion of debate N before its first opening passed
+                           --debate N, replace the motion of debate N before its first opening passed, and delete the
+                           briefs of the old motion
   claims NAME --debate N   print each disputed claim as `<id> <probability> <claim>`, and the claim whose evidence the judge
-                           trusts least comes first. With no answer of a judge, the probability is `-`
+                           trusts least comes first. With no answer of a judge, the probability is `-`. The judge gets no
+                           claim that holds a text like a secret
   ruling NAME --debate N   compute the ruling from the checked sheet of the arbiter
 
 ROLE is `opening` or `rebuttal` (with --debate N --side A|B), or `arbiter` (with --debate N). The order of a debate
@@ -176,6 +179,8 @@ def debate(runs: Path, source: Path, number: int | None) -> int:
         directory = debate_dir(runs, number)
         if any((directory / f'opening-{side}.json').exists() for side in SIDES):
             raise Refused(f'the debate {number} has an opening, so its motion stays; start a new debate', 1)
+        for side in SIDES:
+            Run(directory, f'opening-{side}').clear()  # its brief holds the old motion
     text = source.read_bytes()
     (directory / 'motion.json').write_bytes(text)
     (directory / 'motion.sha256').write_text(hashlib.sha256(text).hexdigest() + '\n', encoding='utf-8')
@@ -210,7 +215,7 @@ def passed(directory: Path, name: str) -> dict:
 def claim_marks(openings: dict, rebuttals: dict, marks) -> dict[str, str]:
     """The mark of each claim. A conceded claim is upheld, and one that the other side called not relevant stands. Raises Refused
     for a disputed claim with no mark, and for a mark of another claim."""
-    problems = reader.schema_errors(marks, schema_of([{'claim': '', 'mark': '|'.join(MARKS), 'evidence': ''}]), 'marks')
+    problems = reader.schema_errors(marks, schema_of([{'claim': '', 'mark': '|'.join(MARKS), 'evidence': ''}], closed=True), 'marks')
     if problems:
         raise Refused('; '.join(problems), 1)
     answers = {answer['claim']: answer['answer'] for side in SIDES for answer in rebuttals[side]['answers']}
@@ -237,10 +242,13 @@ def claims(directory: Path, judge: Path | None) -> int:
     rows = sorted((claim for side in SIDES for claim in openings[side]['claims'] if claim['id'] in disputed),
                   key=lambda claim: (claim['id'][0], int(claim['id'][2:])))
     command, line = suite.judge_command(judge)
-    found, asked, cost, stopped = {}, 0, 0.0, ''
+    found, asked, hidden, malformed, cost, stopped = {}, 0, 0, 0, 0.0, ''
     for claim in rows if command else ():
         lines = [squash(f'Claim: {claim["claim"]}'), squash(f'Evidence: {claim["evidence"]}')]
-        answer = suite.ask_judge('\n'.join(suite.secret_free(suite.secret_free(lines), LOGIN)), command, question=SUPPORTS)
+        if suite.secret_free(suite.secret_free(lines), LOGIN) != lines:
+            hidden += 1  # an answer about the rest of the claim would say nothing
+            continue
+        answer = suite.ask_judge('\n'.join(lines), command, question=SUPPORTS)
         if 'unavailable' in answer:
             stopped = f', stopped: judge unavailable ({answer["unavailable"]})'
             break
@@ -248,8 +256,12 @@ def claims(directory: Path, judge: Path | None) -> int:
         if answer.ok:
             found[claim['id']] = answer['probability']
             cost += answer['cost_usd']
+        else:
+            malformed += 1
     if command:
-        line = f'judge: {asked} questions, {cost:.3f} USD{stopped}'
+        line = f'judge: {asked} questions, {cost:.3f} USD'
+        line += f', {hidden} not asked (looks like a secret)' if hidden else ''
+        line += (f', {malformed} malformed' if malformed else '') + stopped
     for claim in sorted(rows, key=lambda claim: found.get(claim['id'], 2)):
         probability = f'{found[claim["id"]]:.2f}' if claim['id'] in found else '-'
         print(f'{claim["id"]} {probability} {squash(claim["claim"])}')
@@ -330,6 +342,19 @@ def output_of(message: str) -> dict | None:
     return found[-1] if found else None
 
 
+def no_output(message: str) -> str:
+    """Why `output_of` finds nothing in MESSAGE."""
+    start = message.rfind('{', 0, max(message.rfind('"restated"'), 0))
+    try:
+        if start >= 0:
+            json.JSONDecoder().raw_decode(message, start)
+    except json.JSONDecodeError as error:
+        return f'the object with the key restated is no valid JSON: {error}'
+    except RecursionError:
+        return 'the object with the key restated is nested too deep'
+    return 'the message holds no JSON object with the key restated'
+
+
 def empty_texts(value, where: str) -> list[str]:
     """One message for each text in VALUE that says nothing."""
     if isinstance(value, str):
@@ -406,9 +431,7 @@ def arbiter_defects(output: dict, run: dict) -> list[str]:
 CHECKS = {'opening': opening_defects, 'rebuttal': rebuttal_defects, 'arbiter': arbiter_defects}
 
 
-def output_defects(role: str, output: dict | None, run: dict) -> list[str]:
-    if output is None:
-        return ['the message holds no JSON object with the key restated']
+def output_defects(role: str, output: dict, run: dict) -> list[str]:
     schema = schema_of(FORMS[role], closed=True)  # the text of another key would reach the next brief
     if role == 'rebuttal':  # rebuttal_defects names the id of each new claim
         schema['properties']['claims'] = {'type': 'array'}
@@ -432,10 +455,12 @@ class Run:
     def path(self, suffix: str) -> Path:
         return self.directory / f'{self.name}.{suffix}'
 
-    def start(self, text: str, **state) -> None:
-        self.directory.mkdir(parents=True, exist_ok=True)
-        for suffix in ('json', 'message.txt'):
+    def clear(self) -> None:
+        for suffix in ('brief.md', 'message.txt', 'run.json', 'json'):
             self.path(suffix).unlink(missing_ok=True)
+
+    def start(self, text: str, **state) -> None:
+        self.clear()
         self.path('brief.md').write_text(text, encoding='utf-8')
         self.save({'failed': 0, **state})
         print(f'brief {self.path("brief.md")}\nmessage {self.path("message.txt")}')
@@ -446,8 +471,10 @@ class Run:
     def state(self) -> dict:
         try:
             return json.loads(self.path('run.json').read_text(encoding='utf-8'))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             raise Refused(f'the run {self.name} has no brief; write it with the command brief') from None
+        except (OSError, ValueError) as error:
+            raise Refused(f'{self.path("run.json")} cannot be read: {error}') from None
 
 
 def check_output(role: str, run: Run) -> int:
@@ -463,12 +490,13 @@ def check_output(role: str, run: Run) -> int:
     except (OSError, ValueError) as error:
         raise Refused(f'the message cannot be read: {error}') from None
     output = output_of(message)
-    found = output_defects(role, output, state)
+    found = [no_output(message)] if output is None else output_defects(role, output, state)
     if not found:
         run.path('json').write_text(json.dumps(output, indent=2) + '\n', encoding='utf-8')
         print(run.path('json'))
         return 0
     run.save(state | {'failed': state['failed'] + 1})
+    run.path('message.txt').unlink()
     for defect in found:
         print(squash(defect))
     print('dropped' if state['failed'] else 'send back')

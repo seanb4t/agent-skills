@@ -132,6 +132,14 @@ class ExploreTests(SpecCheckBase):
                 self.assertTrue(found)
                 self.assertEqual(found, wanted)
 
+    def test_a_record_that_no_command_adopted(self):
+        for status in ('open', 'ready', 'not-building'):
+            with self.subTest(status):
+                self.edit('explore.md', 'status: adopted', f'status: {status}')
+                line, = self.lines('explore')
+                self.assertIn(status, line)
+                self.edit('explore.md', f'status: {status}', 'status: adopted')
+
     def test_a_skipped_exploration(self):
         head = '---\nname: clean\nmode: skipped\nstatus: adopted\n---\n# Exploration: clean\n'
         path = self.change / 'explore.md'

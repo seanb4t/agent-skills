@@ -211,6 +211,10 @@ class SecurityTriggerTest(PlanBase):
         answer = sr.ask_judge('state', FIXTURES / 'judge')
         self.assertEqual((answer.ok, answer.get('unavailable')), (False, None))
         self.assertIn('out of range', answer['malformed'])
+        judge = scratch() / 'bytes-judge'
+        judge.write_text("#!/bin/sh\nprintf '\\377\\376'\n")
+        judge.chmod(0o755)
+        self.assertTrue(sr.ask_judge('state', judge).get('malformed'))
 
     def test_agent_files_and_plugin_manifests_fire_the_security_lane(self):
         cases = {'agents/agents.yaml': 'agent-instructions',

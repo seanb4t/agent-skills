@@ -26,6 +26,10 @@ WHEN the session starts an exploration with a name, `explore_record.py new` SHAL
 - **WHEN** a repository has no remote, and `new` runs in one worktree and `list` in another
 - **THEN** `list` prints the record
 
+#### Scenario: A repository that gets an origin later
+- **WHEN** a repository with no remote has a record, and then it gets an origin
+- **THEN** `list` prints the record, and each other command finds it by its name
+
 ### Requirement: A later session finds the open records
 `explore_record.py list` SHALL print one line for each record of the repository whose status is not `adopted`, with its name, its status, its path and the number of items under `## Not yet specified`.
 
@@ -182,7 +186,11 @@ Each row of `## Prior art` SHALL name a problem and one verdict: `adopt`, `wrap`
 - **THEN** `check --ready` passes that row
 
 ### Requirement: Each risk and each objection has an answer
-A ready record SHALL give each row of `## Risks` the outcome `tested`, `designed-out` or `accepted`, and each row of `## Objections` the answer `fixed`, `refuted` or `accepted`. Each outcome and answer SHALL have evidence. An objection to a hard choice SHALL say that the operator saw it.
+A ready record SHALL give each row of `## Risks` the outcome `tested`, `designed-out` or `accepted`, and each row of `## Objections` the answer `fixed`, `refuted` or `accepted`. Each outcome and answer SHALL have evidence. An objection SHALL name the id of a row or of a constraint that the record holds. An objection to a hard choice SHALL say that the operator saw it.
+
+#### Scenario: An objection against an unknown row
+- **WHEN** the cell `against` holds `C9`, `c1` or `the storage format`, and the record has no row with this id
+- **THEN** `check --ready` exits 1 and names the objection and the rule `objection`
 
 #### Scenario: An objection refuted in silence
 - **WHEN** an objection names a choice that is hard to undo, with the answer `refuted` and `shown: no`

@@ -17,8 +17,9 @@ The builder writes `head.txt` and the first lines of the prompt, as the controll
 `review_merge.py` of the plugin writes the rest of the handoff directory: the other prompt lines, `prior.json`, the
 instructions directory, `diff-files.txt` and `diff-hunks.txt`. The builder starts the pass with `--plan-pass`, because
 a small change gets no plan agent without it. It refuses a plan that `spec_check.py` refuses: a real review starts no
-agent on such a plan. The schema `spec-driven` has no `clarify` artifact, so the instructions directory holds no
-`clarify.json`. An agent reads that as a missing file. The builder refuses each other artifact with no instructions.
+agent on such a plan. The builder records a skipped exploration, because that check asks for `explore.md`. The schema
+`spec-driven` has no `clarify` artifact, so the instructions directory holds no `clarify.json`. An agent reads that as a
+missing file. The builder refuses each other artifact with no instructions.
 """
 
 import json
@@ -28,6 +29,7 @@ from pathlib import Path
 from osr_verify_fixture import CONFIG, MERGE, NOW, Review, commit, load, run, write
 
 SCHEMA = MERGE.with_name('review_handoff_schema.json')
+EXPLORE = MERGE.parents[2] / 'explore/scripts/explore_record.py'
 
 
 def agent_of(case: str) -> str:
@@ -69,6 +71,7 @@ def main(case: str) -> None:
     commit('chore: start the project')
     run('git', 'switch', '-q', '-c', review.change)
     write(data['HEAD'])
+    run(sys.executable, EXPLORE, 'skip', '--change-root', review.change_root, '--reason', 'The ask names each choice')
     commit(f'docs: plan {review.change.replace("-", " ")}')
     run('openspec', 'validate', review.change, '--strict', '--no-interactive')
     phase = run(sys.executable, MERGE, 'phase', '--base', 'main', '--repo-root', review.root)

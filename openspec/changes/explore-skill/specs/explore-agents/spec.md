@@ -29,11 +29,15 @@ Each output SHALL be one JSON object with a `restated` object, which holds the q
 - **THEN** the command reads the object, for each of the three roles
 
 ### Requirement: A malformed output goes back one time
-WHEN an output fails its check for the first time, `check-output` SHALL print `send back` after the defects. WHEN the output of the same run fails again, it SHALL print `dropped`, and the script SHALL refuse to use that output in a later step.
+WHEN an output fails its check for the first time, `check-output` SHALL print `send back` after the defects. WHEN the output of the same run fails again, it SHALL print `dropped`, and the script SHALL refuse to use that output in a later step. `check-output` SHALL delete a message that failed, so that a second check of the same message counts nothing.
 
 #### Scenario: The second failure
 - **WHEN** the same run fails its check twice
 - **THEN** the last line of the second check is `dropped`, and its exit status is 1
+
+#### Scenario: A check that runs twice
+- **WHEN** `check-output` runs again after `send back`, and no new message is there
+- **THEN** it exits 2, and the next message of the run can still pass
 
 #### Scenario: A corrected output
 - **WHEN** the second output of the run passes
@@ -53,6 +57,10 @@ WHEN an output fails its check for the first time, `check-output` SHALL print `s
 #### Scenario: A margin that decides nothing
 - **WHEN** the margin is 0, -0.25, 0.005 or 4.01
 - **THEN** the command exits 1 and names the margin, and 0.01 and 0.29 pass
+
+#### Scenario: A new motion after a brief
+- **WHEN** the brief of side `A` exists, and then `debate --debate 1` replaces the motion
+- **THEN** the command deletes the brief and the message of side `A`, and `check-output opening` exits 2 and asks for a new brief
 
 #### Scenario: A weight changes after the openings
 - **WHEN** the motion changes after the opening of side `A` passed its check
@@ -133,7 +141,7 @@ The sheet of the arbiter SHALL give each side a low and a high score, as integer
 - **THEN** the ruling is `tie`
 
 ### Requirement: The judge orders the claims to recheck
-WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each disputed claim whether the quoted evidence supports the claim, and SHALL print the claims from the lowest probability to the highest. It SHALL print each disputed claim, with or without a judge, and the number of questions with the total cost. It SHALL send no line that the secret pattern of the suite matches.
+WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each disputed claim whether the quoted evidence supports the claim, and SHALL print the claims from the lowest probability to the highest. It SHALL print each disputed claim, with or without a judge, and the number of questions with the total cost. It SHALL send no claim that matches the secret pattern of the suite.
 
 #### Scenario: A weak quote
 - **WHEN** the judge answers 0.20 for `A-2` and 0.90 for `B-1`
@@ -149,7 +157,11 @@ WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each di
 
 #### Scenario: A quote with a login
 - **WHEN** the evidence of a claim holds a link with a password
-- **THEN** the state that the judge gets does not hold the password
+- **THEN** the judge gets no question about the claim, and the command prints `-` as its probability and the number of claims that it left out
+
+#### Scenario: An answer that does not parse
+- **WHEN** the judge prints `{}` for a claim
+- **THEN** the command prints `-` as its probability, asks about the next claim and prints the number of malformed answers
 
 ### Requirement: The agents can change nothing
 The two explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.

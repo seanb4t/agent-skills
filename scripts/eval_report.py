@@ -134,11 +134,11 @@ def main(results: Path, cases: Path = ROOT / 'evals') -> None:
     result = json.loads((results / 'aggregate-result.json').read_text())
     reports = {}
     for case in result['cases']:
+        unread = False
         for number, run in enumerate(case['arms']['with'], 1):
-            if not run.get('tracePath'):
-                continue
-            home, name = Path(run['tracePath']).parents[1], f'{case["name"]}.{number}'
-            if not home.is_dir():
+            home, name = Path(run['tracePath']).parents[1] if run.get('tracePath') else None, f'{case["name"]}.{number}'
+            if home is None or not home.is_dir():
+                unread = True
                 continue
             text = reports[case['name'], number] = report(home)
             (results / 'reports').mkdir(exist_ok=True)
@@ -152,7 +152,10 @@ def main(results: Path, cases: Path = ROOT / 'evals') -> None:
         # A run that goes on from `history.jsonl` writes its transcript beside that file, with the paths of this machine.
         for path in (cases / case['name']).glob('*.jsonl'):
             if SESSION_FILE.fullmatch(path.name):
-                path.unlink()
+                if unread:  # the file can be the only trace of a run that has no other one
+                    print(f'kept, because a run of the case has no trace: {path}', file=sys.stderr)
+                else:
+                    path.unlink()
     (results / 'summary.md').write_text(summary(result, reports))
 
 

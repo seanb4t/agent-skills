@@ -101,7 +101,10 @@ def old_files(root: Path) -> list[str]:
     repository can belong to another person."""
     versions, unread = set(), []
     for base in ('.claude', '.agents'):
-        for path in sorted((root / base / 'skills').glob('openspec-*/SKILL.md')):
+        skills = root / base / 'skills'
+        # `iterdir` raises for a directory that cannot be read, and `glob` finds nothing in it.
+        for path in sorted(home / 'SKILL.md' for home in (skills.iterdir() if skills.is_dir() else ())
+                           if home.name.startswith('openspec-') and (home / 'SKILL.md').exists()):
             found = GENERATED_BY.search(path.read_text(encoding='utf-8', errors='replace').split('\n---', 1)[0])
             if found is None:
                 name = path.parent.name if re.fullmatch(r'[a-z0-9-]{1,64}', path.parent.name) else 'openspec-*'
