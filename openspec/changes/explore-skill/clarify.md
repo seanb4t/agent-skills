@@ -22,4 +22,4 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words, from severa
 
 ### Q5: What happens when the OpenSpec setup of a repository is out of date?
 
-**Answer:** The session asks the operator with the question tool at its start, where the operator cannot miss it. A no is recorded and holds for that session.
+**Answer:** The session asks the operator with the question tool at its start, where the operator cannot miss it. A no is recorded and holds for that session. The plan review asked when the setup adds its line about the skill to `context`. Each run of the setup adds it, with or without `--with-context`. Claude proposed this answer, and the requester accepted it.
