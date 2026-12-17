@@ -13,7 +13,7 @@ OpenSpec has an explore step, but it is a free conversation. It leaves no record
 - A script checks the record. It refuses a record that is not ready, for example one with a choice that the operator never saw, or one where each option rests on the same open assumption.
 - The search for existing solutions is a real search. The record names the queries and the opened sources, and it says `not-searched` when no search ran.
 - The session attacks its own record before the record is ready. The record holds a fixed list of checks, and the script refuses a record with a check that nobody answered.
-- Three read-only agents work in a fresh context, each with one goal and one output form. One proposes options without knowledge of the design. One argues a side of a debate, and one scores the debate.
+- For a close choice that is costly to undo, two read-only agents debate in a fresh context, each with one goal and one output form. One argues a side of the debate, and one scores the debate.
 - A script writes the brief of each agent, checks each output, and computes the ruling of a debate from the scores.
 - The optional judge can add a flag to a choice, to a set of options or to a debate claim. It can never remove one.
 - The skill reads earlier decisions and assumptions from engram, and proposes the new ones for engram, so that a change months later meets them again.

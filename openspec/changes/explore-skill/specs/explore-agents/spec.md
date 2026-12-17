@@ -7,27 +7,15 @@ Gives each agent that challenges an exploration one goal, a brief that holds no 
 ## ADDED Requirements
 
 ### Requirement: A script writes the brief of each agent
-`explore_agents.py brief` SHALL write the brief of one role from the record: the goal of the role, the question, the numbered constraints, the paths that the agent reads, and the output form. It SHALL add no other text. The session SHALL have no option that adds text to a brief.
+`explore_agents.py brief` SHALL write the brief of one role from the motion of a debate: the goal of the role, the question, the numbered constraints, the sides, the weighted criteria, the outputs that the role reads, and the output form. It SHALL add no other text. The session SHALL have no option that adds text to a brief.
 
-#### Scenario: The brief of the options agent
-- **WHEN** `brief options --choice C1` runs on a record with two constraints
-- **THEN** the brief holds the goal, the question of `C1`, the repository root, `K1` and `K2`, and the form of an option
+#### Scenario: The brief of an opening
+- **WHEN** `brief opening --side B` runs on a debate with two constraints and two criteria
+- **THEN** the brief holds the goal, the question, the repository root, `K1` and `K2`, both criteria with their weights, and the form of an opening
 
-#### Scenario: A record with no problem
-- **WHEN** the `## Problem` section holds no question
-- **THEN** the command exits 1 and writes no brief
-
-### Requirement: The options agent does not learn the design
-The brief of the role `options` SHALL hold the question of one choice, the constraints and the facts of the record. It SHALL hold no text from `## Choices`, `## Options`, `## Assumptions`, `## Prior art` or `## Objections` except that question. It SHALL not name the path of the record, and SHALL not say that a design exists.
-
-#### Scenario: A design in the record
-- **WHEN** the record has three options for `C1`, and `brief options --choice C1` runs
-- **THEN** the brief holds the question of `C1`, and no text of the three options or of the picked answer
-- **AND** the brief does not hold the path of the record
-
-#### Scenario: A fact that names an option
-- **WHEN** a row of `## Facts` holds the text of an option of `C1`, picked or not
-- **THEN** the command exits 1, names the fact, and writes no brief
+#### Scenario: A motion with no question
+- **WHEN** the question of the motion is empty
+- **THEN** `debate` exits 1, names the question, and starts no debate
 
 ### Requirement: Each output shows that the agent understood the task
 Each output SHALL be one JSON object with a `restated` object, which holds the question in the words of the agent and the ids of all constraints of the brief. `explore_agents.py check-output` SHALL refuse an output with an empty question, a missing constraint id or an id that the brief does not hold.
@@ -38,18 +26,7 @@ Each output SHALL be one JSON object with a `restated` object, which holds the q
 
 #### Scenario: A JSON object with no fence
 - **WHEN** the final message of an agent is the JSON object with no code fence around it
-- **THEN** the command reads the object, for each of the four roles
-
-### Requirement: The options agent returns comparable options
-The output of the role `options` SHALL hold two to four options. Each option SHALL have an id, an answer, the assumptions that it makes, the cost to undo it, its sources and what rules it out. An option with no source SHALL say `unverified`.
-
-#### Scenario: A wrong number of options
-- **WHEN** the output holds one option or five options
-- **THEN** `check-output options` exits 1 and names the count
-
-#### Scenario: An option with no assumption
-- **WHEN** the `assumes` list of an option is empty
-- **THEN** `check-output options` exits 1 and names the option
+- **THEN** the command reads the object, for each of the three roles
 
 ### Requirement: A malformed output goes back one time
 WHEN an output fails its check for the first time, `check-output` SHALL print `send back` after the defects. WHEN the output of the same run fails again, it SHALL print `dropped`, and the script SHALL refuse to use that output in a later step.
@@ -167,9 +144,9 @@ WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each di
 - **THEN** the command prints each disputed claim in the order of its id, and exits 0
 
 ### Requirement: The agents can change nothing
-The three explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.
+The two explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.
 
 #### Scenario: The rendered agents
-- **WHEN** the tests read the three rendered Claude Code agent files
+- **WHEN** the tests read the two rendered Claude Code agent files
 - **THEN** each has a tool list, none holds `Write`, `Edit`, `NotebookEdit`, `Bash`, `Agent` or an engram tool, and each has `omitClaudeMd: true`
 - **AND** the tool list of `explore-arbiter` is `Read`

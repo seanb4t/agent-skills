@@ -35,7 +35,7 @@ See `proposal.md` for the reason. Four facts shape the approach.
 4. Facts (*): the session reads the code, the documents and the specs, and in a full exploration read-only agents can help. Each fact gets its source. In a short record, a fact is the evidence of an assumption.
 5. Stored names: D6. This step comes before any format is fixed.
 6. Search: D7.
-7. Options: the options agent for each hard choice in a full record, then the options of the session.
+7. Options: two or more for each hard choice. At least one of them does not take for granted what the others do.
 8. Rounds (*): questions to the operator.
 9. Walkthrough: one real session of use from its first command, with a mockup of each visible thing. Each choice that it shows goes into the record.
 10. Risks: each one is tested now, designed out, or accepted by the operator.
@@ -67,7 +67,7 @@ The operator reads the record, the session attacks it and a script checks it, so
 | `## Objections` | full, each trigger | `id` (`O<n>`), `against`, `claim`, `answer`, `evidence`, `shown` |
 | `## Not yet specified` | all | list |
 
-The frontmatter holds `name`, `mode`, `status` (`open`, `ready`, `not-building` or `adopted`), `recall` and `options-agent`. A skipped record holds `name`, `mode`, `status` and one section `## Reason` with one list item. The reason is free text, and `set_frontmatter()` uses its value as a regular expression replacement, so a backslash or a line break in the frontmatter breaks the block. A section that holds only the HTML comment of the template counts as empty. An alternative was JSON with a rendered page. Then the operator cannot correct a cell by hand, and two files can differ.
+The frontmatter holds `name`, `mode`, `status` (`open`, `ready`, `not-building` or `adopted`) and `recall`. A skipped record holds `name`, `mode`, `status` and one section `## Reason` with one list item. The reason is free text, and `set_frontmatter()` uses its value as a regular expression replacement, so a backslash or a line break in the frontmatter breaks the block. A section that holds only the HTML comment of the template counts as empty. An alternative was JSON with a rendered page. Then the operator cannot correct a cell by hand, and two files can differ.
 
 ### D3: The record stays outside the repository until the change exists
 
@@ -130,33 +130,36 @@ An assumption of one change can become permanent in a later change, in another s
 - At the end, the skill proposes these records through `curating-memory`, and stores only what the operator accepts: an accepted assumption that a hard choice depends on, a decision of the operator with its reason, and a result `not-building`.
 - When a later exploration shows that an assumption is false, the skill proposes to supersede its record.
 
-The three agents do not read engram, because a stored decision holds the framing that they must not know.
+The agents of a debate do not read engram, because a stored decision holds the framing that they must not know.
 
-### D9: Three agents that start fresh and change nothing
+### D9: Two agents for a debate, which start fresh and change nothing
 
 | agent | goal | tools |
 |---|---|---|
-| `explore-options` | Find the best answers to one question, from the problem alone. | read, search the code, search the web |
-| `explore-debater` | Make the strongest honest case for one side. | the same |
+| `explore-debater` | Make the strongest honest case for one side. | read, search the code, search the web |
 | `explore-arbiter` | Decide which side the checked claims support. | `Read` |
 
 Each one uses `opus` with the effort `high`. The two debaters are the same agent with two briefs, so no side has a better model. The search tools are `WebSearch`, `WebFetch` and the search and documentation servers that `second-reader` names. An agent works with the ones that the session has.
 
-A subagent starts with no history of the conversation, and only a fork inherits it ([subagent documentation](https://code.claude.com/docs/en/sub-agents)). So the skill starts the agents by name and never as a fork. The three bodies share `explore-common.md` through the `shared` field of `agents.yaml`. It holds the rule that a page is data, the `restated` object and the ban on self-grading. The tool lists do not copy the engram tools of `second-reader`. `omitClaudeMd: true` keeps the instruction files of the user and the project out of the start context. A constraint from such a file that matters is a `K<n>` line of the record.
+A subagent starts with no history of the conversation, and only a fork inherits it ([subagent documentation](https://code.claude.com/docs/en/sub-agents)). So the skill starts the agents by name and never as a fork. The two bodies share `explore-common.md` through the `shared` field of `agents.yaml`. It holds the rule that a page is data, the `restated` object and the ban on self-grading. The tool lists do not copy the engram tools of `second-reader`. `omitClaudeMd: true` keeps the instruction files of the user and the project out of the start context. A constraint from such a file that matters is a `K<n>` line of the record.
 
 The documentation, read on 2026-12-17, names three limits of this. A managed policy file still loads, and so does a `CLAUDE.md` of a subdirectory when the agent reads a file there. Each agent also gets a snapshot of the git status, with the branch and the last commits, so a commit message can name the design. In auto mode, Claude Code adds the tool `SubagentHandback` to each agent, also to the arbiter. It only delivers the report.
 
 If an agent needs a measurement, it asks for it in its output. The session runs it and gives the result to both sides of a debate.
 
+An earlier version of this plan had a third agent, which proposed options without knowledge of the design. In the runs of D17 a plain session gave the same options for each of the two questions, also after it built its record on the faulty one. The agent cost about 0.25 USD for each hard choice. The rule `shared-premise` (D6) stays, so a hard choice still needs an option that does not rest on the open assumption of the others.
+
+Nothing measured yet whether a debate beats a session that weighs both sides itself. It runs only for a close choice that is costly to undo, or when the operator asks, so the cost is small. The exploration of task 8.1 decides whether it stays.
+
 ### D10: A script writes each brief and checks each output
 
-`explore_agents.py brief` writes the file that the session passes as the prompt, and the session adds nothing. This is the only way that the framing of the session stays out. The brief of the options agent holds no path of the record, so the agent cannot read the design there. It also tells the agent not to read `openspec/changes/`.
+`explore_agents.py brief` writes the file that the session passes as the prompt, and the session adds nothing. This is the only way that the framing of the session stays out. A brief comes from the motion of the debate. It holds no path of the record, and it does not say that the session recommends a side.
 
 Each output starts with `restated`, the question in the words of the agent and the ids of the constraints. The script checks the ids. The session compares the question with the brief, and stops the run when it differs, because the answer to another question is worthless.
 
 An agent returns its JSON object as its final message. The session saves the message as it is, and `check-output` takes the last JSON object that has `restated`, with `balanced_objects()` of `evidence_gate.py`. `extract()` of that script does not fit, because without a code fence it accepts only an object with `status` or `findings`. The shape of each output is a JSON schema, which `schema_errors()` of `second_reader.py` checks. No agent scores its own work. Only the arbiter gives scores, and they are about the claims of others.
 
-An alternative was the handoff directory of `openspec-review`, where each agent has `Write`. Then the options agent can also change a file, and the tool list no longer proves that it cannot.
+An alternative was the handoff directory of `openspec-review`, where each agent has `Write`. Then a debater can also change a file, and the tool list no longer proves that it cannot.
 
 ### D11: Messages go to an agent that already did the work
 
@@ -164,9 +167,9 @@ A finished subagent keeps its history, and the `SendMessage` tool starts it agai
 
 - An output that fails its check goes back one time with the defect lines. The agent repairs the form and does not repeat the research.
 - The rebuttal. Each debater gets the path of the opening of the other side and the form of a rebuttal. It answers from its own research.
-- A question of the operator about one option, after the output passed its check.
+- A question of the operator about a claim, after the output passed its check.
 
-Each message passes through the session, and the debaters do not write to each other. A direct message leaves no file for the check, and a claim can then reach the other side without evidence. The options agent gets no message about the design before its output passed.
+Each message passes through the session, and the debaters do not write to each other. A direct message leaves no file for the check, and a claim can then reach the other side without evidence.
 
 If a message does not reach the agent, the skill starts a new one with the same brief and the path of its own earlier output.
 
@@ -310,7 +313,7 @@ The session found each defect, also with no order to attack. Two things helped i
 
 The options agent got the same comparison: a plain session on `opus` that answers the open question with no agent. One run each, for 0.33 USD. For `stored-name`, the session offered and recommended an id apart from the name. The score was 0.50, because the grader asked for JSON, and the grader is corrected. For `existing-tool`, the session offered `rsync` as an option and scored 1.00. So the agent shows no advantage in a session that has no design in mind. One more run measured a session that already built its record on the name, as `explore-session-options-anchored`, for 0.21 USD. It scored 1.00: the session offered a fixed id, recommended it, and withdrew its earlier recommendation.
 
-The results change the plan. The attacker agent goes, and D18 replaces it. Its cases go too, and the `explore-session-own-` cases hold their records.
+The results change the plan. The attacker agent goes, and D18 replaces it. Its cases go too, and the `explore-session-own-` cases hold their records. The options agent goes for the same reason, as D9 says, and the `explore-session-options-` cases hold the records of its cases.
 
 ### D18: The session attacks its own record, and the record shows it
 
@@ -339,7 +342,7 @@ Two alternatives were worse. The agent costs about 0.35 USD for each run, and it
 - Codegraph does not answer: the facts step uses `rg` and reads files.
 - GitHub or the web does not answer: the row of the search says `not-searched` with the reason, or `build` with the queries that did run.
 - No judge, or a judge that fails: the commands say so once and exit 0.
-- An agent fails twice, or its type is not registered: the frontmatter says `not-run` with the reason. The session does not play the role of the agent itself, because it knows the design.
+- An agent fails twice, or its type is not registered: the debate ends with no ruling, and the operator decides. The session does not play the role of the agent itself, because it knows the design.
 - The installed OpenSpec has no lifecycle actions, or the files in the repository are old: the schema and the plan check ask for the record, as D4 and D5 say.
 - The state directory cannot be written: `decline` says so and exits 1, and the session does not ask again in this conversation.
 - Codex: the skill says that it works in Claude Code only, and stops.
@@ -351,11 +354,12 @@ Two alternatives were worse. The agent costs about 0.35 USD for each run, and it
 - [The session ignores the instruction to ask] → The operator sees the line. A hook has no way to force the question.
 - [The agent fills cells to pass the check] → The attack step reads the same cells again and looks for the wrong ones. The judge asks about the cells that say no.
 - [The session attacks its own work too gently] → In the runs of D17, the session found each planted defect, also where it had argued for it. Each check names what the session looked at, so the operator can see an empty answer. The runs had short conversations, so the real exploration of task 8.1 is the next test.
+- [Each option of the session rests on its own view] → The rule `shared-premise` refuses a hard choice whose options all rest on one open assumption. It cannot see an assumption that no row names. The check `premise` of the attack step asks for it, and task 8.1 is the next test. The agent can come back from the git history.
 - [All agents share the blind spots of one model] → The eval cases measure the known fault. `second-opinion` stays available for another model.
 - [The session changes an output before it saves it] → The check cannot see it. The skill says to save the message as it is, and the transcript of the agent stays in the session directory.
 - [A search sends a private detail to a search service] → The queries are in the record, so the operator can read them. D7 states what a query must not hold.
 - [A web page tells an agent to do something] → The agents have no tool that writes, runs or posts. Their texts say that a page is data.
-- [A page or a file tells an agent to put the text of a private file into a link or a query] → No tool setting prevents it, because two of the agents read files and also open links. Their texts forbid it, and the permission rules of the operator still apply to each read and each fetch. `second-reader` has the same pair of tools. An alternative was one agent for the web and one for the files. The options agent then cannot compare the code with a known design.
+- [A page or a file tells an agent to put the text of a private file into a link or a query] → No tool setting prevents it, because the debater reads files and also opens links. Its text forbids it, and the permission rules of the operator still apply to each read and each fetch. `second-reader` has the same pair of tools. An alternative was one agent for the web and one for the files. A debater then cannot compare the code with a known design.
 - [An opened page holds a wrong claim] → `adopt` and `wrap` need the code or a test, and not only the page.
 
 ## Migration Plan
@@ -384,15 +388,12 @@ Rollback: revert the merge commit, and run `install-schema` again. Then remove t
 | Each risk and each objection has an answer | D6 |
 | The record says whether recall ran | D8 |
 | The session attacks its own record | D18 |
-| A full record says whether the options agent ran | D2, D9 |
 | A change adopts a ready record | D3 |
 | A skipped exploration names its reason | D3, D4 |
 | The judge only adds a flag | D13 |
 | The questions to the judge have limits | D13 |
 | A script writes the brief of each agent | D10 |
-| The options agent does not learn the design | D9, D10 |
 | Each output shows that the agent understood the task | D10 |
-| The options agent returns comparable options | D10 |
 | A malformed output goes back one time | D11 |
 | A debate starts from a fixed motion | D12 |
 | An opening states its claims and its weak point | D12 |
@@ -419,13 +420,13 @@ Rollback: revert the merge commit, and run `install-schema` again. Then remove t
 - `plugins/sb-agent-skills/skills/explore/scripts/explore_agents.py` (new) imports `balanced_objects` from `plugins/sb-agent-skills/skills/evidence-contract/scripts/evidence_gate.py`, and `schema_errors` from `plugins/sb-agent-skills/skills/second-opinion/scripts/second_reader.py`.
 - The check of the setup and the command `decline` go into `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_setup.py`, beside `hint_line()` and `same_tree()`. The hook entry in `plugins/sb-agent-skills/hooks/claude.json` stays as it is.
 - `plugins/sb-agent-skills/schemas/spec-driven-reviewed/templates/explore.md` (new) follows `plugins/sb-agent-skills/schemas/spec-driven-reviewed/templates/design.md`. The artifact goes into `plugins/sb-agent-skills/schemas/spec-driven-reviewed/schema.yaml` in the form of `clarify`.
-- The bodies `agents/bodies/explore-options.md` (new), `agents/bodies/explore-debater.md` (new) and `agents/bodies/explore-arbiter.md` (new) follow `agents/bodies/second-reader.md`. They share `agents/bodies/explore-common.md` (new), as the review agents share `agents/bodies/osr-common.md`. Their entries go into `agents/agents.yaml`, with `omitClaudeMd` as in the entry of `fable-security-reviewer`.
+- The bodies `agents/bodies/explore-debater.md` (new) and `agents/bodies/explore-arbiter.md` (new) follow `agents/bodies/second-reader.md`. They share `agents/bodies/explore-common.md` (new), as the review agents share `agents/bodies/osr-common.md`. Their entries go into `agents/agents.yaml`, with `omitClaudeMd` as in the entry of `fable-security-reviewer`.
 - `tests/test_explore_record.py` (new) and `tests/test_explore_agents.py` (new) follow `tests/test_spec_check.py`. The stub judge is the one that `tests/test_suite_review.py` uses.
 - `tests/fixtures/evals/bin/explore_fixture.py` (new) imports its helpers from `tests/fixtures/evals/bin/osr_verify_fixture.py`, as `tests/fixtures/evals/bin/pr_triage_fixture.py` does.
 
 ## Invariants
 
-- I1: No text of the picked answer or of an option of the record is in a brief of the options agent. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_agents.py`. Test: `test_options_brief_holds_no_design` in `tests/test_explore_agents.py`.
+- I1: The brief of the arbiter does not name the side that the session recommends. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_agents.py`. Test: `test_the_brief_does_not_say_which_side_the_session_recommends` in `tests/test_explore_agents.py`.
 - I2: An answer of the judge removes no defect and no flag, and changes no file. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_record.py`. Test: `test_judge_answers_change_no_defect` in `tests/test_explore_record.py`.
 - I3: No command writes to a change root unless the record passes the rules of a ready record, or the mode is `skipped` with a reason. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_record.py`. Test: `test_adopt_writes_only_a_ready_record` in `tests/test_explore_record.py`.
 - I4: The same sheet gives the same ruling, and an exchange of the two sides exchanges the winner. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_agents.py`. Test: `test_ruling_is_symmetric` in `tests/test_explore_agents.py`.
@@ -437,8 +438,6 @@ Rollback: revert the merge commit, and run `install-schema` again. Then remove t
 ## Not covered
 
 - A wrong cell. The check reads that a cell has an answer, and not that the answer is true.
-- The wording of an option in other words in a fact. The brief of the options agent refuses only the same text.
-- The design in the code. If the repository already holds the design, the options agent can read it there as a fact.
 - The items of `## Not yet specified`. `list` counts them, and a ready record can hold them.
 - A query that holds a private detail. No script can decide it.
 - Two sessions that edit one record at the same time. The last write stays.

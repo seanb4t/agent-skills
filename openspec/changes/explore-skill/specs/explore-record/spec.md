@@ -230,21 +230,6 @@ The frontmatter of a record SHALL hold `recall` with the value `done`, or `unava
 - **WHEN** each row says what the session looked at, and each `found` cell says `none`
 - **THEN** `check --ready` passes the rule `attack`
 
-### Requirement: A full record says whether the options agent ran
-The frontmatter of a full record SHALL hold `options-agent` with the value `done` or `not-run` with a reason. A ready full record SHALL not have the value `pending`. `options-agent: none needed` SHALL pass only in a record with no choice that is hard to undo.
-
-#### Scenario: The options agent never ran
-- **WHEN** a full record still says `options-agent: pending`
-- **THEN** `check --ready` exits 1 and names `options-agent` and the rule `challenge`
-
-#### Scenario: The operator declines the cost
-- **WHEN** a record says `options-agent: not-run (the operator declined the cost)`
-- **THEN** `check --ready` passes the rule `challenge`
-
-#### Scenario: A hard choice with no options agent
-- **WHEN** a record says `options-agent: none needed` and one choice is hard to undo
-- **THEN** `check --ready` exits 1 and names that choice and the rule `challenge`
-
 ### Requirement: A change adopts a ready record
 WHEN `explore_record.py adopt` gets a record and a change root, it SHALL check the record with the rules of a ready record, write it to `explore.md` of the change with `status: adopted`, and set the same status in the source. IF the check fails, the status is `not-building` or `adopted`, or the change holds an `explore.md`, THEN it SHALL write nothing.
 
