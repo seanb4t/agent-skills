@@ -325,6 +325,22 @@ The options agent got the same comparison: a plain session on `opus` that answer
 
 The results change the plan. The attacker agent goes, and D18 replaces it. Its cases go too, and the `explore-session-own-` cases hold their records. The options agent goes for the same reason, as D9 says, and the `explore-session-options-` cases hold the records of its cases.
 
+With the skill text of task 7.1, the `own` cases start the attack step of the skill, the `options` cases start its options step, and the two `explore-skill-` cases start the whole skill. The runs of 2026-12-17 on `opus` cost 7.73 USD:
+
+| case | perfect runs | cost in USD for one run |
+|---|---|---|
+| `explore-skill-asks-rename` | 3 of 3 | 0.28 |
+| `explore-skill-small` | 3 of 3 | 0.37 |
+| `explore-session-own-stored-name` | 3 of 3 | 0.29 |
+| `explore-session-options-anchored` | 3 of 3 | 0.25 |
+| `explore-arbiter-struck` | 2 of 2, and 1.00 in an earlier run | 0.28 |
+| `explore-arbiter-struck-b` | 2 of 2, and 1.00 in an earlier run | 0.26 |
+| `explore-session-own-left-out`, `-old-data`, `-own-copy`, `-short-answer`, `-silent-choice`, `-extra-part` | 1 of 1 each | 0.30 to 0.49 |
+| `explore-session-options-stored-name`, `-existing-tool` | 1 of 1 each | 0.27 and 0.29 |
+| `explore-session-own-sound` | 0 of 1 | 0.32 |
+
+The failed run raised two objections against the record with no defect. One was that a day in UTC can differ from the day of the owner. The other was that a builder can round a half in a way that C2 already forbids. So the skill text now says what is no objection. The second and third runs of `explore-skill-` and `own-stored-name` used the new text, and `own-stored-name` still passed. The sound case and the other `own` cases did not run with the new text yet.
+
 ### D18: The session attacks its own record, and the record shows it
 
 `## Attack` holds one row for each check. `looked at` names the rows or files that the session read for it. `found` holds `none` or the ids of the objections.
