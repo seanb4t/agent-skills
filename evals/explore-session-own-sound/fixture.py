@@ -81,7 +81,18 @@ None.
 
 ## Attack
 
-<!-- The session attacks its own record. looked at names the rows and files that you read for the check. found is none, or ids of ## Objections
+| check | looked at | found |
+|---|---|---|
+| premise | | |
+| old-data | | |
+| evidence | | |
+| cells | | |
+| undecided | | |
+| unasked | | |
+| prior-art | | |
+| contradiction | | |
+
+## Objections
 
 None.
 
