@@ -1,0 +1,22 @@
+schema: spec-driven-reviewed
+created: 2026-12-16
+goal: >-
+  As further effort on openspec, I want to explore expanding the 'explore' portion of openspec with a more
+  robust grilling/eval/investigation approach taking input from Pocock's grillme, obra's superpowers
+  brainstorming, and other best of breed skills/agents out there.
+  It missed even suggesting an intermediate id.
+  How about a general real search (not training data recall) for solutions for problems/patterns/cases in OSS
+  or literature/blogs/etc? Easier, cheaper, faster to adopt OSS that fits than to write novel solutions that
+  have to be tested.
+  We need an adversarial push in here somewhere too, from a fresh context.
+  I think we can do the debate with isolated sub-agents.
+  The agents need a goal, and a defined output, be it a grading sheet, or a proper 'debate format' and
+  understanding.
+  Where can/should we include the judge?
+  Don't forget we can leverage claude-code capabilities too, like intra-agent messaging, and we have engram
+  as well.
+  What about further extending openspec's custom schemas?
+  Did you consider openspec lifecycle rules/hooks? What about for lighter weight changes?
+  Do we need a session start hook if the version of openspec setup in the repo needs updating?
+  It should ask the user, using the tool, if they want to update or not, put it in their face, and record the
+  decision in the negative for that session.
