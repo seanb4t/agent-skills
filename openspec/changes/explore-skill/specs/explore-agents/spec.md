@@ -9,9 +9,9 @@ Gives each agent that challenges an exploration one goal, a brief that holds no 
 ### Requirement: A script writes the brief of each agent
 `explore_agents.py brief` SHALL write the brief of one role from the record: the goal of the role, the question, the numbered constraints, the paths that the agent reads, and the output form. It SHALL add no other text. The session SHALL have no option that adds text to a brief.
 
-#### Scenario: The brief of the attacker
-- **WHEN** `brief attacker` runs on a record with two constraints
-- **THEN** the brief holds the goal, the path of the record, the repository root, `K1` and `K2`, and the form of the attacker
+#### Scenario: The brief of the options agent
+- **WHEN** `brief options --choice C1` runs on a record with two constraints
+- **THEN** the brief holds the goal, the question of `C1`, the repository root, `K1` and `K2`, and the form of an option
 
 #### Scenario: A record with no problem
 - **WHEN** the `## Problem` section holds no question
@@ -38,7 +38,7 @@ Each output SHALL be one JSON object with a `restated` object, which holds the q
 
 #### Scenario: A JSON object with no fence
 - **WHEN** the final message of an agent is the JSON object with no code fence around it
-- **THEN** the command reads the object, for each of the five roles
+- **THEN** the command reads the object, for each of the four roles
 
 ### Requirement: The options agent returns comparable options
 The output of the role `options` SHALL hold two to four options. Each option SHALL have an id, an answer, the assumptions that it makes, the cost to undo it, its sources and what rules it out. An option with no source SHALL say `unverified`.
@@ -50,21 +50,6 @@ The output of the role `options` SHALL hold two to four options. Each option SHA
 #### Scenario: An option with no assumption
 - **WHEN** the `assumes` list of an option is empty
 - **THEN** `check-output options` exits 1 and names the option
-
-### Requirement: The attacker returns objections and guesses
-The output of the role `attacker` SHALL be a report of the evidence contract, with ids `ATTACK-<n>`. Each finding SHALL also name the row of the record that it breaks and a failure scenario. The report SHALL hold a list of what a builder has to guess, and the best case for doing nothing. Zero findings SHALL be valid.
-
-#### Scenario: An objection with no scenario
-- **WHEN** a finding has an empty `scenario`
-- **THEN** `check-output attacker` exits 1 and names the finding
-
-#### Scenario: A row that does not exist
-- **WHEN** a finding names `A9`, and the record has no `A9`
-- **THEN** `check-output attacker` exits 1 and names the finding and `A9`
-
-#### Scenario: No objection
-- **WHEN** the report has no finding, an empty list of guesses and a case for doing nothing
-- **THEN** `check-output attacker` exits 0
 
 ### Requirement: A malformed output goes back one time
 WHEN an output fails its check for the first time, `check-output` SHALL print `send back` after the defects. WHEN the output of the same run fails again, it SHALL print `dropped`, and the script SHALL refuse to use that output in a later step.
@@ -182,9 +167,9 @@ WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each di
 - **THEN** the command prints each disputed claim in the order of its id, and exits 0
 
 ### Requirement: The agents can change nothing
-The four explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.
+The three explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.
 
 #### Scenario: The rendered agents
-- **WHEN** the tests read the four rendered Claude Code agent files
+- **WHEN** the tests read the three rendered Claude Code agent files
 - **THEN** each has a tool list, none holds `Write`, `Edit`, `NotebookEdit`, `Bash`, `Agent` or an engram tool, and each has `omitClaudeMd: true`
 - **AND** the tool list of `explore-arbiter` is `Read`

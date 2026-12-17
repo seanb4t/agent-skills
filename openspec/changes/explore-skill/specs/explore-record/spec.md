@@ -203,15 +203,42 @@ The frontmatter of a record SHALL hold `recall` with the value `done`, or `unava
 - **WHEN** a record says `recall: unavailable (auth)`
 - **THEN** `check --ready` passes the rule `recall`
 
-### Requirement: A full record says whether each challenge ran
-The frontmatter of a full record SHALL hold `options-agent` and `attacker`, each with the value `done` or `not-run` with a reason. A ready full record SHALL not have the value `pending`. `options-agent: none needed` SHALL pass only in a record with no choice that is hard to undo.
+### Requirement: The session attacks its own record
+`## Attack` SHALL hold each of eight rows one time: `premise`, `old-data`, `evidence`, `cells`, `undecided`, `unasked`, `prior-art` and `contradiction`. In a ready record, each row SHALL say what the session looked at, and what it found: `none`, or ids of rows of `## Objections`. Each objection SHALL have an id `O<n>` that at least one row names. A short record with a trigger that says `yes` SHALL also hold `## Attack` and `## Objections`.
 
-#### Scenario: The attacker never ran
-- **WHEN** a full record still says `attacker: pending`
-- **THEN** `check --ready` exits 1 and names `attacker` and the rule `challenge`
+#### Scenario: A check that nobody answered
+- **WHEN** the `found` cell or the `looked at` cell of `old-data` is empty
+- **THEN** `check --ready` exits 1 and names `old-data` and the rule `attack`
+
+#### Scenario: A wrong set of checks
+- **WHEN** the row `premise` is missing or stands twice, or a row has the name `other`
+- **THEN** `check` exits 1 and names the row and the rule `attack`
+
+#### Scenario: An objection that does not exist
+- **WHEN** a `found` cell names `O9`, and `## Objections` has no `O9`
+- **THEN** `check --ready` exits 1 and names `O9` and the rule `attack`
+
+#### Scenario: An objection that no check names
+- **WHEN** `## Objections` has the row `O2`, and no `found` cell names it
+- **THEN** `check --ready` exits 1 and names `O2` and the rule `attack`
+
+#### Scenario: A short record with a yes
+- **WHEN** the trigger `stores` says `yes` and the record has no `## Attack` heading
+- **THEN** `check` exits 1 and names the heading and the rule `sections`
+
+#### Scenario: An attack that finds nothing
+- **WHEN** each row says what the session looked at, and each `found` cell says `none`
+- **THEN** `check --ready` passes the rule `attack`
+
+### Requirement: A full record says whether the options agent ran
+The frontmatter of a full record SHALL hold `options-agent` with the value `done` or `not-run` with a reason. A ready full record SHALL not have the value `pending`. `options-agent: none needed` SHALL pass only in a record with no choice that is hard to undo.
+
+#### Scenario: The options agent never ran
+- **WHEN** a full record still says `options-agent: pending`
+- **THEN** `check --ready` exits 1 and names `options-agent` and the rule `challenge`
 
 #### Scenario: The operator declines the cost
-- **WHEN** a record says `attacker: not-run (the operator declined the cost)`
+- **WHEN** a record says `options-agent: not-run (the operator declined the cost)`
 - **THEN** `check --ready` passes the rule `challenge`
 
 #### Scenario: A hard choice with no options agent
