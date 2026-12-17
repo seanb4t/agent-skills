@@ -30,7 +30,7 @@ Each run of `## Verification runs` SHALL name the round that recorded it. A run 
 - **THEN** `## Verification runs` still holds the run of A
 
 ### Requirement: A rerun of a retry drops the runs of the replaced retry
-WHEN a merge replaces a verify retry, it SHALL drop each run that the replaced retry recorded. The requirement "A verify retry carries only live failed runs" SHALL apply only to the runs of earlier rounds. IF a dropped run failed, and that run is live, and `--runs` holds no run of its command, THEN the merge SHALL exit 2, name the command and leave `review.md` as it was.
+WHEN a merge replaces a verify retry, it SHALL drop each run that the replaced retry recorded. The requirement "A verify retry carries only live failed runs" SHALL apply only to the runs of earlier rounds. A run that names the test of a dropped matrix row is live too, if the rerun gives that scenario no row. IF a dropped run failed, and that run is live, and `--runs` holds no run of its command, THEN the merge SHALL exit 2, name the command and leave `review.md` as it was.
 
 #### Scenario: A passed run that the rerun leaves out
 - **WHEN** a retry recorded a passed run of the test of a matrix row of round 1, and a rerun at the same head records no run of that test
@@ -39,6 +39,21 @@ WHEN a merge replaces a verify retry, it SHALL drop each run that the replaced r
 #### Scenario: A failed run that the rerun leaves out
 - **WHEN** a retry recorded a failed run of a `Verify with` command of `tasks.md`, and a rerun at the same head records no run of that command
 - **THEN** the merge exits 2 and names the command, and `review.md` does not change
+
+#### Scenario: A failed run whose matrix row the rerun leaves out
+- **WHEN** round 1 left a requirement `not graded`, and the retry gave its scenario a matrix row and recorded a failed run of the test of that row
+- **AND** a rerun at the same head ends `partial` with neither the row nor a run of that test
+- **THEN** the merge exits 2 and names the command, and `review.md` does not change
+
+#### Scenario: A failed run of a test that the rerun replaced
+- **WHEN** a retry recorded a failed run of the test of a matrix row, and a rerun at the same head gives that scenario a row with another test
+- **AND** `tasks.md` and the matrix of the rerun do not name the first test
+- **THEN** the merge does not refuse, and `## Verification runs` holds no run of the first test
+
+#### Scenario: The runs of an earlier round
+- **WHEN** round 1 recorded a passed run of A and a failed run of B, a `Verify with` command of `tasks.md`
+- **AND** the retry in round 2 and a rerun of round 2 record neither command
+- **THEN** the merge exits 0, and `## Verification runs` holds both runs with the round 1
 
 #### Scenario: A failed run that the rerun repeats
 - **WHEN** a retry recorded a failed run of a `Verify with` command, and a rerun at the same head records a passed run of it
@@ -53,8 +68,14 @@ IF a retry leaves out a requirement that shows `not graded`, and the ledger hold
 - **THEN** its `ctl-ungraded` row is a `blocker`, and the verdict is `changes-requested`
 
 #### Scenario: A second rerun leaves it out again
-- **WHEN** a rerun gave the `ctl-ungraded` row of `The tool prints help` the severity `blocker`, and the next rerun at the same head leaves that requirement out again
-- **THEN** the row is still a `blocker`, and the verdict is `changes-requested`
+- **WHEN** round 1 left `The tool prints help` as `not graded`, its `ctl-ungraded` row was recorded `deferred`, and the retry in round 2 graded it `NOT MET`
+- **AND** two reruns of round 2, one after the other, leave it out
+- **THEN** each rerun gives its `ctl-ungraded` row the severity `blocker` and the verdict `changes-requested`
+
+#### Scenario: A later retry leaves it out
+- **WHEN** `## Requirements` shows `The tool prints help` as `not graded` from an earlier round, and the ledger holds a `fixed` `blocker` for it
+- **AND** a retry that replaces no round leaves it out
+- **THEN** its `ctl-ungraded` row is a `blocker`, and the verdict is `changes-requested`
 
 #### Scenario: A requirement that never failed
 - **WHEN** round 1 left `The tool prints help` as `not graded`, the retry in round 2 graded it `MET`, and a rerun of round 2 leaves it out
