@@ -33,9 +33,14 @@
 - [x] 5.2 In `review_merge.py`, refuse for a lost run of a `Verify with` command, and free a failed run only if the new test ran, as D3 says. Add one test for each new scenario. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py::VerifyTests`. Covers: A rerun of a retry refuses to lose a live failure
 - [x] 5.3 In `review_merge.py`, give a finding that names a lens row or a gap row a row of its own, and keep a fix with no `fixed_after` cell, as D5 says. Add one test for each. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py`. Covers: A rerun resolves what a first run resolves
 
-## 6. Integration
+## 6. The findings of the implementation review
 
-- [x] 6.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
+- [x] 6.1 In `review_merge.py`, make `undo_round` fill an empty `fixed_after` cell of a row that it makes `fixed` again, as D5 says. Add one test for a row that the replaced round resolved and one for a regression. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py`. Covers: A rerun resolves what a first run resolves
+- [x] 6.2 In `test_partial_retry_keeps_failing_grade` of `tests/test_openspec_review.py`, assert that a requirement with a kept grade gets no `ctl-ungraded` row. Verify with `mise run test tests/test_openspec_review.py::VerifyTests`. Covers: An ungraded requirement adds one row
+
+## 7. Integration
+
+- [x] 7.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 

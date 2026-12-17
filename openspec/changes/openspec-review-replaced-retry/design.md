@@ -73,7 +73,7 @@ The other choice was a new row for each gap, as `ctl-lens` has. It fixes only th
 
 The text of the review agents says the same: a `resolved` row is not closed, so an agent raises its defect again. The judge asks its repeat question only about a row that the operator closed.
 
-A merge that replaces a round resolves rows as a first run does. It tests whether the merge raised the row, and not the `last` cell, because the undo of the replaced round leaves that cell at the number of the round. An older ledger has no `fixed_after` cell, and for such a row the `last` cell decides.
+A merge that replaces a round resolves rows as a first run does. It tests whether the merge raised the row, and not the `last` cell, because the undo of the replaced round leaves that cell at the number of the round. An older ledger has no `fixed_after` cell, and for such a row the `last` cell decides. If the undo makes such a row `fixed` again, the fix came before the replaced round, so the undo writes the number of the round before it.
 
 The merge closes a `ctl-lens` row and a gap row with no triage. So a finding that names such a row in `prior` gets a row of its own. Otherwise the next retry closes a `blocker` of an agent that no one fixed.
 
@@ -128,7 +128,7 @@ The change reads `review.md`, `tasks.md` and the handoff files only. It needs no
 - A pass with `--full` at the head of a retry. It also replaces the retry, but it takes each run from `--runs`, as each pass does, and refuses nothing.
 - A verify pass that leaves out a requirement. Its `ctl-ungraded` row stays a `should-fix`, as today.
 - A grade, a matrix row or a run of an earlier round that the replaced retry wrote over. `review.md` no longer holds it, so the rerun cannot bring it back.
-- A failed run whose command the merge replaced with the marker for secrets. Two such commands have the same text in the record, so a run of one can stand for the other.
+- A failed run whose command the merge replaced with the marker for secrets. Two such commands have the same text in the record, so a run of one can stand for the other. The marker matches no `Verify with` command, so a rerun can also leave out a passed run of such a command.
 - A replaced retry of an earlier version of the script. Its runs name no round, so they stay, as today.
 - A retry or a rerun that replaces the test of one of two requirements with the same scenario name. The merge cannot tell the two rows apart. So the old row stays, or the rerun refuses until `--runs` holds a run of the old test, and a pass with `--full` removes the old row.
 - Two rows of one requirement for a scenario name that another requirement in the same round shares. The count of rows is then complete, although the other requirement has no row.

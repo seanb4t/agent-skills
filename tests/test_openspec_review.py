@@ -3493,14 +3493,31 @@ class RoundsTests(RoundsBase):
         self.ok(self.merge_round(self.f(3, line=300), new=False))
         self.assertEqual((self.ledger()['R-1']['disposition'], self.ledger()['R-1']['basis']), ('fixed', sha))
 
+    def blank_fixed_after(self):
+        path = self.change / 'review.md'
+        ledger = [dict(row, fixed_after='') for row in LIB.ledger_rows(path.read_text())]
+        path.write_text(LIB.replace_section(path.read_text(), '## Ledger', LIB.ledger_table(ledger)))
+
+    def test_a_rerun_resolves_a_fix_with_no_round(self):
+        for first_run in ('resolved', 'regression'):
+            with self.subTest(first_run):
+                self.reset()
+                self.ok(self.merge_round(self.f(1)))
+                sha = self.commit()
+                self.ok(self.triage('R-1', 'fixed', '--evidence', sha))
+                self.blank_fixed_after()
+                again = self.f(9, line=10, prior='R-1') if first_run == 'regression' else self.f(3, line=300)
+                self.ok(self.merge_round(again))
+                self.blank_fixed_after()
+                self.ok(self.merge_round(self.f(3, line=300), new=False))
+                self.assertEqual(self.ledger()['R-1']['basis'], f'resolved in round 2 from fixed {sha}')
+
     def test_a_rerun_keeps_a_fix_with_no_round(self):
         # an older ledger has no fixed_after cell
         self.ok(self.merge_round(self.f(1)))
         sha = self.commit()
         self.ok(self.triage('R-1', 'fixed', '--evidence', sha))
-        path = self.change / 'review.md'
-        ledger = [dict(row, fixed_after='') for row in LIB.ledger_rows(path.read_text())]
-        path.write_text(LIB.replace_section(path.read_text(), '## Ledger', LIB.ledger_table(ledger)))
+        self.blank_fixed_after()
         for line in (10, 300):  # the rerun raises the row again, then it does not
             with self.subTest(line):
                 self.ok(self.merge_round(self.f(1, line=line), new=False))
@@ -4329,6 +4346,7 @@ class VerifyTests(RoundsBase):
                           first_matrix=MATRIX)
         self.ok(self.gap_retry(b, self.FILLED[0], ([], [], 'partial')))
         self.assertEqual(self.requirements()[self.HELP]['grade'], 'NOT MET')
+        self.assertFalse([row for row in self.rows() if 'ungraded' in row[4]])
         self.assertEqual(self.front()['verdict'], 'changes-requested')
 
     def test_gap_row_undo(self):

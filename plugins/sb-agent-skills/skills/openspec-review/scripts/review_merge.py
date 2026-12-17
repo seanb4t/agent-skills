@@ -950,12 +950,14 @@ def duplicate_problem(ledger: list[dict], ident: str, target: str) -> str | None
 def undo_round(ledger: list[dict], marked: set[str], round_no: int) -> set[str]:
     """Give each open row of MARKED, the ids that the replaced round marked new-evidence or regression, its earlier
     disposition, basis and severity back, and give each row that round ROUND_NO resolved its `fixed` disposition and
-    its commit back. A duplicate comes back only while its target is still a live row. Returns the ids of those rows."""
+    its commit back. A row that is `fixed` again and has no fixed_after cell gets the round before ROUND_NO, since its fix
+    came before the replaced round. A duplicate comes back only while its target is still a live row. Returns the ids of those rows."""
     restored = set()
     for row in ledger:
         resolved = RESOLVED_IN.match(row['basis']) if row['disposition'] == 'resolved' else None
         if resolved and int(resolved.group(1)) == round_no:
             row.update(disposition='fixed', basis=resolved.group(2), override='')
+            row['fixed_after'] = round_no - 1 if row['fixed_after'] == '' else row['fixed_after']
             restored.add(row['id'])
             continue
         lens_ok = (LENS_RESOLVED.match(row['basis']) or GAP_RESOLVED.match(row['basis'])) if row['disposition'] == 'resolved' else None
@@ -974,6 +976,7 @@ def undo_round(ledger: list[dict], marked: set[str], round_no: int) -> set[str]:
         elif regressed:
             row['disposition'], row['basis'] = 'fixed', regressed.group(1)
             row['severity'] = regressed.group(2) or row['severity']
+            row['fixed_after'] = round_no - 1 if row['fixed_after'] == '' else row['fixed_after']
         else:
             continue
         row['override'] = override_of(row['severity'], row['disposition'])
