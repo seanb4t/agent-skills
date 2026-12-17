@@ -4982,6 +4982,13 @@ class VerifyTests(RoundsBase):
                 self.reopened(ident, 'blocker')
                 self.assertEqual(self.front()['verdict'], 'changes-requested')
 
+    def test_finding_on_a_lens_row_stays_open(self):
+        b, lens = self.partial_pass()
+        self.ok(self.round_at(b, dict(finding('ver-1', 'verify', 'blocker', line=20), prior=lens)))
+        row, = self.rows()
+        self.assertEqual((row[0], row[2], self.ledger()[lens]['disposition']), (lens, 'blocker', ''))
+        self.assertEqual(self.front()['verdict'], 'changes-requested')
+
     def test_lens_row_resolved_from_fixed_stays_closed(self):
         b, lens = self.partial_pass()
         self.ok(self.triage(lens, 'fixed', '--evidence', b))

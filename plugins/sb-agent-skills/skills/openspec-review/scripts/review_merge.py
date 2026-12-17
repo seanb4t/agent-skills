@@ -179,13 +179,13 @@ def resolve_gap_rows(ledger: list[dict], round_no: int, raised: set[str]) -> lis
     return resolved
 
 
-def resolve_lens_rows(ledger: list[dict], round_no: int, ran: list[str], incomplete: set[str]) -> list[str]:
-    """Close each open ctl-lens row of a lens that round ROUND_NO ran and that returned ok, so is not in INCOMPLETE.
-    Returns their ids."""
+def resolve_lens_rows(ledger: list[dict], round_no: int, ran: list[str], incomplete: set[str], raised: set[str]) -> list[str]:
+    """Close each open ctl-lens row of a lens that round ROUND_NO ran and that returned ok, so is not in INCOMPLETE. A
+    row whose id is in RAISED stays open, since a finding of this round took it. Returns their ids."""
     resolved = []
     for entry in ledger:
         lens = lens_row_lens(entry)
-        if lens in ran and lens not in incomplete and entry['disposition'] == '':
+        if lens in ran and lens not in incomplete and entry['disposition'] == '' and entry['id'] not in raised:
             entry.update(disposition='resolved', basis=f'resolved in round {round_no}: lens {lens} returned ok',
                          override='', last=round_no)
             resolved.append(entry['id'])
@@ -1511,7 +1511,7 @@ def merge(args) -> int:
     every = bool(agents) and all(envelopes[lens]['status'] == 'ok' for lens in agents)
     raised = {row['id'] for row in rows + repeats}
     resolved = resolve_fixed_rows(ledger, round_no, every, raised)
-    resolved += resolve_lens_rows(ledger, round_no, agents, {lens for lens, _, _ in incomplete})
+    resolved += resolve_lens_rows(ledger, round_no, agents, {lens for lens, _, _ in incomplete}, raised)
     if VERIFY_LENS in agents:
         resolved += resolve_gap_rows(ledger, round_no, raised)
     rows.sort(key=lambda r: (severity_rank()[r['severity']], r['lenses'][0], id_number(r['id'])))

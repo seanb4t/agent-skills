@@ -121,11 +121,15 @@ A `resolved` row is not a closed row, because the merge set it and not the opera
 - **THEN** the row is an open `blocker`, and the verdict is `changes-requested`
 
 ### Requirement: A rerun resolves what a first run resolves
-WHEN a merge replaces a round, it SHALL resolve a `fixed` row or a `ctl-lens` row under the same conditions as a merge that replaces nothing. A row whose fix was recorded after the replaced round SHALL stay `fixed`, because the rerun does not read that commit.
+WHEN a merge replaces a round, it SHALL resolve a `fixed` row or a `ctl-lens` row under the same conditions as a merge that replaces nothing. A row whose fix was recorded after the replaced round SHALL stay `fixed`, because the rerun does not read that commit. A row that a finding of the same merge raised SHALL stay open.
 
 #### Scenario: A lens that the rerun completes
 - **WHEN** a retry ended `partial` and kept the `ctl-lens` row `R-2` open, and a rerun at the same head ends `ok`
 - **THEN** `R-2` is `resolved`
+
+#### Scenario: A finding that names an open lens row
+- **WHEN** `R-2` is an open `ctl-lens` row, and an `ok` envelope holds a `blocker` that names `R-2` as its earlier row
+- **THEN** `R-2` is an open `blocker`, and the verdict is `changes-requested`
 
 #### Scenario: A fix between the two runs
 - **WHEN** the author records `R-1` of round 2 as `fixed` after that round, and a rerun of round 2 does not report `R-1`
