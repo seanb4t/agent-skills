@@ -19,9 +19,17 @@
 - [x] 3.4 In `tests/test_openspec_review.py`, add a rerun after a plan round, a rerun of the second retry, a command that fails again, a failed run with no round, and a refusal that names two commands. Make sure that each one fails if its rule is broken in `review_merge.py`. Verify with `mise run test tests/test_openspec_review.py::VerifyTests`. Covers: A rerun of a retry drops what the replaced retry wrote; A verification run names its round; A rerun of a retry refuses to lose a live failure
 - [x] 3.5 In `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`, say what the controller does after a last retry with ungraded requirements, and that a `resolved` row opens again. Make sure that the lint steps pass. Verify with `mise run lint`. Verify by a read of `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`: a last retry whose only open `blocker` rows are `ctl-ungraded` does not escalate, and the controller commits nothing before it starts `osr-verify` again. Covers: none
 
-## 4. Integration
+## 4. The findings of the second suite review
 
-- [x] 4.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
+- [x] 4.1 In `review_merge.py`, match the rows of a shared scenario name as D1 says. Refuse for each failed run that leaves, unless the rerun replaced its test, as D3 says. Add one test for each new scenario. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py::VerifyTests`. Covers: Requirements that share a scenario name keep their matrix rows; A rerun of a retry refuses to lose a live failure
+- [x] 4.2 In `review_merge.py`, give only a gap row the severity of the sighting, and resolve rows in a rerun as in a first run, as D5 says. Ask the repeat question only about a row that the operator closed. Add one test for each new scenario, and one for the repeat question. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py`. Covers: A resolved row that comes back opens again; A rerun resolves what a first run resolves
+- [x] 4.3 In `review_merge.py` and `openspec_review_lib.py`, list the open blockers in `## Escalation`, drop an old instructions gap from the decision of a replaced round, and name the ways on after a last retry with no escalation, as D6 says. Add one test for each. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py`. Covers: An ungraded requirement alone does not escalate
+- [x] 4.4 In `agents/bodies/osr-common.md`, say that a `resolved` row is not closed, and render the agent files. Verify with `mise run test tests/test_suite_agents.py`. Covers: none
+- [x] 4.5 In `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`, bound the restart of `osr-verify` and the commands that the controller runs after a refusal. Make sure that the lint steps pass. Verify with `mise run lint`. Verify by a read of `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`: for a `ctl-ungraded` `blocker`, the controller starts `osr-verify` again once, and then reports to the operator. Verify by a read of `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`: the controller runs a command that a refusal names only if it is a `Verify with` command or the test of a matrix row. Covers: none
+
+## 5. Integration
+
+- [x] 5.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 

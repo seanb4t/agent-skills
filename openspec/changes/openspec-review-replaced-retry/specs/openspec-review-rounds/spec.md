@@ -18,6 +18,17 @@ WHEN a merge replaces a verify retry, it SHALL drop each grade and each matrix r
 - **AND** a rerun of round 2 runs
 - **THEN** `## Requirements` keeps that grade with the round `1`, and the coverage matrix keeps that row
 
+### Requirement: Requirements that share a scenario name keep their matrix rows
+A matrix row names no requirement. WHEN a verify retry gives fewer rows for a scenario name than there are requirements with that scenario, each old row of that name from an earlier round SHALL stay, unless a new row names the same test. WHEN the retry gives a row for each of them, the new rows SHALL replace the old ones, and the matrix SHALL keep each new row.
+
+#### Scenario: A retry of one of the two requirements
+- **WHEN** round 1 gave requirements A and B a matrix row each for `Unknown flag`, the test of the row of A failed, and the retry in round 2 grades B alone
+- **THEN** the coverage matrix keeps the row of A with its failed run, and the verdict is `changes-requested`
+
+#### Scenario: A retry of both requirements
+- **WHEN** the retry gives A and B a row each for `Unknown flag`, and no run names the test of the row of A
+- **THEN** the coverage matrix holds both new rows, the row of A is `not-run`, and the verdict is not `approve`
+
 ### Requirement: A verification run names its round
 Each run of `## Verification runs` SHALL name the round that recorded it. A run that a retry carries from an earlier round SHALL keep the number of that round. The merge SHALL read a run with no round, from a record of an earlier version, as a run of an earlier round.
 
@@ -46,7 +57,7 @@ WHEN a verify retry replaces a verify retry, the merge SHALL drop each run that 
 - **THEN** `## Verification runs` holds one run of that command, with exit 0 and the round of the rerun
 
 ### Requirement: A rerun of a retry refuses to lose a live failure
-This requirement covers each failed run of `review.md` that a rerun of a verify retry does not carry, whatever round recorded it. Such a run is live as in a retry. A run that names the test of an old matrix row is live too, unless the rerun gives that scenario a row that names a test. IF such a run is live and `--runs` holds no run of its command, THEN the merge SHALL exit 2, name each such command and leave `review.md` as it was.
+This requirement covers each failed run of `review.md` that a rerun of a verify retry does not carry, whatever round recorded it. IF `--runs` holds no run of its command, THEN the merge SHALL exit 2, name each such command and leave `review.md` as it was. A run SHALL be free to leave only if it names the test of an old matrix row that the rerun replaced with rows that each name a test, and no `Verify with` command and no other matrix row names it.
 
 #### Scenario: A failed run that the rerun leaves out
 - **WHEN** a retry recorded a failed run of a `Verify with` command of `tasks.md`, and a rerun at the same head records no run of that command
@@ -67,6 +78,16 @@ This requirement covers each failed run of `review.md` that a rerun of a verify 
 - **AND** a rerun of round 2 gives neither the row nor a run of that test
 - **THEN** the merge exits 2 and names the command, and `review.md` does not change
 
+#### Scenario: Two reruns in a row
+- **WHEN** a retry recorded a failed run of a test, and the first rerun repeats that run but gives no matrix row that names the test
+- **AND** a second rerun records no run of that test
+- **THEN** the second merge exits 2 and names the command, and `review.md` does not change
+
+#### Scenario: A failed run beside a shared scenario name
+- **WHEN** two requirements share the scenario `Unknown flag`, the retry gave one of them a row and recorded a failed run of its test
+- **AND** a rerun at the same head gives neither that row nor a run of that test
+- **THEN** the merge exits 2 and names the command, and `review.md` does not change
+
 #### Scenario: A row that names no test
 - **WHEN** a retry recorded a failed run of the test of a matrix row, and a rerun at the same head gives that scenario a row of status `missing` and records no run of that test
 - **THEN** the merge exits 2 and names the command, and `review.md` does not change
@@ -81,7 +102,7 @@ This requirement covers each failed run of `review.md` that a rerun of a verify 
 - **THEN** the merge does not refuse, and `## Verification runs` holds no run of the first test
 
 ### Requirement: A resolved row that comes back opens again
-A `resolved` row is not a closed row, because the merge set it and not the operator. WHEN a finding or a controller row matches a `resolved` row, the merge SHALL clear the disposition, give the row the severity of the new sighting and write `reopened from resolved` in the basis. The row SHALL appear under `## Findings` with the `mark` `new-evidence` and count in the verdict. A `ctl-lens` row SHALL get a new row instead.
+A `resolved` row is not a closed row, because the merge set it and not the operator. WHEN a finding or a controller row matches a `resolved` row, the merge SHALL clear the disposition and write `reopened from resolved` in the basis. A `ctl-absent` or `ctl-ungraded` row SHALL take the severity of the new sighting, and any other row the higher of the two. The row SHALL appear under `## Findings` with the `mark` `new-evidence` and count in the verdict. A `ctl-lens` row SHALL get a new row instead.
 
 #### Scenario: A gap that an earlier round resolved
 - **WHEN** round 2 resolved the `ctl-absent` row `R-1` of `Unknown flag`, and a rerun of the retry in round 3 grades its requirement but gives no row for that scenario
@@ -95,8 +116,23 @@ A `resolved` row is not a closed row, because the merge set it and not the opera
 - **WHEN** round 2 resolved the `ctl-requirement` row `R-1`, and the verify pass in round 3 grades that requirement `NOT MET`
 - **THEN** `R-1` is an open `blocker`, and the verdict is `changes-requested`
 
+#### Scenario: A finding that comes back lower
+- **WHEN** round 2 resolved a `blocker` of `osr-verify`, and a finding of round 3 names that row with the severity `should-fix`
+- **THEN** the row is an open `blocker`, and the verdict is `changes-requested`
+
+### Requirement: A rerun resolves what a first run resolves
+WHEN a merge replaces a round, it SHALL resolve a `fixed` row or a `ctl-lens` row under the same conditions as a merge that replaces nothing. A row whose fix was recorded after the replaced round SHALL stay `fixed`, because the rerun does not read that commit.
+
+#### Scenario: A lens that the rerun completes
+- **WHEN** a retry ended `partial` and kept the `ctl-lens` row `R-2` open, and a rerun at the same head ends `ok`
+- **THEN** `R-2` is `resolved`
+
+#### Scenario: A fix between the two runs
+- **WHEN** the author records `R-1` of round 2 as `fixed` after that round, and a rerun of round 2 does not report `R-1`
+- **THEN** `R-1` stays `fixed`
+
 ### Requirement: An ungraded requirement alone does not escalate
-IF each open `blocker` of the second retry is a `ctl-ungraded` row, THEN the merge SHALL write no `## Escalation` section and no escalation in `## Rounds`. `## Escalation` SHALL name no requirement that is `not graded`. WHEN a merge replaces an escalated round, the decision of the round SHALL name an escalation only if the new merge escalates.
+IF each open `blocker` of the second retry is a `ctl-ungraded` row, THEN the merge SHALL write no `## Escalation` section and no escalation in `## Rounds`. Otherwise `## Escalation` SHALL name each other open `blocker`. WHEN a merge replaces an escalated round, the decision of the round SHALL name an escalation only if the new merge escalates. After a last retry with no escalation, the prior step of a later head SHALL exit 2 and name the rerun at the head of that retry and `--full --reason`.
 
 #### Scenario: The last retry leaves out a requirement
 - **WHEN** the second retry grades each failed requirement `MET` and leaves out `The tool prints help`, which is `not graded`
@@ -105,6 +141,10 @@ IF each open `blocker` of the second retry is a `ctl-ungraded` row, THEN the mer
 #### Scenario: A failed requirement beside an ungraded one
 - **WHEN** the second retry grades one requirement `NOT MET` and leaves out `The tool prints help`, which is `not graded`
 - **THEN** `## Escalation` names the first requirement and not `The tool prints help`
+
+#### Scenario: A new commit after a last retry with no escalation
+- **WHEN** the second retry left `The tool prints help` ungraded and did not escalate, and the prior step runs at a later head
+- **THEN** it exits 2, says that the retry left requirements ungraded, and does not say that the round escalated
 
 #### Scenario: A complete rerun of an escalated round
 - **WHEN** a rerun of the escalated second retry grades each requirement `MET`

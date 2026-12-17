@@ -1167,6 +1167,7 @@ PASS, CHECK, RETRY = 'pass', 'check', 'retry'  # the kinds of a round; an earlie
 KNOWN_KINDS = (PASS, CHECK, RETRY, 'full', 'follow-up')  # the last two are the kinds of an earlier record
 LATER_KIND = {'plan': CHECK, 'implementation': RETRY}
 RETRY_CAP = 2  # retries of a verify pass; a failure in the last one escalates
+ESCALATED = 'escalated: the operator picks spec, code or test'  # the part of a round's decision cell that an escalation adds
 
 
 def round_lines(text: str | None) -> list[dict]:
@@ -1318,6 +1319,9 @@ def round_plan(rounds: list[dict], phase: str, head: str, digest: str, specs: st
         return make(PASS, 'the delta specs changed, so the count of retries starts again')
     if run[-1]['verdict'] != 'changes-requested':
         return make(PASS, f'round {run[-1]["round"]} asked for no change, so this pass reads the whole change')
+    if len(run) > RETRY_CAP and ESCALATED not in run[-1]['decision'].split('; '):
+        raise RoundRefused(f'round {run[-1]["round"]} is the last of {RETRY_CAP} retries and left requirements ungraded: '
+                           f'run osr-verify again at {run[-1]["head"]}, or pass --full --reason <why>')
     if len(run) > RETRY_CAP:
         raise RoundRefused(f'round {run[-1]["round"]} escalated after {RETRY_CAP} retries: the operator picks whether the '
                            'spec, the code or the test is wrong. Change the delta specs, or pass --full --reason <why>')
