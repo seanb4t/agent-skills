@@ -3,11 +3,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: A repository adopts the schema with one skill run
-The `openspec-review-setup` skill SHALL set `schema: spec-driven-reviewed` in the repository's `openspec/config.yaml`. It SHALL add `operations.apply.guidance` and `operations.archive.guidance` entries that name the review, and the two lifecycle actions of the exploration. By default it SHALL leave every other line of the file as it was. With `--with-context`, it SHALL also add the one-test commands and the library rows that the operator gives to the `context` field.
+The `openspec-review-setup` skill SHALL set `schema: spec-driven-reviewed` in the repository's `openspec/config.yaml`. It SHALL add `operations.apply.guidance` and `operations.archive.guidance` entries that name the review, the two lifecycle actions of the exploration, and one `context` line about the explore skill. By default it SHALL leave every other line of the file as it was. With `--with-context`, it SHALL also add the operator's one-test commands and library rows to `context`.
 
 #### Scenario: Fresh repository
 - **WHEN** the operator runs `/sb-agent-skills:openspec-review-setup` in a repository whose `openspec/config.yaml` says `schema: spec-driven`
-- **THEN** the file says `schema: spec-driven-reviewed`, `git diff openspec/config.yaml` shows that line, the two guidance entries and the `lifecycle` block only, and `openspec validate` passes
+- **THEN** the file says `schema: spec-driven-reviewed`, `git diff openspec/config.yaml` shows that line, the two guidance entries, the `lifecycle` block and the one `context` line only, and `openspec validate` passes
 
 #### Scenario: Changes in flight keep their schema
 - **WHEN** the repository has a change whose `.openspec.yaml` says `schema: spec-driven`
@@ -15,7 +15,7 @@ The `openspec-review-setup` skill SHALL set `schema: spec-driven-reviewed` in th
 
 #### Scenario: Context on request
 - **WHEN** the operator runs `/sb-agent-skills:openspec-review-setup --with-context`, names `uv run --with pytest python -m pytest -q <file>::<test>` as the one-test command and `| grepping/hooks/rg_hooklib.py | shell_stages, command_start | shell command reading |` as the library row
-- **THEN** `openspec/config.yaml` gains two paragraphs in `context`: one holds `pytest: <that command>`, and one holds the row in the skill's form, `shell command reading: grepping/hooks/rg_hooklib.py (shell_stages, command_start)`
+- **THEN** `openspec/config.yaml` gains two more paragraphs in `context`: one holds `pytest: <that command>`, and one holds the row in the skill's form, `shell command reading: grepping/hooks/rg_hooklib.py (shell_stages, command_start)`
 - **AND** `openspec validate` passes
 
 ### Requirement: The session line offers the step once per session
@@ -51,6 +51,10 @@ WHEN a session starts in a repository on `spec-driven-reviewed` with an outdated
 - **WHEN** the repository has no `openspec-*` skill, its schema copy equals the plugin, and it has both lifecycle actions
 - **THEN** the hook prints nothing
 
+#### Scenario: A version that cannot be read
+- **WHEN** a generated file has no `generatedBy`, or says `generatedBy: "next"`
+- **THEN** the hook names the file as outdated, and it reads `2.3.0-beta.1` as `2.3.0`
+
 #### Scenario: A newer version
 - **WHEN** the files say `generatedBy: "2.10.0"`, and the other parts are up to date
 - **THEN** the hook prints nothing
@@ -74,6 +78,10 @@ WHEN the operator declines, the session SHALL run `openspec_review_setup.py decl
 - **WHEN** the hook gets the session id `def456` in the same repository
 - **THEN** it prints the line and the instruction to ask
 
+#### Scenario: An old record
+- **WHEN** `decline` runs, and the state directory holds a record of 31 days and one of 29 days
+- **THEN** it deletes the first and keeps the second
+
 #### Scenario: An id that is a path
-- **WHEN** `decline --session ../x` runs
+- **WHEN** `decline` gets the id `../x` or an empty id
 - **THEN** it exits 2 and writes nothing

@@ -66,13 +66,13 @@ The operator reads the record, the attacker reads it and a script checks it, so 
 | `## Objections` | full | `id`, `against`, `claim`, `answer`, `evidence`, `shown` |
 | `## Not yet specified` | all | list |
 
-The frontmatter holds `name`, `mode`, `status` (`open`, `ready`, `not-building` or `adopted`), `recall`, `options-agent`, `attacker` and, in a skipped record, `reason`. An alternative was JSON with a rendered page. Then the operator cannot correct a cell by hand, and two files can differ.
+The frontmatter holds `name`, `mode`, `status` (`open`, `ready`, `not-building` or `adopted`), `recall`, `options-agent` and `attacker`. A skipped record holds `name`, `mode`, `status` and one section `## Reason` with one list item. The reason is free text, and `set_frontmatter()` uses its value as a regular expression replacement, so a backslash or a line break in the frontmatter breaks the block. A section that holds only the HTML comment of the template counts as empty. An alternative was JSON with a rendered page. Then the operator cannot correct a cell by hand, and two files can differ.
 
 ### D3: The record stays outside the repository until the change exists
 
-The record is at `explore/<repo id>/<name>/explore.md` under the state directory that the suite review uses. `repo_id()` of `suite_review.py` gives the repository id from the URL of the origin. With no origin, the id is a hash of the common git directory, so all worktrees of a repository share it. `repo_id()` does not see the name of the record, so the script has its own check: the name is kebab-case, and the resolved path stays under the directory, as `branch_dir()` does it. The briefs, the outputs and the debate files are in `runs/` beside the record, and never go into a change.
+The record is at `explore/<repo id>/<name>/explore.md` under the state directory that the suite review uses. The repository id is `repo_id()` of `suite_review.py` for the URL of the origin. That function takes a URL only. With no origin, `explore_record.py` makes its own id, `local/` and a hash of the common git directory, so all worktrees of a repository share it. The suite review hashes the top directory of the worktree in that case, which does not fit here. `repo_id()` does not see the name of the record either, so the script has its own check: the name is kebab-case, and the resolved path stays under the directory, as `branch_dir()` does it. The briefs, the outputs and the debate files are in `runs/` beside the record, and never go into a change.
 
-An alternative was a change directory from the start. The lint of this repository runs `openspec validate --all`, which refuses a change with no delta. A record of something that nobody builds would also stay in the history of a public repository. `adopt` and `skip` write to the change root, and the secret check runs before the write. It uses `secret_quote()` of the review library, and not `SECRET_LINE` of the suite review. `SECRET_LINE` matches each line with the word "key" or "token" and each long link, so a normal record of stored names could never be adopted. The lines that go to the judge (D13) use `SECRET_LINE`, because there a false match only hides a line.
+An alternative was a change directory from the start. The lint of this repository runs `openspec validate --all`, which refuses a change with no delta. A record of something that nobody builds would also stay in the history of a public repository. `adopt` and `skip` write to the change root, and the secret check runs before the write. It looks for `CREDENTIAL_PATTERN`, the known shapes of credentials, in the whole text. It looks for `secret_quote()` of the review library in the text without its `https` links, because that pattern matches the commit id of a link to a file. It does not use `SECRET_LINE` of the suite review. `SECRET_LINE` matches each line with the word "key" or "token" and each long link, so a normal record of stored names could never be adopted. The lines that go to the judge (D13) use `SECRET_LINE`, because there a false match only hides a line.
 
 ### D4: `explore` is the first artifact of the schema
 
@@ -91,7 +91,7 @@ The second row is why D5 exists. An alternative was a sentence in the `proposal`
 
 ### D5: The plan check refuses a change with no usable record
 
-`spec_check.py` imports the check of `explore_record.py` with `load_module()`, as the review scripts import `suite_review.py`. The rule `explore` fails for a missing file, for a defect of a ready record, and for a skipped record with no reason. The message for a missing file names `adopt` and `skip`. `read_frontmatter()` raises an error for a file with no frontmatter, and returns an empty map for a key with no value. The rule turns both into a defect line.
+`spec_check.py` imports the check of `explore_record.py` with `load_module()`, as the review scripts import `suite_review.py`. The rule `explore` fails for a missing file, for a defect of a ready record, and for a skipped record with no reason. The message for a missing file names `adopt` and `skip`. `read_frontmatter()` raises an error for a file with no frontmatter, and returns an empty map for a key with no value. The rule turns both into a defect line, and also each mode that is not `full`, `short` or `skipped`.
 
 The `clarify` rule passes an older change with no `clarify.md`. The `explore` rule does not follow it. Only a plan round runs `spec_check.py`, so a change whose plan is reviewed never meets the rule, and a change whose plan is not reviewed gains from the short form.
 
@@ -174,7 +174,7 @@ If a message does not reach the agent, the skill starts a new one with the same 
 
 For a disputed claim, the session runs the check that the claim needs, such as a command or a read of the source, and marks it `upheld`, `struck` or `unresolved`. The arbiter gives each side a low and a high score for each criterion. The low score takes each unresolved claim as false, and the high score takes it as true.
 
-The script computes with integers: the sum of weight times score, compared with the margin times 100. It reads the margin as a decimal from its text, because the float 0.29 times 100 becomes 28. A margin of zero lets both sides win, so `debate` refuses it. With `low` and `high` as these totals:
+The script computes with integers: the sum of weight times score, compared with the margin times 100. It reads the margin as a decimal from its text, because the float 0.29 times 100 becomes 28. A margin of zero lets both sides win, so `debate` refuses it. The JSON reader of Python accepts `NaN`, and `true` counts as 1, so the script tests the type of each weight and each score. With `low` and `high` as these totals:
 
 - `A` wins when `low(A) - high(B)` is the margin or more, and the same for `B`.
 - Else, when `high(A) - low(B)` or `high(B) - low(A)` is the margin or more, the ruling is `test-first`.
@@ -219,6 +219,10 @@ A scratch project on 2026-12-16 returned both actions from `openspec instruction
 
 The mode `suggest` asks the operator each time. The skill already scales to the risk, so a question each time brings nothing. OpenSpec only hands the actions to the agent and runs nothing, so D4 and D5 stay. `openspec new change` by hand runs no action either.
 
+Each run of the setup also adds one line to `context`, with or without `--with-context`. The explore command of OpenSpec has no hook, and that field is the only text of the project that it reads:
+
+`Explore: in Claude Code, /sb-agent-skills:explore runs an exploration and keeps its record.`
+
 ### D16: The session asks about an outdated setup, and a no holds for the session
 
 The session-start hook of the plugin already reads the schema of a repository, so it also looks at the setup. A second hook adds a process to each start and brings nothing. Three parts can be outdated:
@@ -226,6 +230,8 @@ The session-start hook of the plugin already reads the schema of a repository, s
 - The files that OpenSpec generated. The propose command handles the create actions since 2.3.0: the packages 2.0.0, 2.1.0 and 2.2.0 do not have them. The hook reads `generatedBy` from the `openspec-*` skills under `.claude/skills` and `.agents/skills`, and compares numbers and not text. It does not compare with the installed version, because then each release of OpenSpec asks a question that changes nothing.
 - The user copy of the schema, with `same_tree()`.
 - The two lifecycle actions in `openspec/config.yaml`.
+
+A version is its first three numbers. A generated file with no version that can be read counts as outdated, as OpenSpec itself treats it.
 
 A hook cannot open a question. It can add context before the first prompt ([hook documentation](https://code.claude.com/docs/en/hooks)), so it tells the session to call `AskUserQuestion` as its first action, with the outdated parts and the answers "Update now" and "Not in this session". The `systemMessage` line shows the same to the operator, if the session does not ask. A run with no question tool, such as `claude -p`, prints the line and goes on.
 
@@ -284,7 +290,7 @@ If `explore-session-stored-name` scores as high as the attacker case, the attack
 3. Start a session in each repository. The session asks about the old files of OpenSpec and about the missing lifecycle actions.
 4. A change in flight with no reviewed plan gets a record with the short form, or a skip with its reason.
 
-Rollback: revert the merge commit, and run `install-schema` again. An `explore.md` in a change is an extra file that the older schema ignores.
+Rollback: revert the merge commit, and run `install-schema` again. Then remove the actions `explore-before-create` and `explore-adopt`, their triggers and the `Explore:` line of `context` from `openspec/config.yaml` of each repository, because they name a skill that is gone. An `explore.md` in a change is an extra file that the older schema ignores.
 
 ## Requirement map
 
@@ -302,7 +308,7 @@ Rollback: revert the merge commit, and run `install-schema` again. An `explore.m
 | The record shows the search for existing solutions | D7 |
 | Each risk and each objection has an answer | D6 |
 | The record says whether recall ran | D8 |
-| A full record says whether each challenge ran | D9 |
+| A full record says whether each challenge ran | D2, D9 |
 | A change adopts a ready record | D3 |
 | A skipped exploration names its reason | D3, D4 |
 | The judge only adds a flag | D13 |
@@ -333,8 +339,8 @@ Rollback: revert the merge commit, and run `install-schema` again. An `explore.m
 
 - `plugins/sb-agent-skills/skills/explore/SKILL.md` (new) follows the layout of `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`, and starts with the recall check of `plugins/sb-agent-skills/skills/house-rules/SKILL.md`.
 - `plugins/sb-agent-skills/skills/explore/scripts/explore_record.py` (new) prints its lines in the form of `plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py`.
-- It imports `load_module`, `markdown_table`, `section`, `read_frontmatter`, `set_frontmatter` and `secret_quote` from `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
-- It imports `repo_id`, `STATE`, `secret_free`, `judge_command` and `ask_judge` from `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`.
+- It imports `load_module`, `markdown_table`, `section`, `read_frontmatter`, `set_frontmatter` (for fixed words only) and `secret_quote` from `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
+- It imports `repo_id`, `STATE`, `CREDENTIAL_PATTERN`, `secret_free`, `judge_command` and `ask_judge` from `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`.
 - `plugins/sb-agent-skills/skills/explore/scripts/explore_agents.py` (new) imports `balanced_objects` and `report_defects` from `plugins/sb-agent-skills/skills/evidence-contract/scripts/evidence_gate.py`, and `schema_errors` from `plugins/sb-agent-skills/skills/second-opinion/scripts/second_reader.py`.
 - The check of the setup and the command `decline` go into `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_setup.py`, beside `hint_line()` and `same_tree()`. The hook entry in `plugins/sb-agent-skills/hooks/claude.json` stays as it is.
 - `plugins/sb-agent-skills/schemas/spec-driven-reviewed/templates/explore.md` (new) follows `plugins/sb-agent-skills/schemas/spec-driven-reviewed/templates/design.md`. The artifact goes into `plugins/sb-agent-skills/schemas/spec-driven-reviewed/schema.yaml` in the form of `clarify`.
@@ -351,6 +357,7 @@ Rollback: revert the merge commit, and run `install-schema` again. An `explore.m
 - I5: The plan check and `check --ready` give the same defects for the same record. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py`. Test: `test_explore_rule_prints_the_lines_of_the_record_check` in `tests/test_spec_check.py`.
 
 - I6: The hook of the session start exits 0 and writes no file, for each input. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_setup.py`. Test: `test_setup_question_never_fails_a_start` in `tests/test_openspec_review.py`.
+- I7: The reason that `skip` writes reads back unchanged, and the mode stays `skipped`. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_record.py`. Test: `test_skip_reason_reads_back` in `tests/test_explore_record.py`.
 
 ## Not covered
 

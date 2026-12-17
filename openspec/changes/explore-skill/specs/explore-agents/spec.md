@@ -78,11 +78,15 @@ WHEN an output fails its check for the first time, `check-output` SHALL print `s
 - **THEN** the command exits 0 and a later step accepts the output
 
 ### Requirement: A debate starts from a fixed motion
-`explore_agents.py debate` SHALL read a motion with a question, two sides `A` and `B`, numbered constraints, weighted criteria, a margin and the side that the session recommends, or `none`. The weights SHALL add up to 100, and the margin SHALL be a decimal from 0.01 to 4.00 with at most two places. The command SHALL keep a hash of the motion, and each later step SHALL refuse a motion that changed after the first opening.
+`explore_agents.py debate` SHALL read a motion with a question, two sides `A` and `B`, numbered constraints, weighted criteria, a margin and the side that the session recommends, or `none`. Each weight SHALL be an integer of 1 or more, and the weights SHALL add up to 100. The margin SHALL be a decimal from 0.01 to 4.00 with at most two places. The command SHALL keep a hash of the motion, and each later step SHALL refuse a motion that changed after the first opening.
 
 #### Scenario: Wrong weights
 - **WHEN** the weights add up to 90
 - **THEN** the command exits 1 and names the sum
+
+#### Scenario: A weight that is no positive integer
+- **WHEN** the weights are 110 and -10, or one weight is 12.5, `true` or `NaN`
+- **THEN** the command exits 1 and names the criterion
 
 #### Scenario: A margin that decides nothing
 - **WHEN** the margin is 0, -0.25, 0.005 or 4.01
@@ -129,14 +133,14 @@ The brief of the arbiter SHALL hold the motion without the recommended side, the
 - **THEN** the brief of the arbiter does not hold the field, and the printed ruling says that the session recommended `A`
 
 ### Requirement: A score cites the claims that support it
-The sheet of the arbiter SHALL give each side a low and a high score from 1 to 5 for each criterion, and SHALL cite at least one claim, or `none` with a reason, for each. A score SHALL cite no struck claim. The low and the high score SHALL be equal unless the score cites an `unresolved` claim.
+The sheet of the arbiter SHALL give each side a low and a high score, as integers from 1 to 5, for each criterion, and SHALL cite at least one claim, or `none` with a reason, for each. A score SHALL cite no struck claim. The low and the high score SHALL be equal unless the score cites an `unresolved` claim.
 
 #### Scenario: A struck claim
 - **WHEN** a score cites `B-3`, and `B-3` is `struck`
 - **THEN** `check-output arbiter` exits 1 and names the criterion and `B-3`
 
 #### Scenario: A score that is out of range
-- **WHEN** a score is 0 or 6, or its low score is above its high score
+- **WHEN** a score is 0, 6, 3.5, `true` or `NaN`, or its low score is above its high score
 - **THEN** `check-output arbiter` exits 1 and names the criterion
 
 #### Scenario: A range with no open claim

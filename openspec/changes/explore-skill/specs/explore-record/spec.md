@@ -33,6 +33,10 @@ WHEN the session starts an exploration with a name, `explore_record.py new` SHAL
 - **WHEN** a record was made in one worktree, and `list` runs in another worktree of the same repository
 - **THEN** the line of the record is printed
 
+#### Scenario: A record that cannot be read
+- **WHEN** one of two records has no frontmatter
+- **THEN** `list` prints both, and the line of that record says `unreadable`
+
 #### Scenario: An exploration that ended without a change
 - **WHEN** the status of a record is `not-building`
 - **THEN** `list` prints the record with that status
@@ -61,18 +65,22 @@ WHEN the session starts an exploration with a name, `explore_record.py new` SHAL
 - **THEN** `check` exits 2 and names the file, with no traceback
 
 ### Requirement: The mode of a record decides its sections
-A record SHALL have the mode `full`, `short` or `skipped`. A full record SHALL hold every section of the template except `## Triggers`. A short record SHALL hold `## Problem`, `## Assumptions`, `## Choices`, `## Triggers` and `## Not yet specified`, and the sections that its triggers add. A section with nothing in it SHALL hold `None.`
+A record SHALL have the mode `full`, `short` or `skipped`, and `check` SHALL name each other value, or no value, with the rule `mode`. A full record SHALL hold every section of the template except `## Triggers`. A short record SHALL hold `## Problem`, `## Assumptions`, `## Choices`, `## Triggers` and `## Not yet specified`, and the sections that its triggers add. A section with nothing in it SHALL hold `None.`
 
 #### Scenario: A short record
 - **WHEN** a short record has no `## Options` heading, and each trigger says `no`
 - **THEN** `check` passes the rule `sections`
 
+#### Scenario: An unknown mode
+- **WHEN** the mode is `light` or `Full`, or the key is missing
+- **THEN** `check` exits 1 and names the rule `mode`
+
 #### Scenario: An empty section
-- **WHEN** `## Assumptions` has a heading and no text
+- **WHEN** `## Assumptions` has a heading and no text, or only the HTML comment of the template
 - **THEN** `check` exits 1 and names the section and the rule `sections`
 
 ### Requirement: The triggers of a short record add its sections
-`## Triggers` SHALL answer five questions with `yes` or `no`: `stores`, `adds`, `hard`, `visible` and `breaks`. A ready record SHALL give a reason for each `no`. A `yes` SHALL require `## Stored names`, `## Prior art`, `## Options`, `## Walkthrough` or `## Risks`, in this order. A choice with `hard: yes` SHALL not stand beside `hard` with `no`, and a choice with `notice: yes` SHALL not stand beside `visible` with `no`.
+`## Triggers` SHALL hold each of five rows one time, with `yes` or `no`: `stores`, `adds`, `hard`, `visible` and `breaks`. A ready record SHALL give a reason for each `no`. A `yes` SHALL require `## Stored names`, `## Prior art`, `## Options`, `## Walkthrough` or `## Risks`, in this order. A choice with `hard: yes` SHALL not stand beside `hard` with `no`, and a choice with `notice: yes` SHALL not stand beside `visible` with `no`.
 
 #### Scenario: A change with no risk
 - **WHEN** each of the five rows says `no` with a reason
@@ -81,6 +89,10 @@ A record SHALL have the mode `full`, `short` or `skipped`. A full record SHALL h
 #### Scenario: A change that stores a name
 - **WHEN** `stores` says `yes` and the record has no `## Stored names` heading
 - **THEN** `check` exits 1 and names `stores`, the heading and the rule `triggers`
+
+#### Scenario: A wrong set of rows
+- **WHEN** the row `stores` is missing or stands twice, or a row has the name `other`
+- **THEN** `check` exits 1 and names the row and the rule `triggers`
 
 #### Scenario: A no with no reason
 - **WHEN** `adds` says `no` and its reason is empty
@@ -207,7 +219,7 @@ The frontmatter of a full record SHALL hold `options-agent` and `attacker`, each
 - **THEN** `check --ready` exits 1 and names that choice and the rule `challenge`
 
 ### Requirement: A change adopts a ready record
-WHEN `explore_record.py adopt` gets a record and a change root, it SHALL check the record with the rules of a ready record, write it to `explore.md` of the change with `status: adopted`, and set the same status in the source. IF the check fails, or the change holds another `explore.md`, THEN it SHALL write nothing.
+WHEN `explore_record.py adopt` gets a record and a change root, it SHALL check the record with the rules of a ready record, write it to `explore.md` of the change with `status: adopted`, and set the same status in the source. IF the check fails, the status is `not-building` or `adopted`, or the change holds an `explore.md`, THEN it SHALL write nothing.
 
 #### Scenario: A ready record
 - **WHEN** `adopt shelf-log --change-root openspec/changes/shelf-log` runs on a ready record
@@ -217,12 +229,16 @@ WHEN `explore_record.py adopt` gets a record and a change root, it SHALL check t
 - **WHEN** the record has an open assumption
 - **THEN** `adopt` exits 1, prints the line of that assumption, and the change holds no `explore.md`
 
+#### Scenario: An exploration that ended
+- **WHEN** the status of the record is `not-building`
+- **THEN** `adopt` exits 1, names the status, and the change holds no `explore.md`
+
 #### Scenario: A text that looks like a secret
 - **WHEN** a cell of the record holds a GitHub token
 - **THEN** `adopt` exits 1 and names the section without the text of the line
 
 #### Scenario: Words that are no secret
-- **WHEN** a ready record names a row key and a page token, and cites an `https` source of 120 characters
+- **WHEN** a ready record names a row key and a page token, and cites an `https` source of 120 characters, a link to a file at a commit and a gist
 - **THEN** `adopt` writes the file
 
 #### Scenario: The change has a record
@@ -230,11 +246,15 @@ WHEN `explore_record.py adopt` gets a record and a change root, it SHALL check t
 - **THEN** `adopt` and `skip` exit 2, and the file keeps its bytes
 
 ### Requirement: A skipped exploration names its reason
-`explore_record.py skip` SHALL write `explore.md` with the mode `skipped` and the given reason to a change root. It SHALL refuse an empty reason and a change that holds `explore.md` already.
+`explore_record.py skip` SHALL write `explore.md` with the mode `skipped` to a change root, and the reason on one line under `## Reason`. It SHALL refuse an empty reason, a reason that looks like a secret, and a change that holds `explore.md` already.
 
 #### Scenario: A small fix
 - **WHEN** `skip --change-root <root> --reason "one wrong word in an error message"` runs
 - **THEN** the change holds `explore.md` with `mode: skipped` and that reason
+
+#### Scenario: A reason with special characters
+- **WHEN** the reason holds a backslash, ` #12`, or a line break and then `mode: full`
+- **THEN** the mode is `skipped`, and the reason reads back as the same text with each line break as a space
 
 #### Scenario: No reason
 - **WHEN** the reason holds only spaces
@@ -261,6 +281,10 @@ WHERE a judge is configured, `explore_record.py flags` SHALL ask it whether the 
 #### Scenario: More questions than the limit
 - **WHEN** a record gives 61 questions
 - **THEN** the command asks 60 and prints that it stopped at the limit, and with 60 questions it prints no such line
+
+#### Scenario: A line that looks like a secret
+- **WHEN** the row of a choice holds a GitHub token
+- **THEN** the state that the judge gets does not hold the token
 
 #### Scenario: The judge fails
 - **WHEN** the judge exits 3 with `JUDGE_UNAVAILABLE (timeout)` on the first question

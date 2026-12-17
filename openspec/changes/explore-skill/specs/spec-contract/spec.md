@@ -14,7 +14,7 @@ The `spec-driven-reviewed` schema SHALL hold an `explore` artifact that generate
 - **THEN** the record has the headings of `templates/explore.md` of the schema except `## Triggers`, in the same order
 
 ### Requirement: A plan holds its exploration record
-`spec_check.py` SHALL refuse a change with no `explore.md`, and the message SHALL name the command that adopts a record and the command that skips the exploration. It SHALL apply the rules of a ready record to an `explore.md` with the mode `full` or `short`, and SHALL print each defect under the rule `explore`. With the mode `skipped` it SHALL only ask for a reason.
+`spec_check.py` SHALL refuse a change with no `explore.md`, and the message SHALL name the command that adopts a record and the command that skips the exploration. It SHALL apply the rules of a ready record to an `explore.md` with the mode `full` or `short`, and SHALL print each defect under the rule `explore`. With the mode `skipped` it SHALL only ask for a reason. Each other mode SHALL be a defect.
 
 #### Scenario: No record
 - **WHEN** `spec_check.py` reads a change that has `proposal.md` and no `explore.md`
@@ -33,8 +33,12 @@ The `spec-driven-reviewed` schema SHALL hold an `explore` artifact that generate
 - **THEN** `spec_check.py` passes the rule `explore`
 
 #### Scenario: A skipped exploration with no reason
-- **WHEN** `explore.md` has `mode: skipped` and a `reason:` with no value, with spaces only, or no `reason` key
+- **WHEN** `explore.md` has `mode: skipped`, and `## Reason` is empty, holds only an HTML comment or is missing
 - **THEN** `spec_check.py` exits 1 and names `explore.md` and the rule `explore`
+
+#### Scenario: An unknown mode
+- **WHEN** `explore.md` has `mode: light` or no mode
+- **THEN** `spec_check.py` exits 1 and names the rule `explore`
 
 #### Scenario: A file with no frontmatter
 - **WHEN** `explore.md` is empty or has no frontmatter block
