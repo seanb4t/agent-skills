@@ -17,6 +17,7 @@ AGENTS = {
     'pr-triage': ('opus', 'high', 40, 'gpt-6.2-sol', 'medium'),
 }
 EDIT_TOOLS = {'Edit', 'Write', 'NotebookEdit', 'Agent'}
+EXPLORE_AGENTS = ('explore-options', 'explore-attacker', 'explore-debater', 'explore-arbiter')
 TRIAGE_TOOLS = {'Read', 'Grep', 'Glob',
                 *(f'mcp__codegraph__codegraph_{tool}'
                   for tool in ('explore', 'search', 'node', 'callers', 'callees', 'impact', 'files', 'status')),
@@ -50,10 +51,10 @@ class SuiteAgentTemplateTests(unittest.TestCase):
 
     def test_each_lens_file_states_its_turn_limit_and_no_other_agent_does(self):
         entries = yaml.safe_load((ROOT / 'agents/agents.yaml').read_text())['agents']
-        shared = {name: entry for name, entry in entries.items() if 'shared' in entry}
-        self.assertEqual(len(shared), 4)
+        shared = {name: entry for name, entry in entries.items() if entry.get('shared') == 'osr-common.md'}
+        self.assertEqual(list(shared), self.lenses())
         for name, entry in entries.items():
-            if 'claude' not in entry:
+            if 'claude' not in entry or name in EXPLORE_AGENTS:
                 continue
             with self.subTest(name):
                 front, body = self.claude(name)
@@ -75,6 +76,23 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('Never read `review.md` of the change', body)
         _, body = self.claude('review-lint')
         self.assertNotIn('Your turn limit is', body)
+
+    def test_explore_agents_can_change_nothing(self):
+        for name in EXPLORE_AGENTS:
+            with self.subTest(name):
+                front, _ = self.claude(name)
+                self.assertIn('tools', front)
+                tools = {tool.strip() for tool in front['tools'].split(',')}
+                self.assertEqual(tools & (EDIT_TOOLS | {'Bash'}), set())
+                self.assertEqual([tool for tool in tools if 'engram' in tool], [])
+                self.assertIs(front.get('omitClaudeMd'), True)
+        self.assertEqual(self.claude('explore-arbiter')[0]['tools'], 'Read')
+
+    def test_explore_agents_run_on_one_model(self):
+        for name in EXPLORE_AGENTS:
+            with self.subTest(name):
+                front, _ = self.claude(name)
+                self.assertEqual((front['model'], front['effort']), ('opus', 'high'))
 
     def test_lens_text_holds_the_severity_definitions(self):
         schema = json.loads((ROOT / 'plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json').read_text())

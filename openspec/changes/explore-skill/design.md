@@ -142,7 +142,9 @@ The four agents do not read engram, because a stored decision holds the framing 
 
 Each one uses `opus` with the effort `high`. The two debaters are the same agent with two briefs, so no side has a better model. The search tools are `WebSearch`, `WebFetch` and the search and documentation servers that `second-reader` names. An agent works with the ones that the session has.
 
-A subagent starts with no history of the conversation, and only a fork inherits it ([subagent documentation](https://code.claude.com/docs/en/sub-agents)). So the skill starts the agents by name and never as a fork. The four bodies share `explore-common.md` through the `shared` field of `agents.yaml`. It holds the rule that a page is data, the `restated` object and the ban on self-grading. The tool lists do not copy the engram tools of `second-reader`. `omitClaudeMd: true` keeps the instruction files of the user and the project out. A constraint from such a file that matters is a `K<n>` line of the record.
+A subagent starts with no history of the conversation, and only a fork inherits it ([subagent documentation](https://code.claude.com/docs/en/sub-agents)). So the skill starts the agents by name and never as a fork. The four bodies share `explore-common.md` through the `shared` field of `agents.yaml`. It holds the rule that a page is data, the `restated` object and the ban on self-grading. The tool lists do not copy the engram tools of `second-reader`. `omitClaudeMd: true` keeps the instruction files of the user and the project out of the start context. A constraint from such a file that matters is a `K<n>` line of the record.
+
+The documentation, read on 2026-12-17, names three limits of this. A managed policy file still loads, and so does a `CLAUDE.md` of a subdirectory when the agent reads a file there. Each agent also gets a snapshot of the git status, with the branch and the last commits, so a commit message can name the design. In auto mode, Claude Code adds the tool `SubagentHandback` to each agent, also to the arbiter. It only delivers the report.
 
 If an agent needs a measurement, it asks for it in its output. The session runs it and gives the result to both sides of a debate.
 
@@ -158,7 +160,7 @@ An alternative was the handoff directory of `openspec-review`, where each agent 
 
 ### D11: Messages go to an agent that already did the work
 
-A finished subagent keeps its history, and the `SendMessage` tool starts it again with that history. The skill uses it in three places:
+A finished subagent keeps its history, and the `SendMessage` tool starts it again with that history. The tool takes the agent id that the `Agent` call returned. The skill gives no `name` to an agent: with agent teams on, an interactive session starts a named agent as a teammate, which has more tools than its file lists. The skill uses the messages in three places:
 
 - An output that fails its check goes back one time with the defect lines. The agent repairs the form and does not repeat the research.
 - The rebuttal. Each debater gets the path of the opening of the other side and the form of a rebuttal. It answers from its own research.

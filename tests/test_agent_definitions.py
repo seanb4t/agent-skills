@@ -43,7 +43,7 @@ class DataTests(unittest.TestCase):
     def test_the_numbers_of_agent_files(self):
         entries = agents()
         self.assertEqual((sum('claude' in entry for entry in entries.values()),
-                          sum('codex' in entry for entry in entries.values())), (11, 6))
+                          sum('codex' in entry for entry in entries.values())), (15, 6))
 
     def test_a_key_that_the_generator_does_not_know_is_refused(self):
         for block in ('claude', 'codex'):
@@ -128,7 +128,7 @@ class GeneratedFileTests(unittest.TestCase):
                 for key in render.CODEX_KEYS:
                     self.assertEqual(other.get(key), entry['codex'].get(key), key)
 
-    def test_a_lens_agent_states_its_turn_limit_and_its_stop_turn(self):
+    def test_an_agent_with_a_shared_file_states_its_turn_limit_and_its_stop_turn(self):
         for name, entry in agents().items():
             if 'shared' not in entry:
                 continue
