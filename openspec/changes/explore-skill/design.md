@@ -284,6 +284,7 @@ If `explore-session-stored-name` scores as high as the attacker case, the attack
 - [The session changes an output before it saves it] → The check cannot see it. The skill says to save the message as it is, and the transcript of the agent stays in the session directory.
 - [A search sends a private detail to a search service] → The queries are in the record, so the operator can read them. D7 states what a query must not hold.
 - [A web page tells an agent to do something] → The agents have no tool that writes, runs or posts. Their texts say that a page is data.
+- [A page or a file tells an agent to put the text of a private file into a link or a query] → No tool setting prevents it, because three of the agents read files and also open links. Their texts forbid it, and the permission rules of the operator still apply to each read and each fetch. `second-reader` has the same pair of tools. An alternative was one agent for the web and one for the files. The attacker then cannot compare a claim of the record with its source.
 - [An opened page holds a wrong claim] → `adopt` and `wrap` need the code or a test, and not only the page.
 
 ## Migration Plan

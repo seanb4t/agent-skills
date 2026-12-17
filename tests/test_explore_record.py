@@ -23,6 +23,7 @@ sys.modules['explore_record'] = er
 spec.loader.exec_module(er)
 GIT_ENV = {f'GIT_{who}_{key}': value for who in ('AUTHOR', 'COMMITTER')
            for key, value in (('NAME', 'test'), ('EMAIL', 'noreply@github.com'))}
+GITHUB_TOKEN = 'ghp' + '_' + 'a1B2c3D4e5F6' * 3
 BAD_NAMES = ('../x', 'Shelf-Log', '-x', '')
 
 PROBLEM = """## Problem
@@ -261,6 +262,132 @@ class TriggerTests(RecordCase):
                          ready=False)
 
 
+class ReadyTests(RecordCase):
+    """Each rule of a ready record. The same text has no defect as an open record."""
+
+    def ready_only(self, text, rule, *words):
+        self.assertEqual(self.found(text, ready=False), [])
+        self.one(text, rule, *words)
+
+    def test_a_choice_that_nobody_showed(self):
+        self.ready_only(self.changed(READY, '| By title | agent | no | yes | yes |', '| By title | agent | no | yes | no |'),
+                        'unshown', 'C2')
+        record = er.Record(self.changed(READY, '| By an id | operator | yes | no | yes |', '| By an id | agent | yes | no | no |'))
+        self.assertEqual([defect.location for defect in er.choice_defects(record)], ['C1'])
+
+    def test_a_choice_of_the_operator_needs_no_mark(self):
+        text = self.changed(READY, '| By an id | operator | yes | no | yes |', '| By an id | operator | yes | yes | no |')
+        self.assertEqual(self.found(text), [])
+
+    def test_a_hard_choice_with_too_few_options(self):
+        rows = [line for line in OPTIONS.splitlines(True) if line.startswith('| C1')]
+        one = READY.replace(rows[1], '').replace(rows[2], '')
+        self.ready_only(one, 'options', 'C1', 'has 1 options')
+        self.ready_only(READY.replace(OPTIONS, '## Options\n\nNone.\n'), 'options', 'C1', 'has 0 options')
+        self.assertEqual(self.found(READY.replace(rows[2], '')), [])
+
+    def test_an_option_that_does_not_say_what_it_depends_on(self):
+        for cell in ('', '-', '<!-- A1 -->'):
+            with self.subTest(cell):
+                self.ready_only(self.changed(READY, '| none | https://example.com/ids |', f'| {cell} | https://example.com/ids |'),
+                                'options', 'C1', 'By an id')
+
+    def test_an_option_with_an_unknown_id(self):
+        self.ready_only(self.changed(READY, '| By the name | A1 |', '| By the name | A9 |'), 'options', 'C1', "'A9'")
+        self.ready_only(self.changed(READY, '| C1 | By the name and', '| C9 | By the name and'), 'options', 'C9')
+
+    def test_options_that_share_an_open_assumption(self):
+        shared = self.changed(READY, '| none | https://example.com/ids |', '| A1 | https://example.com/ids |')
+        self.assertEqual(self.found(shared), [], 'the operator accepted A1')
+        for status in ('open', 'broken'):
+            with self.subTest(status):
+                text = self.changed(shared, '| accepted | the owner', f'| {status} | the owner')
+                lines = self.found(text)
+                self.assertIn(f'shared-premise explore.md C1 each option depends on A1, which is {status}', lines)
+                free = self.changed(READY, '| accepted | the owner', f'| {status} | the owner')
+                self.assertEqual([line for line in self.found(free) if line.startswith('shared-premise')], [])
+
+    def test_an_assumption_with_no_outcome(self):
+        for status in ('open', ''):
+            with self.subTest(status):
+                self.ready_only(self.changed(READY, '| tested | `count` printed 180 |', f'| {status} | |'), 'assumption', 'A2')
+        self.ready_only(self.changed(READY, '| tested | `count` printed 180 |', '| tested | |'), 'assumption', 'A2', 'evidence')
+        self.assertEqual(self.found(self.changed(READY, '| tested | `count` printed 180 |', '| broken | |')), [])
+
+    def test_an_accepted_assumption_of_a_hard_choice_names_its_record(self):
+        for cell in ('', 'none', 'None.', 'none:'):
+            with self.subTest(cell):
+                self.ready_only(self.changed(READY, '| 3f7bwtegdq |', f'| {cell} |'), 'memory', 'A1')
+        self.assertEqual(self.found(self.changed(READY, '| 3f7bwtegdq |', '| none: engram was not available |')), [])
+        self.assertEqual(self.found(self.changed(READY, '| tested | `count` printed 180 | |', '| accepted | | |'))[0].split()[:3],
+                         ['memory', 'explore.md', 'A2'])
+
+    def test_an_accepted_assumption_of_no_hard_choice_needs_no_record(self):
+        text = self.changed(READY, '| A1, A2 |', '| A1 |')
+        self.assertEqual(self.found(self.changed(text, '| tested | `count` printed 180 | |', '| accepted | | |')), [])
+
+    def test_a_stored_name_with_no_answer_for_an_event(self):
+        answers = ['the id stays', 'the id stays', 'a copy gets a new id', 'not supported: two shelves never become one', 'a new id']
+        for number, event in enumerate(er.EVENTS):
+            cells = [*answers[:number], '', *answers[number + 1:]]
+            with self.subTest(event):
+                self.ready_only(self.changed(READY, f'| N1 | A shelf | {" | ".join(answers)} |',
+                                             f'| N1 | A shelf | {" | ".join(cells)} |'), 'stored-name', 'N1', event)
+
+    def test_a_verdict_with_no_proof(self):
+        borrow = '| borrow | append only log | https://example.com/log | the form is enough |'
+        for new, word in (('| borrow | append only log | a library | the form is enough |', 'https'),
+                          ('| adopt | append only log | http://example.com/log | |', 'https'),
+                          ('| wrap | append only log | | it fits |', 'https'),
+                          ('| adopt | | https://example.com/log | it fits |', 'query'),
+                          ('| build | | https://example.com/log | it fits |', 'query'),
+                          ('| build | append only log | https://example.com/log | |', 'reason'),
+                          ('| not-searched | | | |', 'reason'),
+                          ('| | append only log | https://example.com/log | it fits |', 'verdict')):
+            with self.subTest(new):
+                self.ready_only(self.changed(READY, borrow, new), 'prior-art', 'P1', word)
+        self.assertEqual(self.found(self.changed(READY, borrow, '| not-searched | | | no search tool in this session |')), [])
+
+    def test_a_risk_with_no_answer(self):
+        row = '| tested | `kill -9` in a write left a whole log |'
+        self.ready_only(self.changed(READY, row, '| | `kill -9` in a write left a whole log |'), 'risk', 'R1', 'outcome')
+        self.ready_only(self.changed(READY, row, '| accepted | |'), 'risk', 'R1', 'evidence')
+
+    def test_an_objection_with_no_answer(self):
+        row = '| refuted | it has 90 lines | no |'
+        self.ready_only(self.changed(READY, row, '| | it has 90 lines | no |'), 'objection', 'ATTACK-2', 'answer')
+        self.ready_only(self.changed(READY, row, '| refuted | | no |'), 'objection', 'ATTACK-2', 'evidence')
+
+    def test_an_objection_to_a_hard_choice_that_nobody_showed(self):
+        row = '| ATTACK-1 | C1 | A copy has the same id | fixed | N1 says that a copy gets a new id | yes |'
+        for against in ('C1', 'C1, A1'):
+            with self.subTest(against):
+                self.ready_only(self.changed(READY, row, f'| ATTACK-1 | {against} | A copy has the same id | refuted | N1 | no |'),
+                                'objection', 'ATTACK-1', 'shown')
+
+    def test_the_recall(self):
+        for value in ('pending', '', 'unavailable', 'unavailable ()', 'no'):
+            with self.subTest(value):
+                self.ready_only(self.changed(READY, 'recall: done', f'recall: {value}'), 'recall')
+                self.ready_only(self.changed(SHORT, 'recall: done', f'recall: {value}'), 'recall')
+        self.assertEqual(self.found(self.changed(READY, 'recall: done', 'recall: unavailable (auth)')), [])
+
+    def test_the_two_challenges(self):
+        for key in ('options-agent', 'attacker'):
+            for value in ('pending', '', 'not-run', 'no'):
+                with self.subTest(key=key, value=value):
+                    self.ready_only(self.changed(READY, f'{key}: done', f'{key}: {value}'), 'challenge', key)
+            text = self.changed(READY, f'{key}: done', f'{key}: not-run (the operator declined the cost)')
+            self.assertEqual(self.found(text), [])
+        self.ready_only(self.changed(READY, 'attacker: done', 'attacker: none needed'), 'challenge', 'attacker')
+
+    def test_no_options_agent_only_with_no_hard_choice(self):
+        text = self.changed(READY, 'options-agent: done', 'options-agent: none needed')
+        self.ready_only(text, 'challenge', 'C1')
+        text = self.changed(text, '| By an id | operator | yes |', '| By an id | operator | no |')
+        self.assertEqual(self.found(text), [])
+
+
 class CommandCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
@@ -286,6 +413,12 @@ class CommandCase(unittest.TestCase):
         path.write_text(text)
         return path
 
+    def change(self, name='shelf-log'):
+        root = self.repo / 'openspec/changes' / name
+        root.mkdir(parents=True, exist_ok=True)
+        (root / '.openspec.yaml').write_text('schema: spec-driven-reviewed\n')
+        return root
+
     def files(self, root=None):
         root = root or self.tmp
         return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob('*'))
@@ -309,11 +442,12 @@ class PlaceTests(CommandCase):
         self.assertEqual(path.read_text(), 'my own text\n')
 
     def test_each_command_refuses_a_name_that_is_not_kebab_case(self):
+        root = self.change()
         before = self.files()
-        for command in ('new', 'check'):
+        for command in (['new'], ['check'], ['adopt', '--change-root', root]):
             for name in BAD_NAMES:
-                with self.subTest(command=command, name=name):
-                    code, out, _ = self.run_script(command, name)
+                with self.subTest(command=command[0], name=name):
+                    code, out, _ = self.run_script(*command, '--', name)
                     self.assertEqual((code, out), (2, ''))
         self.assertEqual(self.files(), before)
 
@@ -394,6 +528,131 @@ class CheckTests(CommandCase):
                 code, out, err = self.run_script('check', 'shelf-log')
                 self.assertEqual((code, out), (2, ''))
                 self.assertIn(str(path), err)
+
+
+class AdoptTests(CommandCase):
+    def refused(self, text, code, *words):
+        """`adopt` of TEXT exits CODE, prints each of WORDS and writes nothing."""
+        self.record(text=text)
+        root, before = self.change(), self.files()
+        found, out, err = self.run_script('adopt', 'shelf-log', '--change-root', root)
+        self.assertEqual(found, code, out + err)
+        self.assertEqual(self.files(), before)
+        for word in words:
+            self.assertIn(word, out + err)
+        return out + err
+
+    def test_a_ready_record(self):
+        for status in ('ready', 'open'):
+            with self.subTest(status):
+                path = self.record(text=READY.replace('status: ready', f'status: {status}'))
+                root = self.change(f'log-{status}')
+                code, out, err = self.run_script('adopt', 'shelf-log', '--change-root', root)
+                self.assertEqual((code, out), (0, f'{root / "explore.md"}\n'), err)
+                adopted = READY.replace('status: ready', 'status: adopted')
+                self.assertEqual(((root / 'explore.md').read_text(), path.read_text()), (adopted, adopted))
+                self.assertEqual(self.run_script('list'), (0, '', ''))
+
+    def test_adopt_writes_only_a_ready_record(self):
+        self.refused(READY.replace('| tested | `count` printed 180 |', '| open | |'), 1, 'assumption explore.md A2')
+        self.refused(READY.replace(RISKS, ''), 1, 'sections explore.md ## Risks')
+        self.refused(READY.replace('mode: full', 'mode: light'), 1, 'mode explore.md')
+        self.refused('no frontmatter\n', 2)
+        for status in ('not-building', 'adopted'):
+            self.refused(READY.replace('status: ready', f'status: {status}'), 1, status)
+
+    def test_a_text_that_looks_like_a_secret(self):
+        for text in (GITHUB_TOKEN, 'password: ' + 'hunter2hunter2'):
+            with self.subTest(text[:8]):
+                said = self.refused(READY.replace('the form is enough', text), 1, '## Prior art')
+                self.assertNotIn(text[-12:], said)
+
+    def test_a_credential_in_a_link(self):
+        self.refused(READY.replace('https://example.com/log', f'https://example.com/{GITHUB_TOKEN}'), 1, '## Prior art')
+
+    def test_words_and_links_that_are_no_secret(self):
+        commit = '0123456789abcdef' * 2 + '01234567'
+        links = ('https://example.com/' + 'a-long-path/' * 9 + 'end', f'https://github.com/o/r/blob/{commit}/shelf.py#L3',
+                 f'https://gist.github.com/o/{commit[:32]}')
+        self.assertGreaterEqual(len(links[0]), 120)
+        self.record(text=READY.replace('the form is enough', 'a row key and a page token').replace(
+            'https://example.com/log', ' '.join(links)))
+        code, out, err = self.run_script('adopt', 'shelf-log', '--change-root', self.change())
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_change_that_holds_a_record(self):
+        self.record()
+        root = self.change()
+        (root / 'explore.md').write_text('my own text\n')
+        before = self.files()
+        for command in (['adopt', 'shelf-log'], ['skip', '--reason', 'a small fix']):
+            with self.subTest(command[0]):
+                code, _, err = self.run_script(*command, '--change-root', root)
+                self.assertEqual(code, 2)
+                self.assertIn('explore.md', err)
+                self.assertEqual(self.files(), before)
+
+    def test_a_change_root_that_does_not_exist(self):
+        self.record()
+        before = self.files()
+        for command in (['adopt', 'shelf-log'], ['skip', '--reason', 'a small fix']):
+            with self.subTest(command[0]):
+                self.assertEqual(self.run_script(*command, '--change-root', self.repo / 'openspec/changes/none')[0], 2)
+        self.assertEqual(self.files(), before)
+
+    def test_a_source_that_cannot_be_written(self):
+        path = self.record()
+        root = self.change()
+        path.chmod(0o444)
+        self.assertEqual(self.run_script('adopt', 'shelf-log', '--change-root', root)[0], 2)
+        self.assertFalse((root / 'explore.md').exists())
+
+
+class SkipTests(CommandCase):
+    def skip(self, reason, name='typo'):
+        root = self.change(name)
+        return root / 'explore.md', self.run_script('skip', '--change-root', root, '--reason', reason)
+
+    def test_a_small_fix(self):
+        path, (code, out, err) = self.skip('one wrong word in an error message')
+        self.assertEqual((code, out), (0, f'{path}\n'), err)
+        front = er.read_frontmatter(path.read_text())
+        self.assertEqual((front['name'], front['mode'], front['status']), ('typo', 'skipped', 'adopted'))
+        self.assertEqual(er.defects(path.read_text(), True), [])
+
+    def test_skip_reason_reads_back(self):
+        for number, (reason, wanted) in enumerate((
+                ('one wrong word', 'one wrong word'), (r'the path C:\1 \g<0>', r'the path C:\1 \g<0>'),
+                ('see #12 and #13', 'see #12 and #13'), ('a fix\nmode: full', 'a fix mode: full'),
+                ('a fix\r\n---\n## Problem', 'a fix --- ## Problem'), ('two  spaces', 'two  spaces'),
+                ('the mark <!-- x --> is wrong', 'the mark <!-- x --> is wrong'), ('"quoted": yes', '"quoted": yes'))):
+            with self.subTest(reason):
+                path, (code, _, err) = self.skip(reason, f'typo-{number}')
+                self.assertEqual(code, 0, err)
+                record = er.Record(path.read_text())
+                self.assertEqual((record.mode, record.reason()), ('skipped', wanted))
+                self.assertEqual(er.defects(path.read_text(), True), [])
+
+    def test_a_reason_that_says_nothing(self):
+        for reason in ('', '   ', '\n', '-', '<!-- why -->', 'None.'):
+            with self.subTest(reason):
+                path, (code, _, _) = self.skip(reason)
+                self.assertEqual(code, 2)
+                self.assertFalse(path.exists())
+
+    def test_a_reason_that_looks_like_a_secret(self):
+        path, (code, out, err) = self.skip(f'the token {GITHUB_TOKEN} is old')
+        self.assertEqual(code, 1)
+        self.assertNotIn(GITHUB_TOKEN, out + err)
+        self.assertFalse(path.exists())
+
+    def test_a_skipped_record_with_no_reason_is_a_defect(self):
+        path, _ = self.skip('one wrong word')
+        for body in ('## Reason\n\n- one wrong word', '- one wrong word', 'one wrong word'):
+            text = path.read_text()
+            with self.subTest(body):
+                lines = [defect.line() for defect in er.defects(text.replace(body, ''))]
+                self.assertEqual(lines, ['reason explore.md ## Reason a skipped exploration needs a reason'])
 
 
 if __name__ == '__main__':

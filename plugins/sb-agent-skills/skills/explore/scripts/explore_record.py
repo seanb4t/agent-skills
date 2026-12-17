@@ -10,6 +10,11 @@ Commands:
   list                           print `<name> <status> <count> <path>` for each record of the repository that no
                                  change adopted. The count is the number of items under `## Not yet specified`
   check NAME [--ready]           print one line for each defect. With --ready, also apply the rules of a ready record
+  adopt NAME --change-root DIR   write a ready record to `explore.md` of the change, and set the status `adopted` in both
+  skip --change-root DIR --reason TEXT
+                                 write an `explore.md` with the mode `skipped` and the reason to the change
+
+`adopt` and `skip` never replace an `explore.md`, and they refuse a text that looks like a secret.
 
 A record is `explore/<repository id>/<name>/explore.md` under the state directory, outside the repository. The id comes
 from the URL of the origin. With no origin, it is a hash of the common git directory, so each worktree of a repository
@@ -26,7 +31,22 @@ A defect line reads `<rule> explore.md <section or row> <message>`. The rules:
                   contradicts a `no`. In a ready record, each `no` has a reason, and the section of a `yes` holds something
   reason          a skipped record has a reason
 
-Exit status: 0 no defect, 1 a defect, 2 a usage error or a file that cannot be read.
+The rules of a ready record only:
+
+  unshown         the operator saw each choice of the agent that is hard to undo or that the operator will notice
+  options         a choice that is hard to undo has two options or more, and each option names its assumptions, or `none`
+  shared-premise  the options of such a choice do not all depend on one assumption that is open or broken
+  assumption      each assumption is tested with its evidence, accepted or broken
+  memory          an accepted assumption of such a choice names its engram record, or `none: <reason>`
+  stored-name     each stored name has an answer for each of the five events
+  prior-art       each verdict has the queries, the opened https source or the reason that it needs
+  risk            each risk has an outcome and its evidence
+  objection       each objection has an answer and its evidence, and the operator saw one against such a choice
+  recall          the recall is `done`, or `unavailable (<reason>)`
+  challenge       in a full record, each of the two agents is `done` or `not-run (<reason>)`. `options-agent: none needed`
+                  needs a record with no choice that is hard to undo
+
+Exit status: 0 no defect, 1 a defect or a refused text, 2 a usage error or a file that cannot be read.
 """
 
 from __future__ import annotations
@@ -43,8 +63,8 @@ import sys
 SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SKILLS / 'openspec-review' / 'scripts'))
 from openspec_review_lib import (  # noqa: E402
-    SCHEMA_NAME, SUITE_REVIEW, git, list_items, load_module, markdown_table, prose_lines, read_frontmatter, section,
-    set_frontmatter, squash,
+    SCHEMA_NAME, SUITE_REVIEW, git, list_items, load_module, markdown_table, prose_lines, read_frontmatter, secret_quote,
+    section, set_frontmatter, squash,
 )
 
 suite = load_module('suite_review', SUITE_REVIEW)
@@ -53,6 +73,11 @@ FILE = 'explore.md'
 NAME = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 COMMENT = re.compile(r'<!--.*?(?:-->|\Z)', re.S)  # a placeholder of the template answers nothing
 TABLE_RULE = re.compile(r'\|?(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?')
+CREDENTIAL = re.compile(suite.CREDENTIAL_PATTERN)
+LINK = re.compile(r'https://[^\s|)>]+')
+SOURCE = re.compile(r'https://[^\s|)>]+\.[^\s|)>]+')
+ROW_ID = re.compile(r'\b[A-Z]\d+\b')
+NO_MEMORY = re.compile(r'none\b\W*', re.I)
 CONSTRAINT = re.compile(r'(K\d+):\s*(.*)', re.S)
 MODES = ('full', 'short', 'skipped')
 STATUSES = ('open', 'ready', 'not-building', 'adopted')
@@ -117,11 +142,16 @@ def blank(cell: str) -> bool:
     return not re.search(r'\w', cell)
 
 
+def no_reason(text: str) -> bool:
+    return blank(COMMENT.sub('', text)) or squash(text) == 'None.'
+
+
 class Record:
     """The parts of one record. Raises ValueError for a text with no frontmatter block."""
 
     def __init__(self, text: str):
         self.front = read_frontmatter(text)
+        self.raw = text
         self.text = COMMENT.sub('', text)
         self.titles = [line[3:].strip() for line, prose in prose_lines(self.text) if prose and line.startswith('## ')]
         self.tables: dict[str, tuple[list[dict], list[str]]] = {}
@@ -207,8 +237,8 @@ class Record:
         return ids | {row['id'] for title, table in TABLES.items() if table.prefix is not None for row in self.rows(title)}
 
     def reason(self) -> str:
-        """The reason of a skipped record."""
-        body = self.body('Reason')
+        """The reason of a skipped record, with a comment that it holds."""
+        body = section(self.raw, '## Reason')
         items = list_items(body)
         return items[0] if items else squash(body)
 
@@ -298,6 +328,105 @@ def trigger_defects(record: Record, ready: bool) -> list[Defect]:
     return found
 
 
+def depends_on(cell: str) -> set[str] | None:
+    """The assumption ids of a `depends on` cell, and None for a cell that says nothing."""
+    if blank(cell):
+        return None
+    return set() if cell.strip().lower() == 'none' else {part.strip() for part in cell.split(',')}
+
+
+def choice_defects(record: Record) -> list[Defect]:
+    """The rules `unshown`, `options` and `shared-premise`."""
+    choices, hard = record.rows('Choices'), record.hard_choices()
+    found = [Defect('unshown', row['id'], 'the agent decided, the choice is hard to undo or the operator will notice it, '
+                    'and shown is not yes')
+             for row in choices if row['decided'] == 'agent' and 'yes' in (row['hard'], row['notice']) and row['shown'] != 'yes']
+    status = {row['id']: row['status'] for row in record.rows('Assumptions')}
+    known = {row['id'] for row in choices}
+    for row in record.rows('Options'):
+        needs = depends_on(row['depends on'])
+        if row['choice'] not in known:
+            found.append(Defect('options', row['choice'] or '## Options', f'no choice has this id: {row["option"]!r}'))
+        if needs is None:
+            found.append(Defect('options', row['choice'] or '## Options', f'the option {row["option"]!r} does not say what it '
+                                'depends on; write assumption ids, or none'))
+        else:
+            found += [Defect('options', row['choice'] or '## Options', f'the option {row["option"]!r} depends on {name!r}, '
+                             'and no assumption has this id') for name in sorted(needs - set(status))]
+    for choice in hard:
+        needs = [depends_on(row['depends on']) for row in record.rows('Options') if row['choice'] == choice]
+        if len(needs) < 2:
+            found.append(Defect('options', choice, f'the choice is hard to undo and has {len(needs)} options, and it needs two'))
+        elif None not in needs:
+            found += [Defect('shared-premise', choice, f'each option depends on {name}, which is {status[name] or "open"}')
+                      for name in sorted(set.intersection(*needs) & set(status)) if status[name] not in ('tested', 'accepted')]
+    return found
+
+
+def assumption_defects(record: Record) -> list[Defect]:
+    """The rules `assumption` and `memory`."""
+    hard = record.hard_choices()
+    needed = set().union(*(depends_on(row['depends on']) or () for row in record.rows('Options') if row['choice'] in hard))
+    found = []
+    for row in record.rows('Assumptions'):
+        if row['status'] in ('', 'open'):
+            found.append(Defect('assumption', row['id'], 'the assumption is open'))
+        elif row['status'] == 'tested' and blank(row['evidence']):
+            found.append(Defect('assumption', row['id'], 'the assumption is tested, and it has no evidence'))
+        elif row['status'] == 'accepted' and row['id'] in needed and blank(NO_MEMORY.sub('', row['memory'], count=1)):
+            found.append(Defect('memory', row['id'], 'a choice that is hard to undo depends on it; name its engram record, or '
+                                'write none: <reason>'))
+    return found
+
+
+def row_defects(record: Record) -> list[Defect]:
+    """The rules `stored-name`, `prior-art`, `risk` and `objection`."""
+    found = [Defect('stored-name', row['id'], f'there is no answer for {event}')
+             for row in record.rows('Stored names') for event in EVENTS if blank(row[event])]
+    for row in record.rows('Prior art'):
+        verdict = row['verdict']
+        if not verdict:
+            found.append(Defect('prior-art', row['id'], 'the problem has no verdict'))
+            continue
+        if verdict != 'not-searched' and blank(row['queries']):
+            found.append(Defect('prior-art', row['id'], f'the verdict is {verdict}, and it names no query'))
+        if verdict in ('adopt', 'wrap', 'borrow') and not SOURCE.search(row['sources']):
+            found.append(Defect('prior-art', row['id'], f'the verdict is {verdict}, and it names no https source that was opened'))
+        if verdict in ('build', 'not-searched') and blank(row['reason']):
+            found.append(Defect('prior-art', row['id'], f'the verdict is {verdict}, and it has no reason'))
+    for row in record.rows('Risks'):
+        found += [Defect('risk', row['id'], f'the risk has no {column}') for column in ('outcome', 'evidence') if blank(row[column])]
+    hard = set(record.hard_choices())
+    for row in record.rows('Objections'):
+        found += [Defect('objection', row['id'], f'the objection has no {column}')
+                  for column in ('answer', 'evidence') if blank(row[column])]
+        if hard & set(ROW_ID.findall(row['against'])) and row['shown'] != 'yes':
+            found.append(Defect('objection', row['id'], 'it is against a choice that is hard to undo, and shown is not yes'))
+    return found
+
+
+def with_reason(value: str, word: str) -> bool:
+    return value.startswith(word) and not blank(value[len(word):])
+
+
+def run_defects(record: Record) -> list[Defect]:
+    """The rules `recall` and `challenge`."""
+    recall = record.value('recall')
+    found = []
+    if recall != 'done' and not with_reason(recall, 'unavailable'):
+        found.append(Defect('recall', 'recall', f'the value is {recall!r}, and must be done or unavailable (<reason>)'))
+    if record.mode != 'full':
+        return found
+    for key in ('options-agent', 'attacker'):
+        value = record.value(key)
+        if key == 'options-agent' and value == 'none needed':
+            found += [Defect('challenge', key, f'the value is none needed, and {choice} is hard to undo')
+                      for choice in record.hard_choices()]
+        elif value != 'done' and not with_reason(value, 'not-run'):
+            found.append(Defect('challenge', key, f'the value is {value!r}, and must be done or not-run (<reason>)'))
+    return found
+
+
 def defects(text: str, ready: bool = False) -> list[Defect]:
     """The defects of a record. Raises ValueError for a text with no frontmatter block."""
     record = Record(text)
@@ -305,7 +434,7 @@ def defects(text: str, ready: bool = False) -> list[Defect]:
         return [Defect('mode', 'mode', f'the mode is {record.mode!r}, and must be one of {", ".join(MODES)}')]
     if record.mode == 'skipped':
         reason = record.reason()
-        return [Defect('reason', '## Reason', 'a skipped exploration needs a reason')] if blank(reason) or reason == 'None.' else []
+        return [Defect('reason', '## Reason', 'a skipped exploration needs a reason')] if no_reason(reason) else []
     found = []
     if record.value('status') not in STATUSES:
         found.append(Defect('status', 'status', f'the status is {record.value("status")!r}, and must be one of '
@@ -313,6 +442,8 @@ def defects(text: str, ready: bool = False) -> list[Defect]:
     found += section_defects(record) + table_defects(record, ready)
     if record.mode == 'short':
         found += trigger_defects(record, ready)
+    if ready:
+        found += choice_defects(record) + assumption_defects(record) + row_defects(record) + run_defects(record)
     return found
 
 
@@ -399,6 +530,67 @@ def check(path: Path, ready: bool) -> int:
     return 1 if found else 0
 
 
+def secret_places(text: str) -> list[str]:
+    """The heading over each line that looks like a credential, and `the frontmatter` before the first heading.
+
+    The wider pattern of the review does not read an https link, because it matches the commit id in one."""
+    places, place = [], 'the frontmatter'
+    for line in text.splitlines():
+        if line.startswith('## '):
+            place = line
+        if (CREDENTIAL.search(line) or secret_quote().search(LINK.sub('', line))) and place not in places:
+            places.append('a heading' if place == line else place)
+    return places
+
+
+def change_file(root: Path) -> Path:
+    """The path of the new `explore.md` of a change. Raises Refused when the change has one, or is no directory."""
+    if not root.is_dir():
+        raise Refused(f'the change root {root} is no directory')
+    target = root / FILE
+    if target.exists() or target.is_symlink():
+        raise Refused(f'the change has a record: {target}')
+    return target
+
+
+def write_new(target: Path, text: str) -> None:
+    places = secret_places(text)
+    if places:
+        raise Refused(f'a line looks like a secret, in {", ".join(places)}', 1)
+    with target.open('x', encoding='utf-8') as file:
+        file.write(text)
+
+
+def adopt(path: Path, root: Path) -> int:
+    target, text = change_file(root), read_record(path)
+    status = Record(text).value('status')
+    if status in ('not-building', 'adopted'):
+        raise Refused(f'the status of the record is {status}', 1)
+    if check(path, ready=True):
+        return 1
+    adopted = set_frontmatter(text, 'status', 'adopted')
+    write_new(target, adopted)
+    try:
+        path.write_text(adopted, encoding='utf-8')
+    except OSError:
+        target.unlink()
+        raise
+    print(target)
+    return 0
+
+
+def skip(root: Path, reason: str) -> int:
+    target, name = change_file(root), root.resolve().name
+    reason = ' '.join(reason.splitlines()).strip()
+    if no_reason(reason):
+        raise Refused('a skipped exploration needs a reason')
+    if not NAME.fullmatch(name):
+        raise Refused(f'the name of the change {name!r} is not kebab-case')
+    write_new(target, f'---\nname: {name}\nmode: skipped\nstatus: adopted\n---\n# Exploration: {name}\n\n## Reason\n\n- {reason}\n')
+    print(target)
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--state-dir', type=Path, default=suite.STATE, help='where the records are (default %(default)s)')
@@ -410,14 +602,24 @@ def main(argv=None) -> int:
     check_parser = commands.add_parser('check', help='print the defects of a record')
     check_parser.add_argument('name')
     check_parser.add_argument('--ready', action='store_true', help='apply the rules of a ready record')
+    adopt_parser = commands.add_parser('adopt', help='move a ready record into a change')
+    adopt_parser.add_argument('name')
+    skip_parser = commands.add_parser('skip', help='record why a change has no exploration')
+    skip_parser.add_argument('--reason', required=True)
+    for command in (adopt_parser, skip_parser):
+        command.add_argument('--change-root', type=Path, required=True, help='the directory of the change')
     args = parser.parse_args(argv)
     root = Path.cwd()
     try:
         if args.command == 'list':
             return list_records(records_dir(args.state_dir, root))
+        if args.command == 'skip':
+            return skip(args.change_root, args.reason)
         path = record_path(args.state_dir, root, args.name)
         if args.command == 'new':
             return new(path, args.name, args.mode)
+        if args.command == 'adopt':
+            return adopt(path, args.change_root)
         return check(path, args.ready)
     except (Refused, OSError, subprocess.SubprocessError) as error:
         print(f'explore_record: {error}', file=sys.stderr)
