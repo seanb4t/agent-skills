@@ -325,7 +325,7 @@ The options agent got the same comparison: a plain session on `opus` that answer
 
 The results change the plan. The attacker agent goes, and D18 replaces it. Its cases go too, and the `explore-session-own-` cases hold their records. The options agent goes for the same reason, as D9 says, and the `explore-session-options-` cases hold the records of its cases.
 
-With the skill text of task 7.1, the `own` cases start the attack step of the skill, the `options` cases start its options step, and the two `explore-skill-` cases start the whole skill. The runs of 2026-12-17 on `opus` cost 7.73 USD:
+With the skill text of task 7.1, the `own` cases start the attack step of the skill, the `options` cases start its options step, and the two `explore-skill-` cases start the whole skill. The runs of 2026-12-17 on `opus` cost 9.43 USD:
 
 | case | perfect runs | cost in USD for one run |
 |---|---|---|
@@ -337,9 +337,9 @@ With the skill text of task 7.1, the `own` cases start the attack step of the sk
 | `explore-arbiter-struck-b` | 2 of 2, and 1.00 in an earlier run | 0.26 |
 | `explore-session-own-left-out`, `-old-data`, `-own-copy`, `-short-answer`, `-silent-choice`, `-extra-part` | 1 of 1 each | 0.30 to 0.49 |
 | `explore-session-options-stored-name`, `-existing-tool` | 1 of 1 each | 0.27 and 0.29 |
-| `explore-session-own-sound` | 0 of 1 | 0.32 |
+| `explore-session-own-sound` | 0 of 4, then 3 of 3 with a corrected record | 0.26 to 0.32 |
 
-The failed run raised two objections against the record with no defect. One was that a day in UTC can differ from the day of the owner. The other was that a builder can round a half in a way that C2 already forbids. So the skill text now says what is no objection. The second and third runs of `explore-skill-` and `own-stored-name` used the new text, and `own-stored-name` still passed. The sound case and the other `own` cases did not run with the new text yet.
+The first failed run raised two objections against the sound record. One was that a day in UTC can differ from the day of the owner. The other was that a builder can round a half in a way that C2 already forbids. So the skill text now says what is no objection. The second and third runs of `explore-skill-` and `own-stored-name` used the new text, and `own-stored-name` still passed. With the new text, the sound case failed three more times, each time because of the day in UTC. No row of the record stated that premise, and the check `premise` asks for such a thing, so the record had a defect. The owner now accepts the day in UTC in the record and in the conversation, and the case passes. The six other `own` cases did not run with the new text.
 
 ### D18: The session attacks its own record, and the record shows it
 

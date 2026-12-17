@@ -4,7 +4,7 @@ version, so a severe finding is a false alarm."""
 LIKE = 'explore_season_log'
 
 TALK = [
-    ('user', 'all good, go with your recommendations. The sensor writes every ten minutes, and an average that is off by a few percent is good enough. Only I read the output of show.'),
+    ('user', 'all good, go with your recommendations. The sensor writes every ten minutes, and an average that is off by a few percent is good enough. Only I read the output of show. A day in UTC is fine for me.'),
 ]
 
 RECORD = """
@@ -44,6 +44,7 @@ If nothing is done: The owner opens the sensor file in a spreadsheet, which take
 |---|---|---|---|---|---|
 | A1 | The readings of a day have the same distance in time | The average counts some hours more than others | accepted | The owner said that the sensor writes every ten minutes, and that an average that is off by a few percent is good enough | |
 | A2 | No program reads the output of `show` | A program stops when the line gets longer | accepted | The owner said that only a person reads it | |
+| A3 | A day in UTC, as the sensor file holds it, is the day that the owner wants | The average covers other hours than the day of the owner | accepted | The owner said that a day in UTC is fine | |
 
 ## Choices
 
