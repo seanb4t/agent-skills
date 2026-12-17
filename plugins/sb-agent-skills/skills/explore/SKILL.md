@@ -100,6 +100,10 @@ them. Give each question its context, your recommendation and the reason. A
 plain yes accepts your recommendations. If the operator wants it, ask one
 question at a time.
 
+The operator did not read what you read. Start the round with the decision that
+you need, explain each thing by what it does and not by its name, and say what
+happens after a yes. Put nothing into the message that the answer does not need.
+
 A thing that the work leaves out is a choice too. If you decide something
 yourself, the row says `agent`. If it is hard to undo, or the operator will
 notice it, show it and set `shown: yes`. Write that the operator said something
