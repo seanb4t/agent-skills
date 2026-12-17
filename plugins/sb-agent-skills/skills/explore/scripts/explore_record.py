@@ -74,7 +74,8 @@ NAME = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 COMMENT = re.compile(r'<!--.*?(?:-->|\Z)', re.S)  # a placeholder of the template answers nothing
 TABLE_RULE = re.compile(r'\|?(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?')
 CREDENTIAL = re.compile(suite.CREDENTIAL_PATTERN)
-LINK = re.compile(r'https://[^\s|)>]+')
+LINK_PATH = re.compile(r'https://(?![^/\s]*@)[^\s|)>?#]+')  # the query and the fragment stay in the text
+LOGIN = re.compile(r'https?://[^/\s:@]*:[^/\s@]+@')
 SOURCE = re.compile(r'https://[^\s|)>]+\.[^\s|)>]+')
 ROW_ID = re.compile(r'\b[A-Z]\d+\b')
 NO_MEMORY = re.compile(r'none\b\W*', re.I)
@@ -533,13 +534,14 @@ def check(path: Path, ready: bool) -> int:
 def secret_places(text: str) -> list[str]:
     """The heading over each line that looks like a credential, and `the frontmatter` before the first heading.
 
-    The wider pattern of the review does not read an https link, because it matches the commit id in one."""
+    The wider pattern of the review does not read the path of an https link, because it matches the commit id in one."""
     places, place = [], 'the frontmatter'
     for line in text.splitlines():
+        found = CREDENTIAL.search(line) or LOGIN.search(line) or secret_quote().search(LINK_PATH.sub('', line))
         if line.startswith('## '):
-            place = line
-        if (CREDENTIAL.search(line) or secret_quote().search(LINK.sub('', line))) and place not in places:
-            places.append('a heading' if place == line else place)
+            place = 'a heading' if found else line
+        if found and place not in places:
+            places.append(place)
     return places
 
 

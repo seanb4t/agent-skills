@@ -568,12 +568,23 @@ class AdoptTests(CommandCase):
                 self.assertNotIn(text[-12:], said)
 
     def test_a_credential_in_a_link(self):
-        self.refused(READY.replace('https://example.com/log', f'https://example.com/{GITHUB_TOKEN}'), 1, '## Prior art')
+        word = 'hunter2hunter2'
+        for link in (f'https://example.com/{GITHUB_TOKEN}', f'https://example.com/log?token={word}',
+                     f'https://example.com/log?page=2&api_key={word}', f'https://example.com/log#secret={word}',
+                     f'https://reader:{word}@example.com/log'):
+            with self.subTest(link):
+                said = self.refused(READY.replace('https://example.com/log', link), 1, '## Prior art')
+                self.assertNotIn(word, said)
+                self.assertNotIn(GITHUB_TOKEN, said)
+
+    def test_a_secret_in_a_heading_is_never_printed(self):
+        text = er.secret_places(f'## {GITHUB_TOKEN}\n\npassword: hunter2hunter2\n')
+        self.assertEqual(text, ['a heading'])
 
     def test_words_and_links_that_are_no_secret(self):
         commit = '0123456789abcdef' * 2 + '01234567'
         links = ('https://example.com/' + 'a-long-path/' * 9 + 'end', f'https://github.com/o/r/blob/{commit}/shelf.py#L3',
-                 f'https://gist.github.com/o/{commit[:32]}')
+                 f'https://gist.github.com/o/{commit[:32]}', 'https://example.com/search?q=append+only+log&page=2')
         self.assertGreaterEqual(len(links[0]), 120)
         self.record(text=READY.replace('the form is enough', 'a row key and a page token').replace(
             'https://example.com/log', ' '.join(links)))
