@@ -34,10 +34,13 @@ Commands:
         batch, the merge joins osr-verify-<k>.json into one envelope (finding ids ver-<k>.<n>, the
         worst status) and refuses osr-verify.json beside them, a missing or extra batch, a grade
         outside its batch, an ok batch that leaves a requirement out and a not-applicable batch.
-        A requirement that an incomplete batch did not grade gives a ctl-ungraded should-fix. An
-        open ctl-lens row closes as resolved when its lens returns ok. A retry grades only the
+        A requirement that an incomplete batch did not grade gives a ctl-ungraded row: a should-fix
+        in a pass, a blocker in a retry. An open ctl-lens row closes as resolved when its lens
+        returns ok. A retry grades only the
         requirements below MET, replaces the matrix rows of the scenarios it grades and the
-        runs of the commands it reruns, and keeps the rest. When the last retry, RETRY_CAP of
+        runs of the commands it reruns, and keeps the rest. A retry that replaces a retry first drops
+        the grades, the matrix rows and the runs of the replaced one, and refuses when a live failed
+        run among them has no new run. When the last retry, RETRY_CAP of
         them, still asks for a change, the merge writes `## Escalation`. In the implementation
         phase with --base it writes `## Reviewed files`: each file of the change at the head with
         its content id, the change's review.md left out, `absent` for a removed file. In the plan
@@ -202,7 +205,7 @@ APPLY_ARTIFACTS = ('apply',)  # the implementation phase: the context files and 
 VERIFY_LENS = 'verify'  # the one agent of the implementation phase, and the lens of its controller rows
 REQUIREMENT_PLACE = ('review', 'requirement')  # the artifact and heading of a ctl-requirement row's location
 FAILED_GRADES = ('PARTIAL', 'NOT MET')  # the grades that give a ctl-requirement blocker
-RUN_LINE = re.compile(r'^- exit (\d+): `(.*)`$')  # a line of `## Verification runs`
+RUN_LINE = re.compile(r'^- exit (\d+): `(.*)`(?: \(round (\d+)\))?$')  # a line of `## Verification runs`; an older record names no round
 
 
 class Refusal(Exception):
@@ -426,22 +429,30 @@ def carried_matrix(text: str | None) -> list[dict]:
              'added': row.get('added', '')} for row in rows]
 
 
-def retry_matrix(text: str | None, graded: list[dict], change_root: Path) -> list[dict]:
-    """The coverage matrix of a retry: the rows of review.md, with each row that GRADED holds for the same scenario
-    in its place, then the new scenarios of GRADED. Refuses a review.md whose matrix does not parse."""
+def of_replaced_retry(round_cell: str, plan) -> bool:
+    """Whether ROUND_CELL, the round of a grade, a matrix row or a run in review.md, names the retry that PLAN replaces."""
+    return plan.kind == RETRY and plan.replaced is not None and round_cell == str(plan.number)
+
+
+def retry_matrix(text: str | None, graded: list[dict], change_root: Path, plan) -> tuple[list[dict], list[dict]]:
+    """The coverage matrix of the retry PLAN: the rows of review.md, with each row that GRADED holds for the same
+    scenario in its place, then the new scenarios of GRADED. Also returns the rows that leave with a replaced retry
+    and whose scenario GRADED does not hold. Refuses a review.md whose matrix does not parse."""
     try:
         rows = carried_matrix(text)
     except (ValueError, KeyError) as error:
         raise Refusal(f'{change_root / "review.md"}: the coverage matrix does not parse: {error}') from None
     new = {row['scenario']: row for row in graded}
-    kept = [new.pop(row['scenario'], row) for row in rows]
-    return kept + list(new.values())
+    lost = [row for row in rows if of_replaced_retry(row['added'], plan) and row['scenario'] not in new]
+    kept = [new.pop(row['scenario'], row) for row in rows if not of_replaced_retry(row['added'], plan)]
+    return kept + list(new.values()), lost
 
 
-def carried_runs(text: str | None) -> list[tuple[int, str]]:
-    """The runs of `## Verification runs` in review.md."""
+def carried_runs(text: str | None) -> list[tuple[int, str, str]]:
+    """The runs of `## Verification runs` in review.md, each with the round that recorded it, or '' without one."""
     body = section(text, '## Verification runs') if text else ''
-    return [(int(match[1]), match[2]) for line in body.splitlines() if (match := RUN_LINE.match(line.strip()))]
+    return [(int(match[1]), match[2], match[3] or '') for line in body.splitlines()
+            if (match := RUN_LINE.match(line.strip()))]
 
 
 def live_runs(old: list[tuple[int, str]], matrix: list[dict], commands: set[str]) -> list[tuple[int, str]]:
@@ -451,6 +462,18 @@ def live_runs(old: list[tuple[int, str]], matrix: list[dict], commands: set[str]
     return [(code, command) for code, command in old
             if code == 0 or ' '.join(command.split()) in commands
             or any(run_matches(command, key) for keys in groups for key in keys)]
+
+
+def refuse_lost_failures(replaced: list[tuple[int, str]], new: list[tuple[int, str]], matrix: list[dict],
+                         commands: set[str]) -> None:
+    """Refuse when a failed run of REPLACED, the runs of the replaced retry, is live in MATRIX and COMMANDS and NEW holds
+    no run of its command, since the failure then disappears."""
+    again = {command for _, command in new}
+    failed = [run for run in replaced if run[0] != 0 and run[1] not in again]
+    lost = [command for _, command in live_runs(failed, matrix, commands)]
+    if lost:
+        raise Refusal('the replaced retry recorded a failed run of each command below, and --runs holds no new run of it, '
+                      'so no review.md was written. Run each one again, then merge again:\n  ' + '\n  '.join(lost))
 
 
 def joined_runs(old: list[tuple[int, str]], new: list[tuple[int, str]]) -> list[tuple[int, str]]:
@@ -484,9 +507,9 @@ def failed_requirements(text: str | None, plan) -> list[str]:
 def graded_requirements(envelope: dict, change_root: Path, text: str | None, plan) -> list[dict]:
     """The rows of `## Requirements` after this round: one per delta requirement, in spec order. A pass takes every
     grade from ENVELOPE; a retry takes the grades of the requirements that failed and keeps the rows of review.md for
-    the rest. A MET grade with no evidence becomes NOT MET. An envelope that is not ok may leave a requirement out,
-    which reads as `not graded`. Refuses an ok envelope that leaves out a requirement of the round, and an entry for a
-    requirement outside it."""
+    the rest, but no row of a retry that it replaces. A MET grade with no evidence becomes NOT MET. An envelope that is
+    not ok may leave a requirement out, which reads as `not graded`. Refuses an ok envelope that leaves out a
+    requirement of the round, and an entry for a requirement outside it."""
     names = delta_requirements(change_root)
     asked = failed_requirements(text, plan) if plan.kind == RETRY else names
     entries = envelope.get('requirements') or []
@@ -506,7 +529,8 @@ def graded_requirements(envelope: dict, change_root: Path, text: str | None, pla
         graded[entry['requirement']] = {'requirement': entry['requirement'], 'grade': grade, 'reason': reason,
                                         'evidence': '; '.join(evidence_text(item) for item in entry['evidence']),
                                         'round': str(plan.number)}
-    kept = {row['requirement']: row for row in requirement_table(text)} if plan.kind == RETRY else {}
+    kept = {row['requirement']: row for row in requirement_table(text)
+            if not of_replaced_retry(row['round'], plan)} if plan.kind == RETRY else {}
     blank = {'grade': 'not graded', 'evidence': '', 'reason': f"osr-verify reported {envelope['status']}", 'round': str(plan.number)}
     return [graded.get(name) or kept.get(name) or dict(blank, requirement=name) for name in names]
 
@@ -812,9 +836,10 @@ def proof_table_rows(change_root: Path) -> list[dict]:
 
 def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[int], scenarios: list[str],
                     incomplete: list[tuple[str, str, int]], phase: str, ungraded: list[str] = (),
-                    unowned: set[str] = frozenset()) -> list[dict]:
+                    unowned: set[str] = frozenset(), kind: str = PASS) -> list[dict]:
     """The rows the controller adds. Each evidence quote names its subject (the scenario and its test, the command,
-    the lens and its status), so location() keys a controller row as it keys a lens row."""
+    the lens and its status), so location() keys a controller row as it keys a lens row. KIND is the kind of the round:
+    a retry grades only open work, so a requirement that it leaves ungraded is a blocker."""
     ctl: list[dict] = []
 
     def add(ident, lens, severity, category, claim, action, quote, consequence=PLAIN_CONSEQUENCE):
@@ -838,7 +863,7 @@ def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[
                 f'a verification run failed and matches no matrix row: exit {code}', 'map the run to a scenario or fix it', command)
     known = {row['scenario'] for row in rows}
     for name in ungraded:
-        add('ctl-ungraded', VERIFY_LENS, 'should-fix', 'ungraded', f"osr-verify left the requirement '{name}' ungraded",
+        add('ctl-ungraded', VERIFY_LENS, 'blocker' if kind == RETRY else 'should-fix', 'ungraded', f"osr-verify left the requirement '{name}' ungraded",
             'rerun the verify pass or the retry', name, consequence='')
     for scenario in scenarios:
         if scenario not in known and scenario not in unowned:
@@ -1224,7 +1249,8 @@ def render(change_root: Path, phase: str, head: str, statuses: dict[str, str], f
     not_run = [row for row in matrix if row.get('verified') == 'not-run']
     out += [f"- {cell(row['scenario'])}: {cell(row.get('reason', ''))}" for row in not_run] or (['Plan phase: no verification runs.'] if phase == 'plan' else ['None.'])
     out += ['', '## Verification runs', '']
-    out += [f'- exit {code}: `{command}`' for code, command in runs] or ['None.']
+    out += [f'- exit {code}: `{command}`' + (f' (round {recorded})' if (recorded := state['run_rounds'].get(command)) else '')
+            for code, command in runs] or ['None.']
     out += ['', '## Dropped', '']
     out += [f"- {row['src']} ({row['lens']}, confidence {row['confidence']}): {cell(row['claim'])}" for row in dropped] or ['None.']
     notes = [f'- {lens}: {cell(note)}' for lens, env in envelopes.items() for note in env.get('notes', [])]
@@ -1418,6 +1444,7 @@ def merge(args) -> int:
     kept, dropped = reread(envelopes, change_root, repo_root)
     findings = merge_findings(kept)
     runs = read_runs(Path(args.runs)) if args.runs and args.phase == 'implementation' else []
+    run_rounds = {command: str(round_no) for _, command in runs}
     requirements: list[dict] = []
     if args.phase == 'plan':
         rows_of_round = []  # the plan phase keeps no coverage matrix: spec_check.py maps each scenario to a task
@@ -1425,8 +1452,17 @@ def merge(args) -> int:
         verify = envelopes[VERIFY_LENS]
         graded = [dict(row, added=str(round_no)) for row in verify['matrix']]
         if plan.kind == RETRY:
-            rows_of_round = retry_matrix(text, graded, change_root)
-            runs = joined_runs(live_runs(carried_runs(text), rows_of_round, task_verify_commands(change_root)), runs)
+            rows_of_round, lost = retry_matrix(text, graded, change_root, plan)
+            commands = task_verify_commands(change_root)
+            replaced_runs, old = [], []
+            for code, command, recorded in carried_runs(text):
+                if of_replaced_retry(recorded, plan):
+                    replaced_runs.append((code, command))
+                else:
+                    old.append((code, command))
+                    run_rounds.setdefault(command, recorded)  # a run of this round has its number already
+            refuse_lost_failures(replaced_runs, runs, rows_of_round + lost, commands)
+            runs = joined_runs(live_runs(old, rows_of_round, commands), runs)
         else:
             rows_of_round = graded
         requirements = graded_requirements(verify, change_root, text, plan)
@@ -1437,7 +1473,7 @@ def merge(args) -> int:
     else:
         scenarios = delta_scenarios(change_root) if args.phase == 'implementation' else []
         ungraded, unowned = ungraded_scope(requirements, change_root) if args.phase == 'implementation' else ([], set())
-        ctl = controller_rows(matrix, runs, matched, scenarios, incomplete, args.phase, ungraded, unowned)
+        ctl = controller_rows(matrix, runs, matched, scenarios, incomplete, args.phase, ungraded, unowned, plan.kind)
         ctl += requirement_rows(requirements)
         ctl += proof_row_findings(unproven_rows(matrix, change_root)) if args.phase == 'implementation' else []
         ctl += unasked_rows(envelopes.get(INTENT_LENS), change_root)
@@ -1485,7 +1521,7 @@ def merge(args) -> int:
             print(f'no Reviewed files record: {error}', file=sys.stderr)
     state = {'reviewed': reviewed, 'ledger': ledger, 'round': round_no, 'next_id': next_id, 'repeats': repeats,
              'rounds': rounds, 'judge': judged, 'requirements': requirements, 'escalation': escalation,
-             'plan_skipped': plan_skipped(rounds),
+             'plan_skipped': plan_skipped(rounds), 'run_rounds': run_rounds,
              'proofs': proof_table_rows(change_root) if args.phase == 'implementation' else []}
     if args.phase == 'plan':
         state['questions'] = questions_lines(envelopes, spec) if envelopes else kept_lines(text, '## Questions')

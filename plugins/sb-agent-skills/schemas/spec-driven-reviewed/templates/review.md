@@ -102,6 +102,9 @@ of the current command of each proof task. -->
 
 ## Verification runs
 
+<!-- One line per run: - exit <code>: `<command>` (round <n>). The round is the one that recorded the run, and a retry
+keeps it for a run that it carries. An older record names no round. -->
+
 ## Dropped
 
 ## Lens notes

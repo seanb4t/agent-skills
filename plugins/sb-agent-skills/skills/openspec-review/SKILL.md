@@ -297,6 +297,11 @@ leaves `ctl-absent` and `ctl-ungraded` rows. They need no disposition before
 a verify pass or retry either. The merge resolves each one that it does not
 raise again, and its basis says why.
 
+In a retry, a `ctl-ungraded` row is a `blocker`, because a retry grades only
+open work. `decide` recommends `fix` for it, but there is nothing to commit.
+Do not triage the row. Start `osr-verify` again at the same head, then merge
+the complete envelope, which replaces the round.
+
 If one fails, restart that agent once with the checker output appended
 to its prompt. If it fails again, leave the envelope out. The merge then
 refuses, and that refusal is the review's result.
@@ -383,6 +388,12 @@ reason has 10 or more characters, and `## Rounds` records it.
 The merge keeps every row in `## Ledger` with a stable `R-<n>` id across
 rounds. A merge at the phase, head and artifact digest of the latest round
 replaces that round.
+
+A merge that replaces a retry uses no grade, no matrix row and no run of that
+retry. So the runs file of the new merge must hold each run again. If a command
+failed in the replaced retry and still counts, and the runs file holds no run of
+it, the merge exits 2 and names the command. Run the command, add its line to the
+runs file, and merge again.
 
 The archive gate compares content. Take each file of `## Reviewed files`,
 each file of the change and each file under the change root. If one holds

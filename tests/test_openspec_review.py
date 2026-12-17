@@ -4296,7 +4296,8 @@ class VerifyTests(RoundsBase):
         b, _ = self.old_record()
         self.ok(self.gap_retry(b, self.FILLED[0], ([], [], 'partial')))
         self.assertEqual(self.requirements()[self.HELP]['grade'], 'not graded')
-        self.assertEqual(len([row for row in self.rows() if 'ungraded' in row[4] and self.HELP in row[4]]), 1)
+        self.assertEqual([row[2] for row in self.rows() if 'ungraded' in row[4] and self.HELP in row[4]], ['blocker'])
+        self.assertEqual(self.front()['verdict'], 'changes-requested')
 
     def test_partial_retry_keeps_failing_grade(self):
         b = self.gap_pass(second=[grade(requirement=self.HELP, word='NOT MET', evidence=(), reason='no help')],
@@ -4598,7 +4599,7 @@ class VerifyTests(RoundsBase):
         b = self.code(20)
         self.ok(self.triage(ident, 'fixed', '--evidence', b))
         self.ok(self.round_at(b, grades=[], runs=('0 check 1.1',)))
-        self.assertIn('- exit 1: `check 1.2`', self.run_lines())
+        self.assertIn('- exit 1: `check 1.2` (round 1)', self.run_lines())
         unknown, = [row for row in self.table('Coverage matrix') if row['scenario'] == 'Unknown flag']
         self.assertEqual(unknown['verified'], 'fail')
 
@@ -4606,7 +4607,7 @@ class VerifyTests(RoundsBase):
         ident = self.carried_pass('rg -n old tool/version.py', extra_runs=('0 uname -a',))
         b = self.fix_tasks(ident, 'rg -n new tool/version.py')
         self.ok(self.round_at(b, grades=[], runs=(*self.RUNS, '0 rg -n new tool/version.py')))
-        self.assertIn('- exit 0: `uname -a`', self.run_lines())
+        self.assertIn('- exit 0: `uname -a` (round 1)', self.run_lines())
         self.assertFalse(any('rg -n old' in line for line in self.run_lines()), self.run_lines())
 
     def test_carried_run_replaced_by_rerun(self):
@@ -4615,8 +4616,145 @@ class VerifyTests(RoundsBase):
         self.ok(self.round_at(b, grades=[], runs=(*self.RUNS, '0 rg -n flag tool/version.py')))
         flag = [line for line in self.run_lines() if 'rg -n flag tool/version.py' in line]
         self.assertEqual(len(flag), 1, self.run_lines())
-        self.assertEqual(flag, ['- exit 0: `rg -n flag tool/version.py`'])
+        self.assertEqual(flag, ['- exit 0: `rg -n flag tool/version.py` (round 2)'])
         self.assertEqual(self.ledger()[ident]['disposition'], 'resolved')
+
+    # ---- a retry that replaces a retry keeps nothing that the replaced one wrote
+
+    FLAG_COMMAND = 'rg -n flag tool/version.py'
+
+    def two_requirements(self, help_word='NOT MET', matrix=None, runs=RUNS, status='ok'):
+        """Round 1 at A grades the honest requirement NOT MET and the help requirement HELP_WORD (None: no grade), with
+        MATRIX and RUNS. A commit B fixes the ctl-requirement rows. tasks.md verifies with FLAG_COMMAND. Returns B."""
+        (self.change / 'tasks.md').write_text(
+            f'# Tasks\n\n## 1. Work\n\n- [ ] 1.1 Check the flag. Verify with `{self.FLAG_COMMAND}`. Covers: none\n')
+        self.a = self.add_capability('other', self.HELP)
+        grades = [grade(word='NOT MET', evidence=(), reason='no flag is parsed')]
+        if help_word == 'MET':
+            grades.append(grade(requirement=self.HELP))
+        elif help_word:
+            grades.append(grade(requirement=self.HELP, word=help_word, evidence=(), reason='no help'))
+        self.ok(self.round_at(self.a, grades=grades, matrix=[*MATRIX, self.HELP_ROW] if matrix is None else matrix,
+                              status=status, gaps=['ran out'] if status != 'ok' else (), runs=runs))
+        b = self.code(20)
+        self.ok(self.triage(*[row[0] for row in self.rows() if 'is NOT MET' in row[4]], 'fixed', '--evidence', b))
+        return b
+
+    def replace(self, head, **given):
+        """A merge that replaces the retry of round 2 at HEAD."""
+        result = self.ok(self.round_at(head, **given))
+        self.assertIn('round 2 (replaced)', result.stdout)
+        self.assertEqual(self.last_round()['kind'], 'retry')
+
+    def refused_lost(self, head, command, **given):
+        before = self.review()
+        self.refused(self.round_at(head, **given), '--runs holds no new run of it', command)
+        self.assertEqual(self.review(), before)
+
+    def both(self):
+        return [grade(), grade(requirement=self.HELP)]
+
+    def scenarios(self):
+        return {row['scenario']: row for row in self.table('Coverage matrix')}
+
+    def test_rerun_drops_grade(self):
+        b = self.two_requirements()
+        self.ok(self.round_at(b, grades=self.both(), matrix=[*MATRIX, self.HELP_ROW]))
+        self.assertEqual(self.requirements()[self.HELP]['grade'], 'MET')
+        for run in ('the first rerun', 'the second rerun'):
+            with self.subTest(run):
+                self.replace(b, grades=[grade()], matrix=MATRIX, status='partial', gaps=['ran out'])
+                self.assertEqual(self.requirements()[self.HELP]['grade'], 'not graded')
+                self.assertNotIn(self.HELP_ROW['scenario'], self.scenarios())
+                row, = [row for row in self.rows() if 'ungraded' in row[4]]
+                self.assertIn(self.HELP, row[4])
+                self.assertEqual((row[2], self.ledger()[row[0]]['disposition']), ('blocker', ''))
+                self.assertEqual(self.front()['verdict'], 'changes-requested')
+
+    def test_rerun_drops_matrix_row(self):
+        b = self.two_requirements(help_word='MET', matrix=[MATRIX[0], self.HELP_ROW])
+        self.ok(self.round_at(b, grades=[grade()], matrix=MATRIX))
+        self.assertIn('Unknown flag', self.scenarios())
+        self.replace(b, grades=[grade()], matrix=[MATRIX[0]])
+        self.assertNotIn('Unknown flag', self.scenarios())
+        absent, = [row for row in self.rows() if 'has no matrix row' in row[4]]
+        self.assertIn('Unknown flag', absent[4])
+        self.assertEqual(self.ledger()[absent[0]]['disposition'], '')
+
+    def test_rerun_keeps_earlier_round(self):
+        b = self.two_requirements(help_word='MET')
+        self.ok(self.round_at(b, grades=[grade()], matrix=MATRIX))
+        self.replace(b, grades=[grade()], matrix=MATRIX)
+        row = self.requirements()[self.HELP]
+        self.assertEqual((row['grade'], row['round']), ('MET', '1'))
+        self.assertEqual(self.scenarios()[self.HELP_ROW['scenario']]['added'], '1')
+
+    def test_run_names_its_round(self):
+        b = self.two_requirements(help_word='MET', runs=('0 uname -a',))
+        self.ok(self.round_at(b, grades=[grade()], runs=self.RUNS))
+        self.assertEqual(self.run_lines(), ['- exit 0: `uname -a` (round 1)', '- exit 0: `check 1.1 1.2` (round 2)'])
+
+    def test_run_without_round_kept(self):
+        b = self.two_requirements(help_word='MET', runs=(*self.RUNS, '0 uname -a'))
+        self.ok(self.round_at(b, grades=[grade()]))
+        path = self.change / 'review.md'
+        path.write_text(re.sub(r'(?m)^(- exit \d+: `.*`) \(round \d+\)$', r'\1', path.read_text()))
+        self.assertIn('- exit 0: `uname -a`', self.run_lines())
+        self.replace(b, grades=[grade()])
+        self.assertIn('- exit 0: `uname -a`', self.run_lines())
+
+    def test_run_command_like_a_round(self):
+        command = 'check `x` (round 2)'
+        b = self.two_requirements(help_word='MET', runs=(*self.RUNS, f'0 {command}'))
+        self.ok(self.round_at(b, grades=[grade()]))
+        self.replace(b, grades=[grade()])
+        self.assertIn(f'- exit 0: `{command}` (round 1)', self.run_lines())
+
+    def test_rerun_drops_passed_run(self):
+        b = self.two_requirements(help_word='MET', runs=('0 check 1.1',))
+        self.ok(self.round_at(b, grades=[grade()], matrix=[], runs=('0 check 1.1', '0 check 1.2')))
+        self.assertEqual(self.scenarios()['Unknown flag']['verified'], 'pass')
+        self.replace(b, grades=[grade()], matrix=[], runs=('0 check 1.1',))
+        self.assertFalse([line for line in self.run_lines() if 'check 1.2' in line])
+        self.assertEqual(self.scenarios()['Unknown flag']['verified'], 'not-run')
+
+    def test_rerun_refuses_lost_task_failure(self):
+        b = self.two_requirements(help_word='MET')
+        self.ok(self.round_at(b, grades=[grade()], runs=(*self.RUNS, f'1 {self.FLAG_COMMAND}')))
+        self.refused_lost(b, self.FLAG_COMMAND, grades=[grade()], runs=self.RUNS)
+
+    def test_rerun_refuses_lost_row_and_run(self):
+        b = self.two_requirements(help_word=None, matrix=MATRIX, status='partial')
+        row = dict(self.HELP_ROW, covered_by='9.9')
+        self.ok(self.round_at(b, grades=self.both(), matrix=[*MATRIX, row], runs=(*self.RUNS, '1 check 9.9')))
+        self.refused_lost(b, 'check 9.9', grades=[grade()], matrix=MATRIX, status='partial', gaps=['ran out'])
+
+    def test_rerun_refuses_lost_run_of_kept_row(self):
+        b = self.two_requirements(help_word='MET')
+        self.ok(self.round_at(b, grades=[grade()], matrix=[], runs=('0 check 1.1', '1 check 1.2')))
+        self.assertEqual(self.scenarios()['Unknown flag']['added'], '1')
+        self.refused_lost(b, 'check 1.2', grades=[grade()], matrix=[], runs=('0 check 1.1',))
+
+    def test_rerun_with_another_test(self):
+        b = self.two_requirements()
+        first, second = (dict(self.HELP_ROW, covered_by=name) for name in ('9.9', '8.8'))
+        self.ok(self.round_at(b, grades=self.both(), matrix=[*MATRIX, first], runs=(*self.RUNS, '1 check 9.9')))
+        self.replace(b, grades=self.both(), matrix=[*MATRIX, second], runs=(*self.RUNS, '0 check 8.8'))
+        self.assertFalse([line for line in self.run_lines() if '9.9' in line])
+
+    def test_rerun_keeps_earlier_runs(self):
+        b = self.two_requirements(help_word='MET', runs=(*self.RUNS, '0 uname -a', f'1 {self.FLAG_COMMAND}'))
+        self.ok(self.round_at(b, grades=[grade()]))
+        self.replace(b, grades=[grade()])
+        for line in ('- exit 0: `uname -a` (round 1)', f'- exit 1: `{self.FLAG_COMMAND}` (round 1)'):
+            self.assertIn(line, self.run_lines())
+
+    def test_rerun_repeats_failed_run(self):
+        b = self.two_requirements(help_word='MET')
+        self.ok(self.round_at(b, grades=[grade()], runs=(*self.RUNS, f'1 {self.FLAG_COMMAND}')))
+        self.replace(b, grades=[grade()], runs=(*self.RUNS, f'0 {self.FLAG_COMMAND}'))
+        self.assertEqual([line for line in self.run_lines() if self.FLAG_COMMAND in line],
+                         [f'- exit 0: `{self.FLAG_COMMAND}` (round 2)'])
 
     def test_retry_needs_a_new_commit(self):
         self.ok(self.round_at(self.a, grades=[grade(word='NOT MET', evidence=(), reason='no flag')]))
