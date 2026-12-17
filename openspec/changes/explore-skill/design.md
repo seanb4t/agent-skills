@@ -217,7 +217,7 @@ OpenSpec 2.3.0 reads `lifecycle` from `openspec/config.yaml`. `openspec-review-s
 
 | hook | action | instruction |
 |---|---|---|
-| `change.create.before` | `explore-before-create` | In Claude Code, run `/sb-agent-skills:explore` for this change, if no open record has its name. In another agent, go on. |
+| `change.create.before` | `explore-before-create` | In Claude Code, run `/sb-agent-skills:explore` for this change, if no open or ready record has its name. In another agent, go on. |
 | `change.create.completed` | `explore-adopt` | Adopt the ready record into the new change. |
 
 A scratch project on 2026-12-16 returned both actions from `openspec instructions create --json`. The propose command of OpenSpec handles the first before it creates a file, and the second before it writes an artifact. The record is outside the repository, so the first action breaks no rule of OpenSpec.
@@ -240,7 +240,7 @@ A version is its first three numbers. A generated file with no version that can 
 
 A hook cannot open a question. It can add context before the first prompt ([hook documentation](https://code.claude.com/docs/en/hooks)), so it tells the session to call `AskUserQuestion` as its first action, with the outdated parts and the answers "Update now" and "Not in this session". The `systemMessage` line shows the same to the operator, if the session does not ask. A run with no question tool, such as `claude -p`, prints the line and goes on.
 
-- On a yes, the session runs `openspec-review-setup`. It runs `openspec update --dry-run` first, and stops when a file that the update writes has an uncommitted edit. It then runs `openspec update`, `install-schema` and the edit of the lifecycle actions, shows the diff and commits nothing. If the installed OpenSpec is older than 2.3.0, it says so and stops, because an update then writes the old files again.
+- On a yes, the session runs `openspec-review-setup`. It runs `openspec update --dry-run` first, and stops when a file that the update writes has an uncommitted edit. OpenSpec 2.4 can also keep its skills in the home directory, for all projects, so the session asks before the update changes a file there. It stops too when the dry run says `asks`, because the update then has a question for a person. It then runs `openspec update`, `install-schema` and the edit of the lifecycle actions, shows the diff and commits nothing. If the installed OpenSpec is older than 2.3.0, it says so and stops, because an update then writes the old files again.
 - On a no, the session runs `decline --session <id>`. The record is a file under `openspec-setup/` of the state directory, and `decline` deletes records older than 30 days. The explore skill runs `status` with the id of its session, so it does not ask again either.
 
 The hook asks only for the source `startup`. The event `clear` starts with a new context in the same sitting, so a question there repeats one that the operator just answered.
