@@ -111,9 +111,9 @@ class AgentCase(unittest.TestCase):
         self.record.write_text(RECORD)
         self.runs = self.home / 'runs'
 
-    def run_script(self, *args):
+    def run_script(self, *args, env=None):
         result = subprocess.run([sys.executable, str(SCRIPT), '--state-dir', str(self.state), *map(str, args)],
-                                cwd=self.repo, capture_output=True, text=True, timeout=60, env=dict(os.environ))
+                                cwd=self.repo, capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})})
         self.assertNotIn('Traceback', result.stderr)
         return result.returncode, result.stdout, result.stderr
 
@@ -530,6 +530,38 @@ class ArbiterTests(DebateCase):
             self.assertIn(word, self.check(self.args('arbiter'), message, sheet(*rows))[1][0])
         self.brief(*self.args('arbiter'))
         self.assertEqual(self.check(self.args('arbiter'), message, sheet(good, (score(1, 5), score(5, claims=['B-2']))))[0], 0)
+
+
+class ClaimTests(DebateCase):
+    def claims(self, answers=None):
+        """The printed lines, with a judge that gives ANSWERS in turn and is then unavailable, or with no judge."""
+        judge = self.tmp / 'judge'
+        (self.tmp / 'answers').write_text(json.dumps(answers or []))
+        judge.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+path = pathlib.Path({str(self.tmp / 'answers')!r})
+left = json.loads(path.read_text())
+if not left:
+    print('JUDGE_UNAVAILABLE (timeout)')
+    sys.exit(3)
+path.write_text(json.dumps(left[1:]))
+print(json.dumps({{'probability': left[0], 'cost_usd': 0.001}}))
+""")
+        judge.chmod(0o755)
+        code, out, err = self.run_script('claims', 'shelf-log', '--debate', '1',
+                                         env={'SB_AGENT_SKILLS_JUDGE': '' if answers is None else str(judge)})
+        self.assertEqual(code, 0, err)
+        return out.splitlines()
+
+    def test_the_weakest_claim_comes_first(self):
+        self.rebuttals()
+        self.assertEqual(self.claims([0.9, 0.2]), ['B-1 0.20 claim B-1', 'A-1 0.90 claim A-1', 'judge: 2 questions, 0.002 USD'])
+
+    def test_each_disputed_claim_is_there_with_no_answer(self):
+        self.rebuttals()
+        self.assertEqual(self.claims(), ['A-1 - claim A-1', 'B-1 - claim B-1', 'judge not configured'])
+        self.assertEqual(self.claims([0.9]), ['A-1 0.90 claim A-1', 'B-1 - claim B-1',
+                                             'judge: 1 questions, 0.001 USD, stopped: judge unavailable (timeout)'])
 
 
 class RulingTests(DebateCase):

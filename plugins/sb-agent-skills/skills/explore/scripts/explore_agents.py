@@ -14,6 +14,8 @@ Commands:
 
   debate NAME MOTION       check the motion in the JSON file MOTION, start a debate with it, and print its directory. With
                            --debate N, replace the motion of debate N before its first opening passed
+  claims NAME --debate N   print each disputed claim as `<id> <probability> <claim>`, and the claim whose evidence the judge
+                           trusts least comes first. With no answer of a judge, the probability is `-`
   ruling NAME --debate N   compute the ruling from the checked sheet of the arbiter
 
 ROLE is `options` (with --choice C<n>), `attacker`, `opening` or `rebuttal` (with --debate N --side A|B), or `arbiter` (with
@@ -47,7 +49,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from explore_record import (  # noqa: E402
-    Record, Refused, SKILLS, blank, load_module, read_record, record_path, squash, suite,
+    Record, Refused, SKILLS, ask_each, blank, load_module, read_record, record_path, squash, suite,
 )
 
 gate = load_module('evidence_gate', SKILLS / 'evidence-contract/scripts/evidence_gate.py')
@@ -268,6 +270,25 @@ def claim_marks(openings: dict, rebuttals: dict, marks) -> dict[str, str]:
     if problems:
         raise Refused('; '.join(problems), 1)
     return found | {row['claim']: row['mark'] for row in marks}
+
+
+SUPPORTS = 'Does this evidence show that this claim is true?'
+
+
+def claims(directory: Path, judge: Path | None) -> int:
+    motion_of(directory)
+    openings = {side: passed(directory, f'opening-{side}') for side in SIDES}
+    disputed = {answer['claim'] for side in SIDES for answer in passed(directory, f'rebuttal-{side}')['answers']
+                if answer['answer'] == 'dispute'}
+    rows = sorted((claim for side in SIDES for claim in openings[side]['claims'] if claim['id'] in disputed),
+                  key=lambda claim: (claim['id'][0], int(claim['id'][2:])))
+    found, line = ask_each([(claim['id'], SUPPORTS, [f'Claim: {claim["claim"]}', f'Evidence: {claim["evidence"]}'])
+                            for claim in rows], judge)
+    for claim in sorted(rows, key=lambda claim: found.get(claim['id'], 2)):
+        probability = f'{found[claim["id"]]:.2f}' if claim['id'] in found else '-'
+        print(f'{claim["id"]} {probability} {squash(claim["claim"])}')
+    print(line)
+    return 0
 
 
 def shown_total(low: int, high: int) -> str:
@@ -583,6 +604,10 @@ def main(argv=None) -> int:
     sub.add_argument('name')
     sub.add_argument('motion', type=Path, help='the JSON file of the motion')
     sub.add_argument('--debate', type=int, help='the number of a debate with no opening, to replace its motion')
+    sub = commands.add_parser('claims', help='print the disputed claims in the order to check them')
+    sub.add_argument('name')
+    sub.add_argument('--debate', type=int, required=True, help='the number of the debate')
+    sub.add_argument('--judge', type=Path, help=f'the judge command (default ${suite.JUDGE_VARIABLE})')
     sub = commands.add_parser('ruling', help='compute the ruling of a debate')
     sub.add_argument('name')
     sub.add_argument('--debate', type=int, required=True, help='the number of the debate')
@@ -593,6 +618,8 @@ def main(argv=None) -> int:
         runs = path.parent / 'runs'
         if args.command == 'debate':
             return debate(runs, args.motion, args.debate)
+        if args.command == 'claims':
+            return claims(debate_dir(runs, args.debate), args.judge)
         if args.command == 'ruling':
             return ruling(debate_dir(runs, args.debate))
         run = run_of(args, runs)
