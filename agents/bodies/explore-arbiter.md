@@ -32,7 +32,9 @@ Give each side a score for each criterion, as an integer.
 - `high`: the score when each `unresolved` claim that you cite is true.
 - If you cite no `unresolved` claim, `low` and `high` are equal.
 - `claims`: the ids of the claims that decide the score, from either side. If
-  no claim does, write `["none"]`, and say why in `reason`.
+  no claim does, write `["none"]`, and say why in `reason`. If the only
+  claim of a side is struck, its list is `["none"]`, and `reason` names the
+  struck claim.
 - `reason`: how the claims lead to the score, in one or two sentences.
 
 Score each criterion alone. Do not add up the scores, and do not name a winner.

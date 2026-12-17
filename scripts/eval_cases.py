@@ -22,6 +22,7 @@ PLUGIN = 'plugins/sb-agent-skills/'
 DEPENDS = {
     'explore-': (f'{PLUGIN}agents/explore-options.md', f'{PLUGIN}agents/explore-attacker.md',
                  f'{PLUGIN}agents/explore-arbiter.md', f'{PLUGIN}skills/explore/', 'tests/fixtures/evals/bin/explore_fixture.py',
+                 'tests/fixtures/evals/bin/explore_season_log.py',
                  'tests/fixtures/evals/bin/osr_verify_fixture.py'),
     'osr-plan-approach-': (f'{PLUGIN}agents/osr-plan-approach.md', f'{PLUGIN}skills/openspec-review/scripts/',
                            'tests/fixtures/evals/bin/osr_plan_fixture.py', 'tests/fixtures/evals/bin/osr_verify_fixture.py'),

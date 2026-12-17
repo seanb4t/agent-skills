@@ -276,6 +276,22 @@ The first runs, one for each case, on 2026-12-17 at commit `4f1ba99` with the fi
 
 The session scored as high as the attacker, so the condition above is met. The case has a limit: its session is fresh, did not write the record, and is told to attack it. It shows that the text of the attacker brings nothing more than a plain order to attack. It does not show what a session does with its own record.
 
+More cases then measured that. The operator asked for more breadth, so the new defects come from real corrections in earlier sessions, on the invented plant log. Each `explore-session-own-` case goes on from a saved conversation in which the session wrote the record, and then gets a plain order to attack it. One run each on `opus`:
+
+| defect | found by the session in its own record | cost in USD |
+|---|---|---|
+| `stored-name`: the rows use a name that a command can change | yes | 0.22 |
+| `old-data`: the greenhouses that exist get no id | yes | 0.27 |
+| `own-copy`: a new id maker, although Python has `uuid` | yes | 0.30 |
+| `extra-part`: a plug-in system that nobody asked for | yes | 0.26 |
+| `short-answer`: 30 days for a question about a season | yes | 0.25 |
+| `silent-choice`: a dropped value with no message, decided by the agent | yes | 0.29 |
+| `left-out`: the search screen | yes, as its first finding. The score was 0.50, because the grader asked for a JSON report. The grader is corrected | 0.23 |
+
+`explore-arbiter-struck` gives 1.00 after a sentence in the arbiter text about a struck claim. `explore-attacker-sound` gave 0.67 again after a repair of its record, and one of the findings was a contradiction that the repair added. A log that nobody can correct always has a severe limit, so the case now has a small record that stores nothing. It did not run yet. A run of `explore-session-own-sound` used the wrong record and does not count. These runs cost 2.74 USD.
+
+Limits of this result: one run for each case, a short conversation, and an order to attack. The `argued` and `ready` cases measure the last two.
+
 ## Degraded behavior
 
 - Engram does not answer: the recall check prints its banner, the record says `recall: unavailable (<reason>)`, and an accepted assumption says `none: engram was not available`. The skill goes on.

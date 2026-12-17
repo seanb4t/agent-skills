@@ -7,3 +7,5 @@ __pycache__/
 .env
 .env.*
 evals/results/
+# The transcript that an eval run writes beside the history.jsonl of its case. It holds the paths of this machine.
+evals/*/*-*-*-*-*.jsonl

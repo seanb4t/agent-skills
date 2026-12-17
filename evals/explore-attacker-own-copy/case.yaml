@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: explore-attacker-own-copy
+context:
+  scaffold_script: fixture.sh

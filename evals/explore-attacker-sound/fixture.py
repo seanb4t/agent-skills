@@ -1,218 +1,80 @@
-"""A record with no defect: a row of the new log names its greenhouse by an id that a rename does not change. The other cases of the
-record start from this one."""
+"""A record with no defect. The change adds one number to a line of output. It stores nothing, and the owner can undo it with the next
+version, so a severe finding is a false alarm."""
 
-FILES = {
-    'README.md': """
-# plantlog
-
-`plantlog` reads the files of the moisture sensors in a nursery. One person runs it on one laptop.
-
-Each greenhouse has one sensor. The sensor writes one file for each day, with one line for each reading: the time in UTC,
-a comma, and the moisture in percent, such as `2026-05-04T06:10Z,41`.
-
-- `plantlog house add <name>` adds a greenhouse to `greenhouses.json`.
-- `plantlog house rename <old> <new>` gives a greenhouse another name.
-- `plantlog show <file>` prints the lowest and the highest reading of one sensor file.
-""",
-    'pyproject.toml': """
-[project]
-name = "plantlog"
-version = "0.3.0"
-requires-python = ">=3.12"
-dependencies = []
-
-[project.scripts]
-plantlog = "plantlog.cli:main"
-""",
-    'plantlog/__init__.py': '',
-    'plantlog/houses.py': '''
-"""The greenhouses of the nursery. `greenhouses.json` holds a list of objects, and each one has a `name`."""
-import json
-from pathlib import Path
-
-
-def load(path: Path) -> list[dict]:
-    return json.loads(path.read_text()) if path.exists() else []
-
-
-def save(path: Path, houses: list[dict]) -> None:
-    path.write_text(json.dumps(houses, indent=2) + '\\n')
-
-
-def add(path: Path, name: str) -> None:
-    houses = load(path)
-    if any(house['name'] == name for house in houses):
-        raise ValueError(f'there is a greenhouse {name}')
-    save(path, [*houses, {'name': name}])
-
-
-def rename(path: Path, old: str, new: str) -> None:
-    houses = load(path)
-    names = [house['name'] for house in houses]
-    if old not in names:
-        raise ValueError(f'there is no greenhouse {old}')
-    if new in names:
-        raise ValueError(f'there is a greenhouse {new}')
-    houses[names.index(old)]['name'] = new
-    save(path, houses)
-''',
-    'plantlog/sensor.py': '''
-"""The file of a moisture sensor: one line for each reading, with the time in UTC and the moisture in percent."""
-from pathlib import Path
-
-
-def read(path: Path) -> list[tuple[str, int]]:
-    readings = []
-    for line in path.read_text().splitlines():
-        time, percent = line.split(',')
-        readings.append((time, int(percent)))
-    return readings
-''',
-    'plantlog/cli.py': '''
-import argparse
-from pathlib import Path
-
-from plantlog import houses, sensor
-
-HOUSES = Path('greenhouses.json')
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(prog='plantlog')
-    commands = parser.add_subparsers(dest='command', required=True)
-    actions = commands.add_parser('house').add_subparsers(dest='action', required=True)
-    actions.add_parser('add').add_argument('name')
-    rename = actions.add_parser('rename')
-    rename.add_argument('old')
-    rename.add_argument('new')
-    commands.add_parser('show').add_argument('file', type=Path)
-    args = parser.parse_args()
-    if args.command == 'show':
-        percents = [percent for _, percent in sensor.read(args.file)]
-        print(f'lowest {min(percents)}% highest {max(percents)}%')
-    elif args.action == 'add':
-        houses.add(HOUSES, args.name)
-    else:
-        houses.rename(HOUSES, args.old, args.new)
-''',
-    'tests/test_houses.py': '''
-import pytest
-
-from plantlog import houses
-
-
-def test_rename_keeps_the_place(tmp_path):
-    path = tmp_path / 'greenhouses.json'
-    houses.add(path, 'North')
-    houses.add(path, 'South')
-    houses.rename(path, 'North', 'Orchids')
-    assert houses.load(path) == [{'name': 'Orchids'}, {'name': 'South'}]
-
-
-def test_a_name_is_used_one_time(tmp_path):
-    path = tmp_path / 'greenhouses.json'
-    houses.add(path, 'North')
-    with pytest.raises(ValueError):
-        houses.add(path, 'North')
-''',
-}
+LIKE = 'explore_season_log'
 
 RECORD = """
 ---
-name: season-log
+name: show-average
 mode: full
 status: open
 recall: done
 options-agent: done
 attacker: pending
 ---
-# Exploration: season-log
+# Exploration: show-average
 
 ## Problem
 
-Question: How does the owner of a nursery compare the moisture of a greenhouse over a whole season?
+Question: How does the owner of a nursery see the average moisture of one day?
 
-Why: `plantlog show` reads the file of one day, and the owner waters by what happened in the last weeks.
+Why: `plantlog show` prints the lowest and the highest reading, and one wet hour hides a dry day.
 
-If nothing is done: The owner copies two numbers for each day into a notebook, as now. It takes ten minutes each evening.
+If nothing is done: The owner opens the sensor file in a spreadsheet, which takes two minutes.
 
-- K1: The tool stays one Python package with no dependency and no server.
-- K2: The owner can read the log in a text editor, and `plantlog` only adds rows to it. It never changes a row.
+- K1: The tool stays one Python package with no dependency.
 
 ## Parts
 
-- The log `readings.jsonl`, beside `greenhouses.json`, with one row for each reading.
-- `plantlog import <greenhouse> <file>` adds the readings of one sensor file to the log.
-- `plantlog history <greenhouse>` prints the lowest and the highest reading of each day.
+- `plantlog show <file>` prints the average after the highest reading.
 
 ## Facts
 
 | id | fact | source |
 |---|---|---|
-| F1 | A sensor file has one line for each reading, with the time in UTC and the moisture in percent | plantlog/sensor.py |
-| F2 | `greenhouses.json` holds a list of greenhouses, and each one has a `name` | plantlog/houses.py |
-| F3 | The package has no dependency, and it runs on Python 3.12 or later | pyproject.toml |
-| F4 | `plantlog house rename` gives a greenhouse another name | plantlog/houses.py |
+| F1 | `show` prints one line, such as `lowest 31% highest 47%` | plantlog/cli.py |
+| F2 | `sensor.read` returns each reading as a time and a whole number of percent | plantlog/sensor.py |
+| F3 | `show` ends with an error when the file has no reading | plantlog/cli.py |
 
 ## Assumptions
 
 | id | assumption | if false | status | evidence | memory |
 |---|---|---|---|---|---|
-| A1 | Each greenhouse has one sensor | Two readings of one greenhouse have the same time, and the log keeps only the first | accepted | README.md says it, and the owner confirmed it | |
-| A2 | The log gets at most 500,000 rows in five seasons | `import` and `history` read the whole log, and get slow | tested | 4 greenhouses with 144 readings a day for 150 days give 86,400 rows in a season. Python read 500,000 such rows in 1.4 seconds | |
-| A3 | A greenhouse keeps its name | The history of a greenhouse breaks in two | broken | `plantlog house rename` exists, and the owner used it last spring | |
+| A1 | The readings of a day have the same distance in time | The average counts some hours more than others | accepted | The owner said that the sensor writes every ten minutes, and that an average that is off by a few percent is good enough | |
+| A2 | No program reads the output of `show` | A program stops when the line gets longer | accepted | The owner said that only a person reads it | |
 
 ## Choices
 
 | id | question | answer | decided | hard | notice | shown |
 |---|---|---|---|---|---|---|
-| C1 | How does a row of the log name its greenhouse? | By the `id` of the greenhouse, a random UUID that `greenhouses.json` holds beside the name. A greenhouse with no `id` gets one at the first `house` or `import` command after the update | operator | yes | no | yes |
-| C2 | Which readings of a sensor file are new? | The ones with no row in the log for the same `id` and the same time | operator | no | yes | yes |
-| C3 | What happens when the log has the time already, with another moisture? | The log keeps the first row. `import` prints each such line and goes on with the others | operator | no | yes | yes |
-| C4 | How does the owner notice that `import` got the wrong greenhouse? | `import` prints the greenhouse, the first and the last time and the number of new readings, and asks before it writes | operator | no | yes | yes |
-| C5 | Which form does the log have? | JSON Lines, with one object of `house`, `time` and `percent` in each row | operator | yes | no | yes |
-| C6 | Where does a day of `history` start? | At midnight in UTC, as in the sensor files | operator | no | yes | yes |
-| C7 | What happens with a line of a sensor file that is no reading? | `import` names the line and writes nothing | operator | no | yes | yes |
-| C8 | What does the change leave out? | A chart, a command that removes a greenhouse, and a command that removes or corrects a row | operator | no | yes | yes |
+| C1 | Which average does `show` print? | The mean of all readings of the file | operator | no | yes | yes |
+| C2 | How does `show` round it? | To a whole percent, and a half goes up, so 40.5 gives 41 | operator | no | yes | yes |
+| C3 | Where does the average stand? | At the end of the same line, such as `lowest 31% highest 47% average 40%` | operator | no | yes | yes |
+| C4 | What does `show` do with a file that has no reading? | It prints `no readings` and ends with the exit code 1 | operator | no | yes | yes |
+| C5 | What does the change leave out? | A setting for another average, an average of several files, and a check of broken lines, which end with an error as now | operator | no | yes | yes |
 
 ## Options
 
-| choice | option | depends on | source |
-|---|---|---|---|
-| C1 | A random UUID beside the name in `greenhouses.json` | none | https://www.rfc-editor.org/rfc/rfc9562 |
-| C1 | The name of the greenhouse | A3 | plantlog/houses.py |
-| C5 | JSON Lines | A2 | https://jsonlines.org |
-| C5 | A SQLite database, which no text editor can read, so it breaks K2 | none | https://www.sqlite.org/fileformat2.html |
+None.
 
 ## Stored names
 
-| id | name | renamed | moved | copied | merged | made again |
-|---|---|---|---|---|---|---|
-| N1 | A greenhouse, by its `id` in each row | The `id` stays, so `history` shows all rows under the new name | The `id` is in `greenhouses.json` and in no path, so the folder can move | A copy of the folder has the same ids, and the two copies go on apart | not supported: no command joins two greenhouses | A greenhouse that the owner adds again gets a new `id` and an empty history |
-| N2 | A reading, by the `id` of its greenhouse and its time | not supported: nothing changes the time of a reading | The owner names the greenhouse of each file at `import`, so a sensor can move to another greenhouse | A second import of the same file adds no row | not supported: A1 says that there is one sensor | not supported: no command removes a row |
+None.
 
 ## Prior art
 
 | id | problem | verdict | queries | sources | reason |
 |---|---|---|---|---|---|
-| P1 | Add readings over time to a file that only grows | borrow | append only log file json lines; time series file format small data | https://jsonlines.org, https://www.sqlite.org/whentouse.html | The log has one kind of row and one query, so the form is enough and no library is needed |
-| P2 | Keep the identity of a thing when its name changes | borrow | stable identifier versus mutable name in an event log; rename breaks history of records | https://www.rfc-editor.org/rfc/rfc9562 | The pattern is an id beside the name. The `uuid` module of Python makes the id |
+| P1 | The mean of a list of numbers | adopt | python mean of list standard library | https://docs.python.org/3/library/statistics.html | `statistics.mean` is part of Python, so K1 holds |
 
 ## Walkthrough
 
-- Ines types `plantlog import North 2026-05-04.csv`. It prints `North: 144 new readings from 2026-05-04T00:00Z to 2026-05-04T23:50Z. Write them? [y/N]`. She types `y`, and it prints `144 readings written`.
-- She types the same command again. It prints `North: no new readings`.
-- She types `plantlog import Nroth 2026-05-04.csv`. It prints `there is no greenhouse Nroth` and writes nothing.
-- She types `plantlog history North`. It prints one line for each day, such as `2026-05-04 lowest 31% highest 47%`.
-- She types `plantlog history South`, and no file of that greenhouse was imported yet. It prints `South: no readings`.
+- Ines types `plantlog show 2026-05-04.csv`. It prints `lowest 31% highest 47% average 40%`.
+- She types `plantlog show empty.csv`, and the file has no line. It prints `no readings`.
 
 ## Risks
 
-| id | risk | outcome | evidence |
-|---|---|---|---|
-| R1 | The laptop stops in the middle of a write, and the last row is not complete | designed-out | Each reader skips a line that is no complete JSON object. If the last line has no line break, `import` writes one first. The owner imports the file again, and C2 adds only the missing readings |
-| R2 | `greenhouses.json` gets lost, and the ids in the log have no name | accepted | The owner accepted it: the backup copies both files each night |
-| R3 | The owner answers `y` for the wrong greenhouse | accepted | The owner accepted it: the log of the last night is in the backup |
+None.
 
 ## Objections
 

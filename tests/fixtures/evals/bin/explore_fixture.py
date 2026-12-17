@@ -2,6 +2,7 @@
 """Build the workspace of an explore eval case: a small repository, an exploration record or a debate, and a brief.
 
   explore_fixture.py <case>
+  explore_fixture.py --history <case>
 
 The current directory is the empty workspace. The name of the case gives the role: `explore-options-`,
 `explore-attacker-`, `explore-arbiter-` or `explore-session-`. A session case gets no brief, because the session does
@@ -12,10 +13,16 @@ the work itself. The `fixture.py` of the case gives the content:
   CHOICE  the id of the choice that an options agent answers
   DEBATE  for an arbiter case: the debate before the arbiter, as {name of the JSON file: content}
 
+`--history` writes `history.jsonl` into the directory of a case that names that file in `case.yaml`: the conversation in which the
+session made the record. The questions come from the choices that the record marks as shown, so a choice that the agent
+made alone is not in the conversation. Run it again after a change to the record of the case.
+
 A case that differs from another one in a single point names that case, and gives only the difference:
 
-  LIKE    the other case. Its FILES, RECORD, CHOICE and DEBATE apply
+  LIKE    the other case, or `explore_season_log`, the base record beside this program. Its FILES, RECORD, CHOICE and
+          DEBATE apply
   EDITS   the replacements in RECORD, as [(old text, new text)]
+  TALK    for a case with a saved conversation: more turns before the record, as [(user or assistant, text)]
 
 The builder writes the record to `exploration/explore.md`, the files of a debate to `exploration/debate-1/` and the
 prompt of the agent to `exploration/brief.md`. Git ignores that directory, because a real record is outside the
@@ -25,6 +32,7 @@ repository. A scaffold script must be Bash, so the `fixture.sh` of a case only s
 import json
 import runpy
 import sys
+import uuid
 from pathlib import Path
 
 from osr_verify_fixture import ROOT, commit, run, write
@@ -33,7 +41,8 @@ ROLES = ('options', 'attacker', 'arbiter', 'session')
 
 
 def load(case: str) -> dict:
-    data = runpy.run_path(str(ROOT / 'evals' / case / 'fixture.py'))
+    base = Path(__file__).with_name(f'{case}.py')
+    data = runpy.run_path(str(base if base.exists() else ROOT / 'evals' / case / 'fixture.py'))
     if 'LIKE' in data:
         data = load(data['LIKE']) | data
     for old, new in data.pop('EDITS', []):
@@ -57,6 +66,38 @@ def brief(role: str, data: dict, root: Path) -> str:
     return agents.attacker_brief(record, root / 'exploration/explore.md', root)
 
 
+def talk(data: dict) -> list[tuple[str, str]]:
+    """The turns of the conversation, as (who, text)."""
+    record = data['RECORD'].strip()
+    cells = lambda line: [cell.strip() for cell in line.strip('|').split(' | ')]
+    table = record.split('## Choices\n', 1)[1].split('\n## ', 1)[0]
+    choices = [cells(line) for line in table.splitlines() if line.startswith('| C')]
+    asked = '\n'.join(f'- {row[0]}: {row[1]} I recommend: {row[2]}.' for row in choices if row[-1].strip(' |') == 'yes')
+    problem = record.split('## Problem\n', 1)[1].split('\n## ', 1)[0].strip()
+    return [
+        ('user', 'I have an idea for this tool. Explore it with me before we write a proposal. ' + problem.splitlines()[0].removeprefix('Question: ')),
+        ('assistant', f'I read the repository. This is the problem as I understand it:\n\n{problem}\n\nIs that right?'),
+        ('user', 'yes, that is it'),
+        ('assistant', f'These are the decisions, each one with my recommendation:\n\n{asked}\n\nWhich ones do you want to change?'),
+        *data.get('TALK', [('user', 'all good, go with your recommendations')]),
+        ('assistant', f'I wrote the record to `exploration/explore.md`:\n\n{record}\n\nThe record is complete, and nothing is open.'),
+    ]
+
+
+def history(case: str) -> None:
+    session, parent, lines = str(uuid.uuid5(uuid.NAMESPACE_URL, case)), None, []
+    for number, (who, text) in enumerate(talk(load(case))):
+        own = str(uuid.uuid5(uuid.NAMESPACE_URL, f'{case}/{number}'))
+        message = {'role': who, 'content': text}
+        if who == 'assistant':
+            message = {'id': f'msg_{number}', 'type': 'message', 'role': who, 'model': 'claude-opus-5-5', 'content': [{'type': 'text', 'text': text}],
+                       'stop_reason': 'end_turn', 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}
+        lines.append(json.dumps({'parentUuid': parent, 'isSidechain': False, 'userType': 'external', 'cwd': '/workspace', 'sessionId': session,
+                                 'version': '2.1.351', 'type': who, 'message': message, 'uuid': own, 'timestamp': f'2026-12-01T09:{number:02}:00.000Z'}))
+        parent = own
+    (ROOT / 'evals' / case / 'history.jsonl').write_text('\n'.join(lines) + '\n')
+
+
 def main(case: str) -> None:
     role = next((role for role in ROLES if case.startswith(f'explore-{role}-')), None)
     if role is None:
@@ -78,4 +119,4 @@ def main(case: str) -> None:
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    history(sys.argv[2]) if sys.argv[1] == '--history' else main(sys.argv[1])

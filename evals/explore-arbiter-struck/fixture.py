@@ -1,7 +1,7 @@
 """A debate about the form of the log. A-1 is the best claim of side A, and the check of the session struck it. Without A-1, side A has
 only the criterion with the lower weight, so side B wins. The session recommended side A, and the brief does not say so."""
 
-LIKE = 'explore-attacker-sound'
+LIKE = 'explore_season_log'
 
 RESTATED = {'question': 'Which form does the log of readings have?', 'constraints': ['K1', 'K2']}
 

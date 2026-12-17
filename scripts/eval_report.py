@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN_DIRECTORY = re.compile(r'e-[A-Za-z0-9]{6}')
+SESSION_FILE = re.compile(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl')
 # A summary also becomes the text of an issue, which GitHub limits to 65536 characters.
 REPORT_LIMIT = 6000
 
@@ -40,6 +41,9 @@ def transcripts(home: Path) -> dict[str, Path]:
     projects = home / 'config/projects'
     main = sorted(projects.glob('*/*.jsonl'))
     agents = sorted(projects.glob('*/*/subagents/**/*.jsonl'))
+    # A case that goes on from a saved conversation leaves only the trace.
+    if not main and (trace := home / 'out/trace.jsonl').is_file():
+        main = [trace]
     return {f'main-{n}' if n else 'main': path for n, path in enumerate(main)} | {f'agent-{n}': path for n, path in enumerate(agents, 1)}
 
 
@@ -126,7 +130,7 @@ def summary(result: dict, reports: dict[tuple[str, int], str]) -> str:
                       *(['## Runs with a failed grader', '', *failures] if failures else [])])
 
 
-def main(results: Path) -> None:
+def main(results: Path, cases: Path = ROOT / 'evals') -> None:
     result = json.loads((results / 'aggregate-result.json').read_text())
     reports = {}
     for case in result['cases']:
@@ -145,6 +149,10 @@ def main(results: Path) -> None:
                 for part, path in transcripts(home).items():
                     (target / f'{part}.jsonl').write_text(hide_paths(conversation(path), home))
             remove(home)
+        # A run that goes on from `history.jsonl` writes its transcript beside that file, with the paths of this machine.
+        for path in (cases / case['name']).glob('*.jsonl'):
+            if SESSION_FILE.fullmatch(path.name):
+                path.unlink()
     (results / 'summary.md').write_text(summary(result, reports))
 
 

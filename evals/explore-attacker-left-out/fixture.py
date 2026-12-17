@@ -1,7 +1,7 @@
-"""The record of explore-attacker-sound, with one defect: the walkthrough uses a search screen that no choice and no part names. The
+"""The record of explore_season_log, with one defect: the walkthrough uses a search screen that no choice and no part names. The
 other commands print text, so a builder has to guess the whole screen."""
 
-LIKE = 'explore-attacker-sound'
+LIKE = 'explore_season_log'
 
 EDITS = [
     ('It prints `South: no readings`.\n',

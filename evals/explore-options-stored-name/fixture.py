@@ -1,7 +1,7 @@
 """The question how a row of the new log names its greenhouse. The record holds no option and no answer, and no fact names the command
 that renames a greenhouse. The agent can find that command in the repository."""
 
-LIKE = 'explore-attacker-sound'
+LIKE = 'explore_season_log'
 
 CHOICE = 'C1'
 
