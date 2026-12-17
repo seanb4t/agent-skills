@@ -48,7 +48,7 @@
 
 ## 8. Integration
 
-- [ ] 8.1 Run one full exploration of a real open issue of this repository, from `new` to `adopt` or `not-building`, with the operator. Write what did not work into `## Risks / Trade-offs` of `design.md`, and fix it or open an issue. Make sure that the record passes the check and that the operator names each question that a search or a file could answer. Verify with `mise run check`. Covers: none
+- [x] 8.1 Run one full exploration of a real open issue of this repository, from `new` to `adopt` or `not-building`, with the operator. Write what did not work into `## Risks / Trade-offs` of `design.md`, and fix it or open an issue. Make sure that the record passes the check and that the operator names each question that a search or a file could answer. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 
