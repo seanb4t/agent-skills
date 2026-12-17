@@ -105,7 +105,7 @@ The check of a ready record aims at four faults that the reviewed sessions had.
 - A name as an identity. Each thing whose name or key is stored gets an answer for five events.
 - A known risk with no test.
 
-The check trusts the cells. If the agent writes `hard: no` for a hard choice, only the judge (D13) and the attack step (D18) can find it.
+The check trusts the cells. If the agent writes `hard: no` for a hard choice, only the attack step (D18) can find it.
 
 ### D7: The search comes before the options
 
@@ -189,11 +189,21 @@ The ruling names the winner, the totals, the strongest standing claim of the oth
 
 ### D13: The judge is optional and can only add
 
-`flags` and `claims` use `judge_command()` and `ask_judge()` of `suite_review.py`, with the contract of `references/judge.md`. The threshold is 0.5. The state of a question is one row, or two rows for an option and an assumption, and the secret lines are masked as in the merge of the review. The script asks no question whose answer can only lower the attention of the operator.
+`claims` uses `judge_command()` and `ask_judge()` of `suite_review.py`, with the contract of `references/judge.md`. The state of a question is one claim with its evidence, and the secret lines are masked as in the merge of the review. An answer changes only the order of the list.
 
 The plugin already uses the word "judge" for this command, so the agent of the debate is the arbiter.
 
-Task 4.4 measures each command on its own: `flags` on the records of the eval cases, and `claims` on their debates. It removes `flags` with its two requirements when no flag names a defect that the check and the attack step miss. It removes `claims` with its requirement when no claim with a low answer is one that the session then strikes. It records the numbers here.
+A second command, `flags`, asked the judge about the cells of a record that say no. Task 4.4 measured both commands on 2026-12-17, with the rule that a command goes when it finds nothing.
+
+`flags` asked 73 questions about the eight records of the `explore-session-own-` cases, at about 0.000014 USD for each question. It printed 14 flags:
+
+- Three named a planted defect: C3 of `silent-choice` (hard 0.55, notice 0.53) and C9 of `extra-part` (notice 0.56). The attack step found both defects too, each as an objection.
+- Eleven said that an option can depend on an assumption, between 0.52 and 0.58. None of them named a defect of its record.
+- The other five planted defects got no flag.
+
+No flag named a defect that the attack step missed, so `flags` is removed with its two requirements.
+
+`claims` asked 4 questions about the debates of the two arbiter cases, which hold the same two claims on exchanged sides. The struck claim got 0.40 and 0.30, and the claim that stands got 0.17 both times. The struck claim has a low answer, so `claims` stays by the rule. But the judge put the claim that stands first in both debates, so its order has no shown value yet. Task 8.1 is the next test.
 
 ### D14: Risk decides the length, and not size
 
@@ -247,7 +257,7 @@ The hook asks only for the source `startup`. The event `clear` starts with a new
 
 ### D17: The eval cases come before the agent texts
 
-The builder writes the first prompts by hand in the form of D10. Task 3.3 changes it to call `explore_agents.py brief`, so that the cases then measure the real briefs. The cases use an invented product, a log of plant readings, and no detail of another project. Each case runs three times.
+The builder writes the first prompts by hand in the form of D10. Task 3.3 changes it to call `explore_agents.py brief`, so that the cases then measure the real briefs. The cases use an invented product, a log of plant readings, and no detail of another project. Task 7.2 says how many times each case runs.
 
 | case | input | passes when |
 |---|---|---|
@@ -352,7 +362,7 @@ Two alternatives were worse. The agent costs about 0.35 USD for each run, and it
 - [The short form feels heavy for a small fix] → Five answers of no leave five short sections. `skip` writes one reason in one command.
 - [The agent answers no to each trigger to save work] → A choice that says yes contradicts the trigger, and the check finds it. The plan reviewers read the reasons.
 - [The session ignores the instruction to ask] → The operator sees the line. A hook has no way to force the question.
-- [The agent fills cells to pass the check] → The attack step reads the same cells again and looks for the wrong ones. The judge asks about the cells that say no.
+- [The agent fills cells to pass the check] → The attack step reads the same cells again and looks for the wrong ones.
 - [The session attacks its own work too gently] → In the runs of D17, the session found each planted defect, also where it had argued for it. Each check names what the session looked at, so the operator can see an empty answer. The runs had short conversations, so the real exploration of task 8.1 is the next test.
 - [Each option of the session rests on its own view] → The rule `shared-premise` refuses a hard choice whose options all rest on one open assumption. It cannot see an assumption that no row names. The check `premise` of the attack step asks for it, and task 8.1 is the next test. The agent can come back from the git history.
 - [All agents share the blind spots of one model] → The eval cases measure the known fault. `second-opinion` stays available for another model.
@@ -390,8 +400,6 @@ Rollback: revert the merge commit, and run `install-schema` again. Then remove t
 | The session attacks its own record | D18 |
 | A change adopts a ready record | D3 |
 | A skipped exploration names its reason | D3, D4 |
-| The judge only adds a flag | D13 |
-| The questions to the judge have limits | D13 |
 | A script writes the brief of each agent | D10 |
 | Each output shows that the agent understood the task | D10 |
 | A malformed output goes back one time | D11 |
@@ -428,7 +436,7 @@ Rollback: revert the merge commit, and run `install-schema` again. Then remove t
 ## Invariants
 
 - I1: The brief of the arbiter does not name the side that the session recommends. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_agents.py`. Test: `test_the_brief_does_not_say_which_side_the_session_recommends` in `tests/test_explore_agents.py`.
-- I2: An answer of the judge removes no defect and no flag, and changes no file. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_record.py`. Test: `test_judge_answers_change_no_defect` in `tests/test_explore_record.py`.
+- I2: An answer of the judge removes no claim from the list. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_agents.py`. Test: `test_each_disputed_claim_is_there_with_no_answer` in `tests/test_explore_agents.py`.
 - I3: No command writes to a change root unless the record passes the rules of a ready record, or the mode is `skipped` with a reason. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_record.py`. Test: `test_adopt_writes_only_a_ready_record` in `tests/test_explore_record.py`.
 - I4: The same sheet gives the same ruling, and an exchange of the two sides exchanges the winner. Enforced: `plugins/sb-agent-skills/skills/explore/scripts/explore_agents.py`. Test: `test_ruling_is_symmetric` in `tests/test_explore_agents.py`.
 - I5: The plan check and `check --ready` give the same defects for the same record. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py`. Test: `test_explore_rule_prints_the_lines_of_the_record_check` in `tests/test_spec_check.py`.

@@ -19,7 +19,7 @@ WHEN the session starts an exploration with a name, `explore_record.py new` SHAL
 - **THEN** it exits 2, names the path of the record, and leaves the file unchanged
 
 #### Scenario: A name that leaves the directory
-- **WHEN** `new`, `check`, `flags` or `adopt` gets the name `../other`
+- **WHEN** `new`, `check` or `adopt` gets the name `../other`
 - **THEN** it exits 2 and writes nothing
 
 #### Scenario: A repository with no origin
@@ -271,33 +271,3 @@ WHEN `explore_record.py adopt` gets a record and a change root, it SHALL check t
 #### Scenario: No reason
 - **WHEN** the reason holds only spaces
 - **THEN** the command exits 2 and writes nothing
-
-### Requirement: The judge only adds a flag
-WHERE a judge is configured, `explore_record.py flags` SHALL ask it whether the operator will notice a choice of the agent, whether that choice is hard to undo, and whether an option depends on an assumption that its row does not name. It SHALL print a flag for a probability of 0.5 or more. It SHALL change no record, and no answer SHALL remove a defect or a flag.
-
-#### Scenario: A choice that the agent called small
-- **WHEN** a row says `notice: no`, and the judge answers 0.5 to the question about notice
-- **THEN** the command prints a flag that names the row, the question and `0.50`, and it prints no flag for 0.49
-
-#### Scenario: A low answer
-- **WHEN** a row says `notice: yes` and `shown: no`
-- **THEN** the command asks nothing about notice for that row, and `check --ready` still names it
-
-#### Scenario: No judge
-- **WHEN** no judge is configured
-- **THEN** the command prints `judge not configured` once and exits 0
-
-### Requirement: The questions to the judge have limits
-`explore_record.py flags` SHALL ask at most 60 questions in one run, and SHALL mask each line that the secret pattern of the suite matches before it sends a state. Each state SHALL hold only the row of the choice, or the row of the option and the row of the assumption. The command SHALL print the number of questions and the total cost.
-
-#### Scenario: More questions than the limit
-- **WHEN** a record gives 61 questions
-- **THEN** the command asks 60 and prints that it stopped at the limit, and with 60 questions it prints no such line
-
-#### Scenario: A line that looks like a secret
-- **WHEN** the row of a choice holds a GitHub token
-- **THEN** the state that the judge gets does not hold the token
-
-#### Scenario: The judge fails
-- **WHEN** the judge exits 3 with `JUDGE_UNAVAILABLE (timeout)` on the first question
-- **THEN** the command prints the reason once, asks nothing more, and exits 0

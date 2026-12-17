@@ -13,8 +13,6 @@ Commands:
   adopt NAME --change-root DIR   write a ready record to `explore.md` of the change, and set the status `adopted` in both
   skip --change-root DIR --reason TEXT
                                  write an `explore.md` with the mode `skipped` and the reason to the change
-  flags NAME                     ask the judge about the cells that say no, and print a line `flag <row> <question>
-                                 <probability> <message>` for each probability of 0.5 or more. It changes no record
 
 `adopt` and `skip` never replace an `explore.md`, and they refuse a text that looks like a secret.
 
@@ -86,8 +84,6 @@ CONSTRAINT = re.compile(r'(K\d+):\s*(.*)', re.S)
 MODES = ('full', 'short', 'skipped')
 STATUSES = ('open', 'ready', 'not-building', 'adopted')
 YES_NO = ('yes', 'no')
-JUDGE_LIMIT = 60  # questions in one run of flags
-FLAG_AT = 0.5
 EVENTS = ('renamed', 'moved', 'copied', 'merged', 'made again')
 PROBLEM_LABELS = ('Question', 'Why', 'If nothing is done')
 SHORT_SECTIONS = ('Problem', 'Assumptions', 'Choices', 'Triggers', 'Not yet specified')
@@ -614,64 +610,6 @@ def skip(root: Path, reason: str) -> int:
     return 0
 
 
-def ask_each(questions: list[tuple], judge: Path | None) -> tuple[dict, str]:
-    """Ask the judge each (key, question, lines), where LINES is the state. Returns the probability of each answer by its key, and
-    the line that says what happened. A line that looks like a secret does not reach the judge, and a judge that is not
-    available ends the run."""
-    command, missing = suite.judge_command(judge)
-    if command is None:
-        return {}, missing
-    found, asked, cost, stopped = {}, 0, 0.0, ''
-    for key, question, lines in questions:
-        if asked == JUDGE_LIMIT:
-            stopped = f', stopped at the limit of {JUDGE_LIMIT} questions'
-            break
-        kept = suite.secret_free(suite.secret_free([squash(line) for line in lines]), LOGIN)
-        answer = suite.ask_judge('\n'.join(kept), command, question=question)
-        if 'unavailable' in answer:
-            stopped = f', stopped: judge unavailable ({answer["unavailable"]})'
-            break
-        asked += 1
-        if answer.ok:
-            found[key] = answer['probability']
-            cost += answer['cost_usd']
-    return found, f'judge: {asked} questions, {cost:.3f} USD{stopped}'
-
-
-NOTICE = 'Will the person who uses this tool notice this choice in use?'
-HARD = 'Is this choice hard to undo after data or users depend on it?'
-DEPENDS = 'Does this option work only when this assumption is true?'
-
-
-def flag_questions(record: Record) -> list[tuple]:
-    """The questions about the cells that say no. No question can lower the attention of the operator."""
-    asked = []
-    for row in record.rows('Choices'):
-        if row['decided'] == 'agent':
-            lines = [f'Question: {row["question"]}', f'Choice: {row["answer"]}']
-            asked += [((row['id'], column), question, lines) for column, question in (('notice', NOTICE), ('hard', HARD))
-                      if row[column] == 'no']
-    for number, option in enumerate(record.rows('Options'), 1):
-        named = depends_on(option['depends on']) or set()
-        asked += [((f'{option["choice"]}/{row["id"]}', 'depends', number), DEPENDS,
-                   [f'Option: {option["option"]}', f'Assumption: {row["assumption"]}'])
-                  for row in record.rows('Assumptions') if row['id'] not in named]
-    return asked
-
-
-def flags(path: Path, judge: Path | None) -> int:
-    record = Record(read_record(path))
-    options = record.rows('Options')
-    found, line = ask_each(flag_questions(record), judge)
-    for (row, question, *number), probability in found.items():
-        if probability >= FLAG_AT:
-            message = {'notice': 'the operator can notice this choice', 'hard': 'this choice can be hard to undo'}.get(question)
-            message = message or f'the option {options[number[0] - 1]["option"]!r} can depend on the assumption that it does not name'
-            print(f'flag {row} {question} {probability:.2f} {squash(message)}')
-    print(line)
-    return 0
-
-
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--state-dir', type=Path, default=suite.STATE, help='where the records are (default %(default)s)')
@@ -689,9 +627,6 @@ def main(argv=None) -> int:
     skip_parser.add_argument('--reason', required=True)
     for command in (adopt_parser, skip_parser):
         command.add_argument('--change-root', type=Path, required=True, help='the directory of the change')
-    flags_parser = commands.add_parser('flags', help='ask the judge about the cells that say no')
-    flags_parser.add_argument('name')
-    flags_parser.add_argument('--judge', type=Path, help=f'the judge command (default ${suite.JUDGE_VARIABLE})')
     args = parser.parse_args(argv)
     root = Path.cwd()
     try:
@@ -702,8 +637,6 @@ def main(argv=None) -> int:
         path = record_path(args.state_dir, root, args.name)
         if args.command == 'new':
             return new(path, args.name, args.mode)
-        if args.command == 'flags':
-            return flags(path, args.judge)
         if args.command == 'adopt':
             return adopt(path, args.change_root)
         return check(path, args.ready)

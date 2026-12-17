@@ -15,7 +15,7 @@ OpenSpec has an explore step, but it is a free conversation. It leaves no record
 - The session attacks its own record before the record is ready. The record holds a fixed list of checks, and the script refuses a record with a check that nobody answered.
 - For a close choice that is costly to undo, two read-only agents debate in a fresh context, each with one goal and one output form. One argues a side of the debate, and one scores the debate.
 - A script writes the brief of each agent, checks each output, and computes the ruling of a debate from the scores.
-- The optional judge can add a flag to a choice, to a set of options or to a debate claim. It can never remove one.
+- The optional judge orders the disputed claims of a debate, so that the weakest evidence is checked first. It can never remove a claim.
 - The skill reads earlier decisions and assumptions from engram, and proposes the new ones for engram, so that a change months later meets them again.
 - **BREAKING**: `spec_check.py` refuses a change with no `explore.md`. The file is an adopted record, or a short note that the exploration was skipped and why.
 - The schema `spec-driven-reviewed` gets a first artifact, `explore`, and `proposal` requires it. OpenSpec then shows the proposal as blocked until `explore.md` exists, and the propose command of OpenSpec meets the `explore` instruction first. That instruction runs the short form of the skill when a change has no record.

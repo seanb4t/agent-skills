@@ -6,7 +6,6 @@ Most cases start from READY, a full record with no defect, or from SHORT, a shor
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
 from pathlib import Path
 import shutil
@@ -711,71 +710,6 @@ class SkipTests(CommandCase):
             with self.subTest(body):
                 lines = [defect.line() for defect in er.defects(text.replace(body, ''))]
                 self.assertEqual(lines, ['reason explore.md ## Reason a skipped exploration needs a reason'])
-
-
-class FlagTests(CommandCase):
-    def flags(self, text=READY, **env):
-        """(the exit status, the printed lines, the calls of the stub judge)"""
-        self.record(text=text)
-        log = self.tmp / 'judge.log'
-        log.write_text('')
-        judge = ROOT / 'tests/fixtures/suite-review/judge'
-        code, out, _ = self.run_script('flags', 'shelf-log', env={
-            'SB_AGENT_SKILLS_JUDGE': str(judge), 'FAKE_JUDGE_LOG': str(log), **env})
-        return code, out.splitlines(), [json.loads(line) for line in log.read_text().splitlines()]
-
-    def test_the_questions(self):
-        """The operator decided C1, C2 has notice yes, and C3 says no two times. Three pairs of option and assumption are open."""
-        _, lines, calls = self.flags(FAKE_JUDGE_P='0.1', FAKE_JUDGE_COST='0.001')
-        choices = [(call['question'], call['state'].splitlines()[1]) for call in calls if call['state'].startswith('Question: ')]
-        self.assertEqual(choices, [(er.HARD, 'Choice: By title'), (er.NOTICE, 'Choice: shelf.py'), (er.HARD, 'Choice: shelf.py')])
-        options = [call['state'] for call in calls if call['question'] == er.DEPENDS]
-        one, two = 'Assumption: A shelf keeps its name', 'Assumption: A shelf holds 200 books'
-        self.assertEqual(options, [f'Option: By an id\n{one}', f'Option: By an id\n{two}', f'Option: By the name\n{two}'])
-        self.assertEqual(lines, ['judge: 6 questions, 0.006 USD'])
-
-    def test_the_threshold(self):
-        self.assertEqual(self.flags(FAKE_JUDGE_P='0.49')[1], ['judge: 6 questions, 0.000 USD'])
-        code, lines, _ = self.flags(FAKE_JUDGE_P='0.5')
-        self.assertEqual((code, len(lines)), (0, 7))
-        self.assertTrue(lines[1].startswith('flag C3 notice 0.50 '), lines)
-        self.assertTrue(lines[5].startswith("flag C1/A2 depends 0.50 the option 'By the name' "), lines)
-
-    def test_judge_answers_change_no_defect(self):
-        text = READY.replace('| By title | agent | no | yes | yes |', '| By title | agent | no | yes | no |')
-        for answer in ('0', '0.5', '1', 'nan', 'unavailable'):
-            with self.subTest(answer):
-                path = self.record(text=text)
-                before = self.run_script('check', 'shelf-log', '--ready')
-                self.assertIn('unshown explore.md C2', before[1])
-                code, _, _ = self.flags(text, FAKE_JUDGE_P=answer)
-                self.assertEqual(code, 0)
-                self.assertEqual(path.read_text(), text)
-                self.assertEqual(self.run_script('check', 'shelf-log', '--ready'), before)
-
-    def test_the_limit(self):
-        def record(count):
-            rows = ''.join(f'| C{n} | Q{n} | x | agent | no | yes | yes |\n' for n in range(1, count + 1))
-            head = CHOICES.split('| C1')[0]
-            return READY.replace(CHOICES, head + rows).replace(OPTIONS, '## Options\n\nNone.\n')
-        _, lines, calls = self.flags(record(60), FAKE_JUDGE_P='0')
-        self.assertEqual((len(calls), lines), (60, ['judge: 60 questions, 0.000 USD']))
-        _, lines, calls = self.flags(record(61), FAKE_JUDGE_P='0')
-        self.assertEqual((len(calls), lines), (60, ['judge: 60 questions, 0.000 USD, stopped at the limit of 60 questions']))
-
-    def test_a_secret_does_not_reach_the_judge(self):
-        for secret in (GITHUB_TOKEN, 'https://reader:' + 'hunter2hunter2@example.com/log'):
-            with self.subTest(secret):
-                _, _, calls = self.flags(READY.replace('| shelf.py | agent', f'| use {secret} | agent'), FAKE_JUDGE_P='0')
-                self.assertEqual(len(calls), 6)
-                self.assertNotIn(secret, json.dumps(calls))
-
-    def test_no_judge_and_a_judge_that_fails(self):
-        code, lines, calls = self.flags(SB_AGENT_SKILLS_JUDGE='')
-        self.assertEqual((code, lines, calls), (0, ['judge not configured'], []))
-        code, lines, calls = self.flags(FAKE_JUDGE_REASON='timeout')
-        self.assertEqual((code, len(calls)), (0, 1))
-        self.assertEqual(lines, ['judge: 0 questions, 0.000 USD, stopped: judge unavailable (timeout)'])
 
 
 if __name__ == '__main__':

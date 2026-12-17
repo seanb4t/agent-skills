@@ -141,16 +141,21 @@ you read for it. `found` is `none`, or the ids of rows in `## Objections`.
 - `prior-art`: does each source support its verdict?
 - `contradiction`: which two rows contradict each other, or the question?
 
-An objection means that a builder who follows the record builds the wrong thing.
-A point that a builder can settle alone is no objection. Fix it, or write it
-under `## Not yet specified`. If nothing is wrong, `none` is the right answer.
+An objection means that a builder who follows each row of the record loses data,
+writes wrong data, or builds a thing that the operator did not ask for. These
+are no objections:
+
+- A mistake that a builder makes only by breaking a row. The row already decides
+  it.
+- A limit that the operator accepted, or a small error within it.
+- A point that a builder can settle alone. Fix it, or write it under
+  `## Not yet specified`.
+
+If nothing is wrong, `none` is the right answer.
 
 Answer each objection: fix the record, refute the objection with evidence, or let
 the operator accept it. Show the operator each objection against a choice that is
 hard to undo.
-
-If a judge is configured, run `explore_record.py flags <name>`. A flag is a cell
-to look at again. It decides nothing.
 
 ## Debate a close choice
 

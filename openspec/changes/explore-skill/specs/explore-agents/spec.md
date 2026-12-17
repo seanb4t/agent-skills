@@ -133,7 +133,7 @@ The sheet of the arbiter SHALL give each side a low and a high score, as integer
 - **THEN** the ruling is `tie`
 
 ### Requirement: The judge orders the claims to recheck
-WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each disputed claim whether the quoted evidence supports the claim, and SHALL print the claims from the lowest probability to the highest. It SHALL print each disputed claim, with or without a judge.
+WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each disputed claim whether the quoted evidence supports the claim, and SHALL print the claims from the lowest probability to the highest. It SHALL print each disputed claim, with or without a judge, and the number of questions with the total cost. It SHALL send no line that the secret pattern of the suite matches.
 
 #### Scenario: A weak quote
 - **WHEN** the judge answers 0.20 for `A-2` and 0.90 for `B-1`
@@ -142,6 +142,14 @@ WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each di
 #### Scenario: No judge
 - **WHEN** no judge is configured
 - **THEN** the command prints each disputed claim in the order of its id, and exits 0
+
+#### Scenario: The judge fails
+- **WHEN** the judge exits 3 with `JUDGE_UNAVAILABLE (timeout)` after its first answer
+- **THEN** the command asks nothing more, prints the reason once and each disputed claim, and exits 0
+
+#### Scenario: A quote with a login
+- **WHEN** the evidence of a claim holds a link with a password
+- **THEN** the state that the judge gets does not hold the password
 
 ### Requirement: The agents can change nothing
 The two explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.

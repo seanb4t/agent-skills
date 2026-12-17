@@ -49,7 +49,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from explore_record import (  # noqa: E402
-    Refused, SKILLS, ask_each, blank, load_module, read_record, record_path, squash, suite,
+    LOGIN, Refused, SKILLS, blank, load_module, read_record, record_path, squash, suite,
 )
 
 gate = load_module('evidence_gate', SKILLS / 'evidence-contract/scripts/evidence_gate.py')
@@ -236,8 +236,20 @@ def claims(directory: Path, judge: Path | None) -> int:
                 if answer['answer'] == 'dispute'}
     rows = sorted((claim for side in SIDES for claim in openings[side]['claims'] if claim['id'] in disputed),
                   key=lambda claim: (claim['id'][0], int(claim['id'][2:])))
-    found, line = ask_each([(claim['id'], SUPPORTS, [f'Claim: {claim["claim"]}', f'Evidence: {claim["evidence"]}'])
-                            for claim in rows], judge)
+    command, line = suite.judge_command(judge)
+    found, asked, cost, stopped = {}, 0, 0.0, ''
+    for claim in rows if command else ():
+        lines = [squash(f'Claim: {claim["claim"]}'), squash(f'Evidence: {claim["evidence"]}')]
+        answer = suite.ask_judge('\n'.join(suite.secret_free(suite.secret_free(lines), LOGIN)), command, question=SUPPORTS)
+        if 'unavailable' in answer:
+            stopped = f', stopped: judge unavailable ({answer["unavailable"]})'
+            break
+        asked += 1
+        if answer.ok:
+            found[claim['id']] = answer['probability']
+            cost += answer['cost_usd']
+    if command:
+        line = f'judge: {asked} questions, {cost:.3f} USD{stopped}'
     for claim in sorted(rows, key=lambda claim: found.get(claim['id'], 2)):
         probability = f'{found[claim["id"]]:.2f}' if claim['id'] in found else '-'
         print(f'{claim["id"]} {probability} {squash(claim["claim"])}')
