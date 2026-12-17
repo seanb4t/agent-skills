@@ -504,6 +504,10 @@ class PlaceTests(CommandCase):
                 text = Path(out.strip()).read_text()
                 self.assertEqual([line for line in text.splitlines() if line.startswith('## ')], wanted)
 
+    def test_no_other_user_can_read_a_record(self):
+        _, out, _ = self.run_script('new', 'shelf-log')
+        self.assertEqual(Path(out.strip()).parent.stat().st_mode & 0o077, 0)
+
     def test_a_new_record_that_nobody_filled_fails_sections(self):
         for mode, title in (('full', '## Risks'), ('short', '## Assumptions')):
             with self.subTest(mode):
@@ -606,11 +610,16 @@ class AdoptTests(CommandCase):
         word = 'hunter2hunter2'
         for link in (f'https://example.com/{GITHUB_TOKEN}', f'https://example.com/log?token={word}',
                      f'https://example.com/log?page=2&api_key={word}', f'https://example.com/log#secret={word}',
-                     f'https://reader:{word}@example.com/log'):
+                     f'https://reader:{word}@example.com/log', 'postgres://reader:pw@db/log', 'redis://:pw@cache'):
             with self.subTest(link):
                 said = self.refused(READY.replace('https://example.com/log', link), 1, '## Prior art')
                 self.assertNotIn(word, said)
+                self.assertNotIn(':pw@', said)
                 self.assertNotIn(GITHUB_TOKEN, said)
+
+    def test_a_secret_in_a_defect_is_never_printed(self):
+        said = self.refused(READY.replace('| borrow |', f'| {GITHUB_TOKEN} |'), 1, '## Prior art')
+        self.assertNotIn(GITHUB_TOKEN, said)
 
     def test_a_secret_in_a_heading_is_never_printed(self):
         text = er.secret_places(f'## {GITHUB_TOKEN}\n\npassword: hunter2hunter2\n')
@@ -649,9 +658,12 @@ class AdoptTests(CommandCase):
     def test_a_source_that_cannot_be_written(self):
         path = self.record()
         root = self.change()
-        path.chmod(0o444)
+        before = path.read_text()
+        path.parent.chmod(0o500)
+        self.addCleanup(path.parent.chmod, 0o700)
         self.assertEqual(self.run_script('adopt', 'shelf-log', '--change-root', root)[0], 2)
         self.assertFalse((root / 'explore.md').exists())
+        self.assertEqual(path.read_text(), before)
 
 
 class SkipTests(CommandCase):

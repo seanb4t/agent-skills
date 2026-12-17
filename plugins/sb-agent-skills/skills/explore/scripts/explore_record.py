@@ -78,7 +78,7 @@ COMMENT = re.compile(r'<!--.*?(?:-->|\Z)', re.S)  # a placeholder of the templat
 TABLE_RULE = re.compile(r'\|?(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?')
 CREDENTIAL = re.compile(suite.CREDENTIAL_PATTERN)
 LINK_PATH = re.compile(r'https://(?![^/\s]*@)[^\s|)>?#]+')  # the query and the fragment stay in the text
-LOGIN = re.compile(r'https?://[^/\s:@]*:[^/\s@]+@')
+LOGIN = re.compile(r'://[^/\s:@]*:[^/\s@]+@')  # for each scheme, such as that of a database
 SOURCE = re.compile(r'https://[^\s|)>]+\.[^\s|)>]+')
 ROW_ID = re.compile(r'\b[A-Z]\d+\b')
 NO_MEMORY = re.compile(r'none\b\W*', re.I)
@@ -515,7 +515,7 @@ def new_text(name: str, mode: str) -> str:
 
 
 def new(path: Path, name: str, mode: str) -> int:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)  # the files of the debates are in it too
     try:
         with path.open('x', encoding='utf-8') as record:
             record.write(new_text(name, mode))
@@ -569,10 +569,14 @@ def change_file(root: Path) -> Path:
     return target
 
 
-def write_new(target: Path, text: str) -> None:
+def refuse_secrets(text: str) -> None:
     places = secret_places(text)
     if places:
         raise Refused(f'a line looks like a secret, in {", ".join(places)}', 1)
+
+
+def write_new(target: Path, text: str) -> None:
+    refuse_secrets(text)
     with target.open('x', encoding='utf-8') as file:
         file.write(text)
 
@@ -582,12 +586,15 @@ def adopt(path: Path, root: Path) -> int:
     status = Record(text).value('status')
     if status in ('not-building', 'adopted'):
         raise Refused(f'the status of the record is {status}', 1)
+    refuse_secrets(text)  # first, because a defect line can quote a cell
     if check(path, ready=True):
         return 1
     adopted = set_frontmatter(text, 'status', 'adopted')
     write_new(target, adopted)
+    part = path.with_name(f'{FILE}.part')
     try:
-        path.write_text(adopted, encoding='utf-8')
+        part.write_text(adopted, encoding='utf-8')
+        part.replace(path)  # a write that fails leaves the record as it was
     except OSError:
         target.unlink()
         raise

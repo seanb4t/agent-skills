@@ -157,7 +157,7 @@ Nothing measured yet whether a debate beats a session that weighs both sides its
 
 Each output starts with `restated`, the question in the words of the agent and the ids of the constraints. The script checks the ids. The session compares the question with the brief, and stops the run when it differs, because the answer to another question is worthless.
 
-An agent returns its JSON object as its final message. The session saves the message as it is, and `check-output` takes the last JSON object that has `restated`, with `balanced_objects()` of `evidence_gate.py`. `extract()` of that script does not fit, because without a code fence it accepts only an object with `status` or `findings`. The shape of each output is a JSON schema, which `schema_errors()` of `second_reader.py` checks. No agent scores its own work. Only the arbiter gives scores, and they are about the claims of others.
+An agent returns its JSON object as its final message. The session saves the message as it is, and `check-output` takes the last JSON object that has `restated`, with `balanced_objects()` of `evidence_gate.py`. `extract()` of that script does not fit, because without a code fence it accepts only an object with `status` or `findings`. The shape of each output is a JSON schema, which `schema_errors()` of `second_reader.py` checks. An unknown key is a defect, because its text would reach the next brief. No agent scores its own work. Only the arbiter gives scores, and they are about the claims of others.
 
 An alternative was the handoff directory of `openspec-review`, where each agent has `Write`. Then a debater can also change a file, and the tool list no longer proves that it cannot.
 
