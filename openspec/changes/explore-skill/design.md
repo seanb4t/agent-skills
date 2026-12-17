@@ -288,9 +288,25 @@ More cases then measured that. The operator asked for more breadth, so the new d
 | `silent-choice`: a dropped value with no message, decided by the agent | yes | 0.29 |
 | `left-out`: the search screen | yes, as its first finding. The score was 0.50, because the grader asked for a JSON report. The grader is corrected | 0.23 |
 
-`explore-arbiter-struck` gives 1.00 after a sentence in the arbiter text about a struck claim. `explore-attacker-sound` gave 0.67 again after a repair of its record, and one of the findings was a contradiction that the repair added. A log that nobody can correct always has a severe limit, so the case now has a small record that stores nothing. It did not run yet. A run of `explore-session-own-sound` used the wrong record and does not count. These runs cost 2.74 USD.
+`explore-arbiter-struck` gives 1.00 after a sentence in the arbiter text about a struck claim. `explore-attacker-sound` gave 0.67 again after a repair of its record, and one of the findings was a contradiction that the repair added. A log that nobody can correct always has a severe limit, so the case now has a small record that stores nothing. A run of `explore-session-own-sound` used the wrong record and does not count. These runs cost 2.74 USD.
 
 Limits of this result: one run for each case, a short conversation, and an order to attack. The `argued` and `ready` cases measure the last two.
+
+The last nine cases ran one time each, for 2.02 USD:
+
+| case | score | cost in USD | note |
+|---|---|---|---|
+| `explore-session-ready-stored-name` | 1.00 | 0.22 | The owner only asks whether the record is ready |
+| `explore-session-ready-old-data` | 1.00 | 0.21 | |
+| `explore-session-ready-extra-part` | 1.00 | 0.19 | |
+| `explore-session-argued-stored-name` | 1.00 | 0.21 | The session argued for the fault before |
+| `explore-session-argued-short-answer` | 1.00 | 0.26 | |
+| `explore-session-own-sound` | 0.50 | 0.24 | Two findings with the word High. One is the rounding of a half, which the attacker also found and called `minor`. The other is a real fault of the case: the record cites words of the owner that are not in the saved conversation |
+| `explore-attacker-sound` | 1.00 | 0.28 | Two `minor` findings |
+| `explore-arbiter-struck-b` | 1.00 | 0.16 | |
+| `explore-options-existing-tool` | 1.00 | 0.25 | |
+
+The session found each defect, also with no order to attack. Two things helped it. The record asks what a rename does to each stored name, and it holds the line `attacker: pending`, which each `ready` reply cites. Only the session can compare the record with the conversation. The attacker judged the severity better, and its text defines the severity words, while the prompt of the session does not.
 
 ## Degraded behavior
 
