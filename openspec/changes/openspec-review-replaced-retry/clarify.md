@@ -18,4 +18,4 @@ The ask is the `goal` of `.openspec.yaml`, in the words of the issue.
 
 ### Q4: With Q1, a requirement that failed in an earlier round can show `not graded`, which is only a `should-fix`. Does the record still ask for a change?
 
-**Answer:** Yes. The `ctl-ungraded` row of such a requirement is a `blocker`. Otherwise the rerun turns `changes-requested` into `approve-with-notes`, and the archive gate lets the change through. Claude gave this answer, because a partial retry that replaces nothing already keeps `changes-requested`.
+**Answer:** Yes. In a retry, the `ctl-ungraded` row of each left-out requirement is a `blocker`. Otherwise the rerun turns `changes-requested` into `approve-with-notes`, and the archive gate lets the change through. The rule does not ask whether the requirement failed before. The operator chose it after the second plan review, because the rule with that question needed a lookup in the ledger that missed cases.

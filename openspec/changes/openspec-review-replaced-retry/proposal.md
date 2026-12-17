@@ -10,7 +10,7 @@ This can hide missing work. In a trial on 2026-12-16, a retry graded each requir
 
 - A merge that replaces a verify retry drops the grades and the matrix rows that the replaced retry wrote. The new envelopes add them again.
 - If the new run leaves out a requirement or a scenario, the merge raises its gap row, as it does in a round that replaces nothing.
-- If a retry leaves out a requirement that failed in an earlier round, its `ctl-ungraded` row is a `blocker`, so the verdict stays `changes-requested`.
+- If a retry leaves out a requirement that it must grade, the `ctl-ungraded` row is a `blocker`, so the verdict is `changes-requested`. In a pass the row stays a `should-fix`.
 - Each line of `## Verification runs` names the round that recorded the run.
 - A merge that replaces a verify retry also drops the runs that the replaced retry recorded. If a dropped run failed and the rerun did not run that command again, the merge refuses and names the command.
 - `SKILL.md` of the `openspec-review` skill says which runs a rerun needs.
@@ -23,7 +23,7 @@ None.
 
 ### Modified Capabilities
 
-- `openspec-review-rounds`: four new requirements. They cover the grades and the matrix rows, the round of a run, the runs of a replaced retry, and a left-out requirement that failed before.
+- `openspec-review-rounds`: three new requirements. They cover the grades and the matrix rows, the round of a run, and the runs of a replaced retry.
 - `openspec-review`: the severity of the `ctl-ungraded` row in a retry.
 
 ## Out of scope
