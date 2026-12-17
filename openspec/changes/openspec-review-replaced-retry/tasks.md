@@ -27,9 +27,15 @@
 - [x] 4.4 In `agents/bodies/osr-common.md`, say that a `resolved` row is not closed, and render the agent files. Verify with `mise run test tests/test_suite_agents.py`. Covers: none
 - [x] 4.5 In `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`, bound the restart of `osr-verify` and the commands that the controller runs after a refusal. Make sure that the lint steps pass. Verify with `mise run lint`. Verify by a read of `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`: for a `ctl-ungraded` `blocker`, the controller starts `osr-verify` again once, and then reports to the operator. Verify by a read of `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`: the controller runs a command that a refusal names only if it is a `Verify with` command or the test of a matrix row. Covers: none
 
-## 5. Integration
+## 5. The findings of the check of the fixes
 
-- [x] 5.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
+- [x] 5.1 In `review_merge.py`, ignore a matrix row outside the round, replace rows of a shared name only when each of its requirements is graded, and raise `ctl-absent` by count, as D1 says. Add one test for each new scenario. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py::VerifyTests`. Covers: A retry replaces only the matrix rows of what it grades; Requirements that share a scenario name keep their matrix rows
+- [x] 5.2 In `review_merge.py`, refuse for a lost run of a `Verify with` command, and free a failed run only if the new test ran, as D3 says. Add one test for each new scenario. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py::VerifyTests`. Covers: A rerun of a retry refuses to lose a live failure
+- [x] 5.3 In `review_merge.py`, give a finding that names a lens row or a gap row a row of its own, and keep a fix with no `fixed_after` cell, as D5 says. Add one test for each. Make sure that each test fails without the change. Verify with `mise run test tests/test_openspec_review.py`. Covers: A rerun resolves what a first run resolves
+
+## 6. Integration
+
+- [x] 6.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 

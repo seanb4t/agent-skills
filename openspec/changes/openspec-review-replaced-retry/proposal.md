@@ -16,6 +16,8 @@ This can hide missing work. In a trial on 2026-12-16, a retry graded each requir
 - The merge refuses in the same way for a failed run of an earlier round that a dropped matrix row kept in the record.
 - If a ledger row that the merge resolved comes back, the row opens again and counts in the verdict. Until now it went to `## Repeats`, so a failure that came back got the verdict `approve`.
 - If a last retry only leaves requirements ungraded, it does not escalate to the operator. A rerun of an escalated round drops the old escalation from `## Rounds`.
+- The merge refuses in the same way for a run of a `Verify with` command that the rerun leaves out, also if it passed.
+- A retry ignores a matrix row of a requirement that it does not grade.
 - If two requirements share a scenario name, a retry of one of them keeps the matrix row of the other.
 - A rerun resolves a `fixed` row or a `ctl-lens` row under the same conditions as a first run.
 - The shared text of the review agents says that a `resolved` row is not closed.
@@ -29,7 +31,7 @@ None.
 
 ### Modified Capabilities
 
-- `openspec-review-rounds`: eight new requirements. They cover the grades and the matrix rows, a shared scenario name, the round of a run, the runs of a replaced retry, the refusal, a resolved row that comes back, the rows that a rerun resolves, and the escalation.
+- `openspec-review-rounds`: nine new requirements. They cover the grades and the matrix rows, a row of another requirement, a shared scenario name, the round of a run, the runs of a replaced retry, the refusal, a resolved row that comes back, the rows that a rerun resolves, and the escalation.
 - `openspec-review`: the severity of the `ctl-ungraded` row in a retry.
 
 ## Out of scope

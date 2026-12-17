@@ -27,7 +27,11 @@ In a merge that replaces a retry, `graded_requirements` keeps no row whose `roun
 
 The other choice was to save the record from before each round and start again from it. That choice also brings back an overwritten row. It needs a second copy in `review.md` or a read from the git history, and the record is often not committed between two runs. Q1 of `clarify.md` accepts `not graded`.
 
-A matrix row holds no requirement, so a scenario name that two requirements share is ambiguous. `retry_matrix` counts the requirements with that name. If the new rows are as many, they replace the old ones. If they are fewer, the merge cannot know which old row they replace, so each old row stays unless a new row names the same test. The other choice was a requirement key in each matrix row. It changes the handoff schema and the text of `osr-verify` for a case that is rare.
+A matrix row holds no requirement, so a scenario name that two requirements share is ambiguous. If the retry graded each requirement with that name and gave a row for each, the new rows replace the old ones. Otherwise the merge cannot know which old row they replace, so each old row stays, but one new row replaces one old row with the same test. `controller_rows` raises `ctl-absent` while a name has fewer rows than requirements with a grade.
+
+`osr-verify` can also return a row for a scenario of a requirement that the retry does not grade. Such a row must not replace the row of a failed test, so `retry_matrix` leaves it out and the merge prints it. A refusal is not needed, because the old row stays.
+
+For the shared name, the other choice was a requirement key in each matrix row. It changes the handoff schema and the text of `osr-verify` for a case that is rare.
 
 ### D2: A run line ends with its round
 
@@ -41,13 +45,13 @@ This decision holds if the new round is a retry too.
 
 Before the merge drops the runs of the replaced retry, it looks at each failed one. If `--runs` does not hold its command, the merge raises `Refusal` and names each such command. It compares commands as `joined_runs` does. The same holds for a failed run of an earlier round that the rerun does not carry.
 
-One kind of run is free to leave: a run of a test that the rerun replaced with another test. The run names the test of an old matrix row, and the rerun gives that scenario new rows that each name a test. `live_runs` says whether a `Verify with` command or another matrix row still names the run. If so, the run is not free. A row that names no test, for example one of status `missing`, replaces nothing.
+One kind of run is free to leave: a run of a test that the rerun replaced with another test. The run names the test of an old matrix row, and the rerun gives that scenario new rows that each name a test with a run in `--runs`. A name that two requirements share never frees a run. `live_runs` says whether a `Verify with` command or another matrix row still names the run. If so, the run is not free. A row that names no test, for example one of status `missing`, replaces nothing.
 
 The other choice was to ask only whether the run is live. Then two reruns in a row hide a failure: the first leaves out the matrix row and repeats the run, and the second finds no row for the run and drops it. The simple rule has one cost: a command with a typing error in the replaced retry stops each rerun, and needs a pass with `--full`.
 
 A third choice was to keep such a run. It is as safe, but then a part of the replaced round stays, against Q2 of `clarify.md`.
 
-A dropped passed run needs no refusal. If a matrix row needs it, the row becomes `not-run`, and the verdict cannot be `approve`.
+A dropped passed run of a matrix test needs no refusal. The row becomes `not-run`, and the verdict cannot be `approve`. No row stands for a `Verify with` command, so the merge refuses for a dropped run of such a command too, passed or failed.
 
 ### D4: A requirement that a retry leaves out is a `blocker`
 
@@ -69,7 +73,9 @@ The other choice was a new row for each gap, as `ctl-lens` has. It fixes only th
 
 The text of the review agents says the same: a `resolved` row is not closed, so an agent raises its defect again. The judge asks its repeat question only about a row that the operator closed.
 
-A merge that replaces a round resolves rows as a first run does. It tests whether the merge raised the row, and not the `last` cell, because the undo of the replaced round leaves that cell at the number of the round.
+A merge that replaces a round resolves rows as a first run does. It tests whether the merge raised the row, and not the `last` cell, because the undo of the replaced round leaves that cell at the number of the round. An older ledger has no `fixed_after` cell, and for such a row the `last` cell decides.
+
+The merge closes a `ctl-lens` row and a gap row with no triage. So a finding that names such a row in `prior` gets a row of its own. Otherwise the next retry closes a `blocker` of an agent that no one fixed.
 
 ### D6: A last retry escalates only for a failure
 
@@ -93,6 +99,7 @@ The change reads `review.md`, `tasks.md` and the handoff files only. It needs no
 | Requirement | Decision |
 |---|---|
 | A rerun of a retry drops what the replaced retry wrote | D1 |
+| A retry replaces only the matrix rows of what it grades | D1 |
 | Requirements that share a scenario name keep their matrix rows | D1 |
 | A verification run names its round | D2 |
 | A rerun of a retry drops the runs of the replaced retry | D2, D3 |
@@ -123,6 +130,7 @@ The change reads `review.md`, `tasks.md` and the handoff files only. It needs no
 - A grade, a matrix row or a run of an earlier round that the replaced retry wrote over. `review.md` no longer holds it, so the rerun cannot bring it back.
 - A failed run whose command the merge replaced with the marker for secrets. Two such commands have the same text in the record, so a run of one can stand for the other.
 - A replaced retry of an earlier version of the script. Its runs name no round, so they stay, as today.
-- A rerun that replaces the test of one of two requirements with the same scenario name. The merge cannot tell the two rows apart, so it refuses until `--runs` holds a run of the old test.
+- A retry or a rerun that replaces the test of one of two requirements with the same scenario name. The merge cannot tell the two rows apart. So the old row stays, or the rerun refuses until `--runs` holds a run of the old test, and a pass with `--full` removes the old row.
+- Two rows of one requirement for a scenario name that another requirement in the same round shares. The count of rows is then complete, although the other requirement has no row.
 - A `missing` matrix row that names a test, a failed run whose row the operator closed as `duplicate`, and two failed commands with the same first 200 characters. Each can hide a failed run on the default branch too, in any round, and issue #82 covers them.
 - A matrix row with an empty `added` cell, from an even older record. It counts as a row of an earlier round.

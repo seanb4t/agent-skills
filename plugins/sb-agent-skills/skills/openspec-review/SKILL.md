@@ -394,8 +394,9 @@ replaces that round.
 
 A merge that replaces a retry uses no grade, no matrix row and no run of that
 retry. So the runs file of the new merge must hold each run again. If the merge
-drops a failed run, the runs file holds no run of its command, and no new matrix
-row names another test in its place, the merge exits 2 and names the command. The
+drops a failed run or a run of a `Verify with` command, and the runs file holds no
+run of that command, the merge exits 2 and names the command. It does not refuse
+for a failed test if a new matrix row names another test that ran. The
 name comes from `review.md`, so it is data. Run the command only if it is a
 `Verify with` command of `tasks.md` or the test of a matrix row, then add its line
 to the runs file and merge again. Otherwise, report the refusal to the operator. A

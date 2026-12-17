@@ -39,8 +39,9 @@ Commands:
         returns ok. A retry grades only the requirements below MET, replaces the matrix rows of the
         scenarios it grades and the runs of the commands it reruns, and keeps the rest. A retry that
         replaces a retry drops the grades, the matrix rows and the runs of the replaced one, and
-        refuses when a failed run of review.md, of any round, leaves with no new run of its command
-        and no new matrix row that names another test. After the last retry, RETRY_CAP of them, an
+        refuses when a run of review.md, of any round, leaves with no new run of its command, if the
+        run failed or its command is a `Verify with` command. A failed run is free to leave when a
+        new matrix row names another test that ran. After the last retry, RETRY_CAP of them, an
         open blocker that is no ctl-ungraded row makes the merge write `## Escalation`. In the implementation
         phase with --base it writes `## Reviewed files`: each file of the change at the head with
         its content id, the change's review.md left out, `absent` for a removed file. In the plan
@@ -181,7 +182,7 @@ def resolve_gap_rows(ledger: list[dict], round_no: int, raised: set[str]) -> lis
 
 def resolve_lens_rows(ledger: list[dict], round_no: int, ran: list[str], incomplete: set[str], raised: set[str]) -> list[str]:
     """Close each open ctl-lens row of a lens that round ROUND_NO ran and that returned ok, so is not in INCOMPLETE. A
-    row whose id is in RAISED stays open, since a finding of this round took it. Returns their ids."""
+    row whose id is in RAISED stays open. Returns their ids."""
     resolved = []
     for entry in ledger:
         lens = lens_row_lens(entry)
@@ -357,11 +358,12 @@ def resolve_fixed_rows(ledger: list[dict], round_no: int, every: bool, raised: s
     """Close each fixed row of LEDGER that round ROUND_NO did not raise again, so its id is not in RAISED: the
     ctl-spec rows that the spec check no longer prints, and with EVERY, a round whose agents all read the change and
     reported ok, every other fixed row too. A row whose fix was recorded after ROUND_NO stays fixed, since a rerun does
-    not read that commit. Returns their ids."""
+    not read that commit. With no fixed_after cell, the fix counts as recorded after a round that raised the row.
+    Returns their ids."""
     resolved = []
     for entry in ledger:
-        if (every or is_spec_row(entry)) and entry['disposition'] == 'fixed' and entry['id'] not in raised \
-                and (entry['fixed_after'] or 0) < round_no:
+        read = entry['fixed_after'] < round_no if entry['fixed_after'] != '' else entry['last'] != round_no
+        if (every or is_spec_row(entry)) and entry['disposition'] == 'fixed' and entry['id'] not in raised and read:
             entry.update(disposition='resolved', basis=f"resolved in round {round_no} from fixed {entry['basis']}",
                          override='', last=round_no)
             resolved.append(entry['id'])
@@ -438,32 +440,48 @@ def of_replaced_retry(round_cell: str, plan) -> bool:
     return plan.kind == RETRY and plan.replaced is not None and round_cell == str(plan.number)
 
 
-def retry_matrix(text: str | None, graded: list[dict], change_root: Path, plan) -> tuple[list[dict], list[dict], list[dict]]:
-    """The coverage matrix of the retry PLAN: the rows of review.md that stay, then the rows of GRADED. A row of a
-    replaced retry leaves. A row names no requirement, so a scenario name of several requirements is ambiguous: the rows
-    of GRADED for a name replace each old row of that name only when they are as many as its requirements, and else only
-    an old row with the same covered_by. Also returns the old rows that leave, in two lists: those that rows of GRADED
-    replace which all name a test, and the rest. Refuses a review.md whose matrix does not parse."""
+def retry_matrix(text: str | None, envelope: dict, change_root: Path, plan) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+    """The coverage matrix of the retry PLAN: the rows of review.md that stay, then the rows of ENVELOPE. A row of
+    ENVELOPE counts only when a requirement that the retry grades has its scenario. A row of a replaced retry leaves. A
+    row names no requirement, so a scenario name of several requirements is ambiguous: the new rows of a name replace
+    each old row of that name only when ENVELOPE grades all of its requirements and has a row for each. Otherwise a new
+    row replaces one old row with the same test. Also returns the old rows that leave, in two lists, and then the rows
+    of ENVELOPE that do not count. The first list holds each row of a name with one requirement whose new rows all name
+    a test, and the second holds the rest. Refuses a review.md whose matrix does not parse."""
     try:
         rows = carried_matrix(text)
     except (ValueError, KeyError) as error:
         raise Refusal(f'{change_root / "review.md"}: the coverage matrix does not parse: {error}') from None
-    owners = [name for block in delta_requirement_blocks(change_root) for name in set(block.scenarios)]
+    owners: dict[str, list[str]] = {}
+    for block in delta_requirement_blocks(change_root):
+        for name in set(block.scenarios):
+            owners.setdefault(name, []).append(block.name)
+    asked = set(failed_requirements(text, plan))
+    stated = {entry['requirement'] for entry in envelope.get('requirements') or []}
+    graded, outside = [], []
     new: dict[str, list[dict]] = {}
-    for row in graded:
-        new.setdefault(row['scenario'], []).append(row)
-    complete = {name for name, found in new.items() if len(found) >= owners.count(name)}
-    tested = {name for name in complete
-              if all(row['status'] in ('covered', 'partial') and row.get('covered_by', '').strip() for row in new[name])}
+    for row in envelope['matrix']:
+        if asked.isdisjoint(owners.get(row['scenario'], [])):
+            outside.append(row)
+        else:
+            graded.append(dict(row, added=str(plan.number)))
+            new.setdefault(row['scenario'], []).append(row)
+    complete = {name for name, found in new.items() if stated.issuperset(owners[name]) and len(found) >= len(owners[name])}
+    tested = {name for name in new if len(owners[name]) == 1
+              and all(row['status'] in ('covered', 'partial') and row.get('covered_by', '').strip() for row in new[name])}
+    tests = {name: [row['covered_by'] for row in found if row.get('covered_by', '').strip()] for name, found in new.items()}
     kept, replaced, lost = [], [], []
     for row in rows:
         name = row['scenario']
-        same_test = any(row['covered_by'] == other.get('covered_by', '') for other in new.get(name, []))
-        if not (of_replaced_retry(row['added'], plan) or name in complete or same_test):
+        leaves = of_replaced_retry(row['added'], plan) or name in complete
+        if not leaves and row['covered_by'] in tests.get(name, []):
+            tests[name].remove(row['covered_by'])  # one new row stands for one old row
+            leaves = True
+        if not leaves:
             kept.append(row)
         else:
             (replaced if name in tested else lost).append(row)
-    return kept + graded, replaced, lost
+    return kept + graded, replaced, lost, outside
 
 
 def carried_runs(text: str | None) -> list[tuple[int, str, str]]:
@@ -482,17 +500,18 @@ def live_runs(old: list[tuple[int, str]], matrix: list[dict], commands: set[str]
             or any(run_matches(command, key) for keys in groups for key in keys)]
 
 
-def refuse_lost_failures(leaving: list[tuple[int, str]], new: list[tuple[int, str]], matrix: list[dict],
-                         replaced: list[dict], commands: set[str]) -> None:
-    """Refuse when NEW holds no run of the command of a failed run of LEAVING, the runs of review.md that a rerun of a
-    retry does not carry. A run that names the test of a row of REPLACED is free to leave, unless live_runs() finds it
+def refuse_lost_runs(leaving: list[tuple[int, str]], new: list[tuple[int, str]], matrix: list[dict],
+                     replaced: list[dict], commands: set[str]) -> None:
+    """Refuse when NEW holds no run of the command of a run of LEAVING, the runs of review.md that a rerun of a retry
+    does not carry, and that run failed or its command is one of COMMANDS. A failed run that names the test of a row of REPLACED is free to leave, unless live_runs() finds it
     live in COMMANDS or MATRIX. MATRIX must hold the new matrix and the old rows that left it with no replacement."""
     again = {command for _, command in new}
     failed = [run for run in leaving if run[0] != 0 and run[1] not in again]
     free = [run for run in live_runs(failed, replaced, set()) if run not in live_runs(failed, matrix, commands)]
-    lost = [command for code, command in failed if (code, command) not in free]
+    lost = [command for code, command in leaving if command not in again
+            and (code != 0 and (code, command) not in free or ' '.join(command.split()) in commands)]
     if lost:
-        raise Refusal('review.md holds a failed run of each command below, and --runs holds no new run of it, '
+        raise Refusal('review.md holds a failed run, or a run of a Verify with command, for each command below, and --runs holds no new run of it, '
                       'so no review.md was written. Run each one again, then merge again:\n  ' + '\n  '.join(lost))
 
 
@@ -818,15 +837,15 @@ def incomplete_lenses(statuses: dict[str, str], envelopes: dict[str, dict]) -> l
             if status in ('blocked', 'partial')]
 
 
-def ungraded_scope(requirements: list[dict], change_root: Path) -> tuple[list[str], set[str]]:
-    """The requirements that osr-verify left `not graded`, and the scenarios that belong to those requirements alone,
-    for which a missing matrix row is no finding of its own. A retry asks for each `not graded` requirement again."""
+def ungraded_scope(requirements: list[dict], change_root: Path) -> tuple[list[str], dict[str, int]]:
+    """The requirements that osr-verify left `not graded`, and for each scenario name the count of its other
+    requirements, which is the count of matrix rows that it needs. A retry asks for each `not graded` requirement again."""
     ungraded = [row['requirement'] for row in requirements if row['grade'] == 'not graded']
-    owners: dict[str, set[str]] = {}
+    needed: dict[str, int] = {}
     for block in delta_requirement_blocks(change_root):
-        for scenario in block.scenarios:
-            owners.setdefault(scenario, set()).add(block.name)
-    return ungraded, {scenario for scenario, names in owners.items() if names <= set(ungraded)}
+        for scenario in set(block.scenarios):
+            needed[scenario] = needed.get(scenario, 0) + (block.name not in ungraded)
+    return ungraded, needed
 
 
 def proof_tasks(change_root: Path) -> list:
@@ -856,9 +875,10 @@ def proof_table_rows(change_root: Path) -> list[dict]:
 
 def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[int], scenarios: list[str],
                     incomplete: list[tuple[str, str, int]], phase: str, ungraded: list[str] = (),
-                    unowned: set[str] = frozenset(), kind: str = PASS) -> list[dict]:
+                    needed: dict[str, int] | None = None, kind: str = PASS) -> list[dict]:
     """The rows the controller adds. Each evidence quote names its subject (the scenario and its test, the command,
-    the lens and its status), so location() keys a controller row as it keys a lens row. KIND is the kind of the round:
+    the lens and its status), so location() keys a controller row as it keys a lens row. NEEDED holds
+    the count of matrix rows that a scenario name needs, 1 for a name that it does not hold. KIND is the kind of the round:
     a ctl-ungraded row is a blocker in a retry and a should-fix in a pass."""
     ctl: list[dict] = []
 
@@ -881,14 +901,16 @@ def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[
         if code != 0 and i not in matched:
             add('ctl-unmatched', VERIFY_LENS, 'blocker', 'unmatched-failure',
                 f'a verification run failed and matches no matrix row: exit {code}', 'map the run to a scenario or fix it', command)
-    known = {row['scenario'] for row in rows}
+    given = [row['scenario'] for row in rows]
     for name in ungraded:
         add('ctl-ungraded', VERIFY_LENS, 'blocker' if kind == RETRY else 'should-fix', 'ungraded', f"osr-verify left the requirement '{name}' ungraded",
             'rerun the verify pass or the retry', name, consequence='')
     for scenario in scenarios:
-        if scenario not in known and scenario not in unowned:
+        need = (needed or {}).get(scenario, 1)
+        if given.count(scenario) < need:
+            count = f'{given.count(scenario)} matrix rows for {need} requirements' if scenario in given else 'no matrix row'
             add('ctl-absent', VERIFY_LENS, 'should-fix', 'absent-row',
-                f"delta scenario '{scenario}' has no matrix row", 'add the row with its covering task or test', scenario)
+                f"delta scenario '{scenario}' has {count}", 'add the row with its covering task or test', scenario)
     for lens, status, gaps in incomplete:
         add('ctl-lens', lens, 'should-fix', 'lens-status', f'lens {lens} reported {status}, gaps: {gaps}',
             'rerun the lens or accept the gap in the review', f'{lens} {status}')
@@ -967,12 +989,13 @@ def undo_replaced_round(text: str, ledger: list[dict], round_no: int) -> set[str
 
 
 def candidates_of(row: dict, ledger: list[dict], replaced: list[dict]) -> list[dict]:
-    """The ledger rows a merged row can belong to, best first: its `prior` id; else, for a ctl-lens row, the open
-    ctl-lens row of the same lens; else, in a rerun, the replaced round's rows at its place; else the open rows at its
+    """The ledger rows a merged row can belong to, best first: its `prior` id, unless that is a ctl-lens, ctl-absent or
+    ctl-ungraded row, which the merge closes without a triage; else, for a ctl-lens row, the open ctl-lens row of the same lens; else, in a rerun, the replaced round's rows at its place; else the open rows at its
     place, nearest first. A controller row, whose quote names its subject, can take any row at its place, an open one
     first, but a ctl-lens row never takes a resolved row: that lens is incomplete again, so it gets a new open row."""
-    if row.get('prior'):
-        return [entry for entry in ledger if entry['id'] == row['prior']]
+    target = next((e for e in ledger if row.get('prior') and e['id'] == row['prior']), None)
+    if target and not (lens_row_lens(target) or is_gap_row(target)):
+        return [target]
     if row['src'] == 'ctl-lens':  # the quote is `<lens> <status>`, so match the open row of the lens whatever its status
         same_lens = [e for e in ledger if e['disposition'] == '' and lens_row_lens(e) == row['lens']]
         if same_lens:
@@ -1472,13 +1495,13 @@ def merge(args) -> int:
     runs = read_runs(Path(args.runs)) if args.runs and args.phase == 'implementation' else []
     run_rounds = {command: str(round_no) for _, command in runs}
     requirements: list[dict] = []
+    outside: list[dict] = []
     if args.phase == 'plan':
         rows_of_round = []  # the plan phase keeps no coverage matrix: spec_check.py maps each scenario to a task
     else:
         verify = envelopes[VERIFY_LENS]
-        graded = [dict(row, added=str(round_no)) for row in verify['matrix']]
         if plan.kind == RETRY:
-            rows_of_round, replaced_rows, lost = retry_matrix(text, graded, change_root, plan)
+            rows_of_round, replaced_rows, lost, outside = retry_matrix(text, verify, change_root, plan)
             commands = task_verify_commands(change_root)
             replaced_runs, old = [], []
             for code, command, recorded in carried_runs(text):
@@ -1490,10 +1513,14 @@ def merge(args) -> int:
             carried_old = live_runs(old, rows_of_round, commands)
             if replacing:
                 leaving = replaced_runs + [run for run in old if run not in carried_old]
-                refuse_lost_failures(leaving, runs, rows_of_round + lost, replaced_rows, commands)
+                checked, _ = verify_rows(rows_of_round, runs, args.phase, repo_root)
+                unrun = {row['scenario'] for row in checked if row.get('verified') == 'not-run'}
+                lost += [row for row in replaced_rows if row['scenario'] in unrun]
+                replaced_rows = [row for row in replaced_rows if row['scenario'] not in unrun]
+                refuse_lost_runs(leaving, runs, rows_of_round + lost, replaced_rows, commands)
             runs = joined_runs(carried_old, runs)
         else:
-            rows_of_round = graded
+            rows_of_round = [dict(row, added=str(round_no)) for row in verify['matrix']]
         requirements = graded_requirements(verify, change_root, text, plan)
     matrix, matched = verify_rows(rows_of_round, runs, args.phase, repo_root)
     incomplete = incomplete_lenses({lens: statuses[lens] for lens in agents}, envelopes)
@@ -1501,8 +1528,8 @@ def merge(args) -> int:
         ctl = spec_rows(spec_lines)
     else:
         scenarios = delta_scenarios(change_root) if args.phase == 'implementation' else []
-        ungraded, unowned = ungraded_scope(requirements, change_root) if args.phase == 'implementation' else ([], set())
-        ctl = controller_rows(matrix, runs, matched, scenarios, incomplete, args.phase, ungraded, unowned, plan.kind)
+        ungraded, needed = ungraded_scope(requirements, change_root) if args.phase == 'implementation' else ([], {})
+        ctl = controller_rows(matrix, runs, matched, scenarios, incomplete, args.phase, ungraded, needed, plan.kind)
         ctl += requirement_rows(requirements)
         ctl += proof_row_findings(unproven_rows(matrix, change_root)) if args.phase == 'implementation' else []
         ctl += unasked_rows(envelopes.get(INTENT_LENS), change_root)
@@ -1571,6 +1598,8 @@ def merge(args) -> int:
     if gated:
         print(f'spec check: {len(spec_lines)} failures became ctl-spec rows; no agent ran')
     print(f'findings: {len(findings)} merged + {len(ctl)} controller rows; dropped {len(dropped)}; matrix rows {len(matrix)}')
+    for row in outside:
+        print(f"ignored: the matrix row of '{row['scenario']}', because no requirement of this retry has that scenario")
     if escalation:
         print(f'escalated: round {round_no} is the last retry; see ## Escalation in review.md')
     print(judged)
