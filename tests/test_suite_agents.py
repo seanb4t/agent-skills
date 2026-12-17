@@ -17,6 +17,7 @@ AGENTS = {
     'pr-triage': ('opus', 'high', 40, 'gpt-6.2-sol', 'medium'),
 }
 EDIT_TOOLS = {'Edit', 'Write', 'NotebookEdit', 'Agent'}
+EXPLORE_AGENTS = ('explore-debater', 'explore-arbiter')
 TRIAGE_TOOLS = {'Read', 'Grep', 'Glob',
                 *(f'mcp__codegraph__codegraph_{tool}'
                   for tool in ('explore', 'search', 'node', 'callers', 'callees', 'impact', 'files', 'status')),
@@ -50,10 +51,10 @@ class SuiteAgentTemplateTests(unittest.TestCase):
 
     def test_each_lens_file_states_its_turn_limit_and_no_other_agent_does(self):
         entries = yaml.safe_load((ROOT / 'agents/agents.yaml').read_text())['agents']
-        shared = {name: entry for name, entry in entries.items() if 'shared' in entry}
-        self.assertEqual(len(shared), 4)
+        shared = {name: entry for name, entry in entries.items() if entry.get('shared') == 'osr-common.md'}
+        self.assertEqual(list(shared), self.lenses())
         for name, entry in entries.items():
-            if 'claude' not in entry:
+            if 'claude' not in entry or name in EXPLORE_AGENTS:
                 continue
             with self.subTest(name):
                 front, body = self.claude(name)
@@ -75,6 +76,23 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('Never read `review.md` of the change', body)
         _, body = self.claude('review-lint')
         self.assertNotIn('Your turn limit is', body)
+
+    def test_explore_agents_can_change_nothing(self):
+        for name in EXPLORE_AGENTS:
+            with self.subTest(name):
+                front, _ = self.claude(name)
+                self.assertIn('tools', front)
+                tools = {tool.strip() for tool in front['tools'].split(',')}
+                self.assertEqual(tools & (EDIT_TOOLS | {'Bash'}), set())
+                self.assertEqual([tool for tool in tools if 'engram' in tool], [])
+                self.assertIs(front.get('omitClaudeMd'), True)
+        self.assertEqual(self.claude('explore-arbiter')[0]['tools'], 'Read')
+
+    def test_explore_agents_run_on_one_model(self):
+        for name in EXPLORE_AGENTS:
+            with self.subTest(name):
+                front, _ = self.claude(name)
+                self.assertEqual((front['model'], front['effort']), ('opus', 'high'))
 
     def test_lens_text_holds_the_severity_definitions(self):
         schema = json.loads((ROOT / 'plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json').read_text())
@@ -341,18 +359,18 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         end = text.find('\n## ', start + 1)
         return ' '.join(text[start:end if end != -1 else None].split())
 
-    # The eleven stages of the requirement "The skill states the review lifecycle", in their order.
-    LIFECYCLE = ('The clarify step', 'The spec check', 'The plan pass or its skip', 'Decide', 'The `blocker` fixes',
-                 'Record', 'The implementation', 'The test runs', 'The verify pass', 'The verify retries',
+    # The twelve stages of the requirement "The skill states the review lifecycle", in their order.
+    LIFECYCLE = ('The exploration', 'The clarify step', 'The spec check', 'The plan pass or its skip', 'Decide',
+                 'The `blocker` fixes', 'Record', 'The implementation', 'The test runs', 'The verify pass', 'The verify retries',
                  'The archive gate, or the escalation')
 
-    def test_skill_lifecycle_names_the_eleven_stages_in_order(self):
+    def test_skill_lifecycle_names_the_twelve_stages_in_order(self):
         section = self.review_skill_section('## Lifecycle')
-        self.assertIn('A change goes through eleven stages, in this order:', section)
+        self.assertIn('A change goes through twelve stages, in this order:', section)
         places = [section.find(f'{n}. {stage}:') for n, stage in enumerate(self.LIFECYCLE, 1)]
         self.assertNotIn(-1, places, section)
         self.assertEqual(places, sorted(places))
-        self.assertNotIn('12. ', section)
+        self.assertNotIn('13. ', section)
         self.assertIn('the merge records `plan: skipped`', section)
         self.assertIn('After the second failed retry the merge escalates to the operator', section)
 
@@ -615,10 +633,17 @@ class SchemaForkTests(unittest.TestCase):
             with self.subTest(template=name):
                 self.assertEqual((SCHEMA / 'templates' / name).read_bytes(), (UPSTREAM / 'templates' / name).read_bytes())
 
+    def test_explore_is_the_first_artifact(self):
+        self.assertEqual(self.fork['version'], 3)
+        explore = self.artifacts['explore']
+        self.assertEqual((explore['generates'], explore['template'], explore['requires']), ('explore.md', 'explore.md', []))
+        waiting = [artifact['id'] for artifact in self.fork['artifacts'] if 'explore' in artifact['requires']]
+        self.assertEqual(waiting, ['proposal'])
+        self.assertNotIn('explore', self.fork['apply']['requires'])
+
     def test_clarify_artifact(self):
-        self.assertEqual(self.fork['version'], 2)
         ids = [artifact['id'] for artifact in self.fork['artifacts']]
-        self.assertEqual(ids, ['proposal', 'clarify', 'specs', 'design', 'tasks', 'review'])
+        self.assertEqual(ids, ['explore', 'proposal', 'clarify', 'specs', 'design', 'tasks', 'review'])
         clarify = self.artifacts['clarify']
         self.assertEqual((clarify['generates'], clarify['template'], clarify['requires']), ('clarify.md', 'clarify.md', ['proposal']))
         self.assertTrue((SCHEMA / 'templates/clarify.md').is_file())

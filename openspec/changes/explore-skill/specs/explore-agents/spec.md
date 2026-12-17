@@ -7,27 +7,15 @@ Gives each agent that challenges an exploration one goal, a brief that holds no 
 ## ADDED Requirements
 
 ### Requirement: A script writes the brief of each agent
-`explore_agents.py brief` SHALL write the brief of one role from the record: the goal of the role, the question, the numbered constraints, the paths that the agent reads, and the output form. It SHALL add no other text. The session SHALL have no option that adds text to a brief.
+`explore_agents.py brief` SHALL write the brief of one role from the motion of a debate: the goal of the role, the question, the numbered constraints, the sides, the weighted criteria, the outputs that the role reads, and the output form. It SHALL add no other text. The session SHALL have no option that adds text to a brief.
 
-#### Scenario: The brief of the attacker
-- **WHEN** `brief attacker` runs on a record with two constraints
-- **THEN** the brief holds the goal, the path of the record, the repository root, `K1` and `K2`, and the form of the attacker
+#### Scenario: The brief of an opening
+- **WHEN** `brief opening --side B` runs on a debate with two constraints and two criteria
+- **THEN** the brief holds the goal, the question, the repository root, `K1` and `K2`, both criteria with their weights, and the form of an opening
 
-#### Scenario: A record with no problem
-- **WHEN** the `## Problem` section holds no question
-- **THEN** the command exits 1 and writes no brief
-
-### Requirement: The options agent does not learn the design
-The brief of the role `options` SHALL hold the question of one choice, the constraints and the facts of the record. It SHALL hold no text from `## Choices`, `## Options`, `## Assumptions`, `## Prior art` or `## Objections` except that question. It SHALL not name the path of the record, and SHALL not say that a design exists.
-
-#### Scenario: A design in the record
-- **WHEN** the record has three options for `C1`, and `brief options --choice C1` runs
-- **THEN** the brief holds the question of `C1`, and no text of the three options or of the picked answer
-- **AND** the brief does not hold the path of the record
-
-#### Scenario: A fact that names an option
-- **WHEN** a row of `## Facts` holds the text of an option of `C1`, picked or not
-- **THEN** the command exits 1, names the fact, and writes no brief
+#### Scenario: A motion with no question
+- **WHEN** the question of the motion is empty
+- **THEN** `debate` exits 1, names the question, and starts no debate
 
 ### Requirement: Each output shows that the agent understood the task
 Each output SHALL be one JSON object with a `restated` object, which holds the question in the words of the agent and the ids of all constraints of the brief. `explore_agents.py check-output` SHALL refuse an output with an empty question, a missing constraint id or an id that the brief does not hold.
@@ -38,40 +26,18 @@ Each output SHALL be one JSON object with a `restated` object, which holds the q
 
 #### Scenario: A JSON object with no fence
 - **WHEN** the final message of an agent is the JSON object with no code fence around it
-- **THEN** the command reads the object, for each of the five roles
-
-### Requirement: The options agent returns comparable options
-The output of the role `options` SHALL hold two to four options. Each option SHALL have an id, an answer, the assumptions that it makes, the cost to undo it, its sources and what rules it out. An option with no source SHALL say `unverified`.
-
-#### Scenario: A wrong number of options
-- **WHEN** the output holds one option or five options
-- **THEN** `check-output options` exits 1 and names the count
-
-#### Scenario: An option with no assumption
-- **WHEN** the `assumes` list of an option is empty
-- **THEN** `check-output options` exits 1 and names the option
-
-### Requirement: The attacker returns objections and guesses
-The output of the role `attacker` SHALL be a report of the evidence contract, with ids `ATTACK-<n>`. Each finding SHALL also name the row of the record that it breaks and a failure scenario. The report SHALL hold a list of what a builder has to guess, and the best case for doing nothing. Zero findings SHALL be valid.
-
-#### Scenario: An objection with no scenario
-- **WHEN** a finding has an empty `scenario`
-- **THEN** `check-output attacker` exits 1 and names the finding
-
-#### Scenario: A row that does not exist
-- **WHEN** a finding names `A9`, and the record has no `A9`
-- **THEN** `check-output attacker` exits 1 and names the finding and `A9`
-
-#### Scenario: No objection
-- **WHEN** the report has no finding, an empty list of guesses and a case for doing nothing
-- **THEN** `check-output attacker` exits 0
+- **THEN** the command reads the object, for each of the three roles
 
 ### Requirement: A malformed output goes back one time
-WHEN an output fails its check for the first time, `check-output` SHALL print `send back` after the defects. WHEN the output of the same run fails again, it SHALL print `dropped`, and the script SHALL refuse to use that output in a later step.
+WHEN an output fails its check for the first time, `check-output` SHALL print `send back` after the defects. WHEN the output of the same run fails again, it SHALL print `dropped`, and the script SHALL refuse to use that output in a later step. `check-output` SHALL delete a message that failed, so that a second check of the same message counts nothing.
 
 #### Scenario: The second failure
 - **WHEN** the same run fails its check twice
 - **THEN** the last line of the second check is `dropped`, and its exit status is 1
+
+#### Scenario: A check that runs twice
+- **WHEN** `check-output` runs again after `send back`, and no new message is there
+- **THEN** it exits 2, and the next message of the run can still pass
 
 #### Scenario: A corrected output
 - **WHEN** the second output of the run passes
@@ -91,6 +57,10 @@ WHEN an output fails its check for the first time, `check-output` SHALL print `s
 #### Scenario: A margin that decides nothing
 - **WHEN** the margin is 0, -0.25, 0.005 or 4.01
 - **THEN** the command exits 1 and names the margin, and 0.01 and 0.29 pass
+
+#### Scenario: A new motion after a brief
+- **WHEN** the brief of side `A` exists, and then `debate --debate 1` replaces the motion
+- **THEN** the command deletes the brief and the message of side `A`, and `check-output opening` exits 2 and asks for a new brief
 
 #### Scenario: A weight changes after the openings
 - **WHEN** the motion changes after the opening of side `A` passed its check
@@ -171,7 +141,7 @@ The sheet of the arbiter SHALL give each side a low and a high score, as integer
 - **THEN** the ruling is `tie`
 
 ### Requirement: The judge orders the claims to recheck
-WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each disputed claim whether the quoted evidence supports the claim, and SHALL print the claims from the lowest probability to the highest. It SHALL print each disputed claim, with or without a judge.
+WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each disputed claim whether the quoted evidence supports the claim, and SHALL print the claims from the lowest probability to the highest. It SHALL print each disputed claim, with or without a judge, and the number of questions with the total cost. It SHALL send no claim that matches the secret pattern of the suite.
 
 #### Scenario: A weak quote
 - **WHEN** the judge answers 0.20 for `A-2` and 0.90 for `B-1`
@@ -181,10 +151,22 @@ WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each di
 - **WHEN** no judge is configured
 - **THEN** the command prints each disputed claim in the order of its id, and exits 0
 
+#### Scenario: The judge fails
+- **WHEN** the judge exits 3 with `JUDGE_UNAVAILABLE (timeout)` after its first answer
+- **THEN** the command asks nothing more, prints the reason once and each disputed claim, and exits 0
+
+#### Scenario: A quote with a login
+- **WHEN** the evidence of a claim holds a link with a password
+- **THEN** the judge gets no question about the claim, and the command prints `-` as its probability and the number of claims that it left out
+
+#### Scenario: An answer that does not parse
+- **WHEN** the judge prints `{}` for a claim
+- **THEN** the command prints `-` as its probability, asks about the next claim and prints the number of malformed answers
+
 ### Requirement: The agents can change nothing
-The four explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.
+The two explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.
 
 #### Scenario: The rendered agents
-- **WHEN** the tests read the four rendered Claude Code agent files
+- **WHEN** the tests read the two rendered Claude Code agent files
 - **THEN** each has a tool list, none holds `Write`, `Edit`, `NotebookEdit`, `Bash`, `Agent` or an engram tool, and each has `omitClaudeMd: true`
 - **AND** the tool list of `explore-arbiter` is `Read`

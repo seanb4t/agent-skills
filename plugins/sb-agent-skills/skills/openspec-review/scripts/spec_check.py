@@ -15,6 +15,7 @@ OpenSpec makes.
 
 Its own rules, one per thing OpenSpec does not check:
 
+  explore          explore.md is there, and it holds an adopted record with no defect, or the reason of a skipped exploration
   clarify          only when clarify.md exists: each `### Q<n>:` has a non-empty `**Answer:**`, and
                    .openspec.yaml has a non-empty `goal`
   design-sections  design.md holds `## Requirement map`, `## Reuse`, `## Invariants` and `## Not covered`
@@ -61,7 +62,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from openspec_review_lib import (  # noqa: E402
-    COVERS, covers_of, markdown_table, post_merge_problems, read_checks_of, section as review_section, squash,
+    COVERS, covers_of, list_items, load_module, markdown_table, post_merge_problems, read_checks_of, section as review_section, squash,
     task_read_checks, tasks_of, verify_commands_of, without_read_checks,
 )
 
@@ -79,6 +80,7 @@ VERIFY_START = re.compile(r'(?<!`)\bVerify\s+with\b')  # the start of a command 
 TOKEN = re.compile(r'`([^`\n]+)`')
 MARKER = re.compile(r'\((?:new|removed)\)')
 INTENT_TASK = re.compile(r'task (\d+(?:\.\d+)*)')  # what review_merge.py writes for a task in the requirements cell
+EXPLORE_RECORD = Path(__file__).resolve().parents[2] / 'explore/scripts/explore_record.py'
 COMMENT = re.compile(r'<!--.*?-->', re.S)  # a template's placeholder answers nothing
 
 
@@ -103,21 +105,6 @@ def section(text: str, heading: str) -> str | None:
 
 def is_none(body: str) -> bool:
     return ' '.join(body.split()) == 'None.'
-
-
-def list_items(body: str) -> list[str]:
-    """Each top-level `- ` item of BODY with its indented continuation lines, joined by spaces."""
-    items: list[str] = []
-    open_item = False
-    for line in body.splitlines():
-        if re.match(r'^[-*] ', line):
-            items.append(line[2:].strip())
-            open_item = True
-        elif open_item and line[:1] in (' ', '\t') and line.strip():
-            items[-1] += ' ' + line.strip()
-        elif line.strip():
-            open_item = False
-    return items
 
 
 def table_rows(body: str) -> list[list[str]]:
@@ -153,6 +140,22 @@ def validate_lines(report: dict, name: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ rules
+
+def explore_rule(change: Path) -> list[str]:
+    path = change / 'explore.md'
+    if not path.is_file():
+        return [out('explore', 'explore.md', '-', 'the change has no record of an exploration; write it with explore_record.py '
+                    'adopt, or with explore_record.py skip when the operator skips the exploration')]
+    try:
+        explore, text = load_module('explore_record', EXPLORE_RECORD), path.read_text(encoding='utf-8')
+        found, record = explore.defects(text, ready=True), explore.Record(text)
+    except (OSError, ValueError) as error:
+        return [out('explore', 'explore.md', '-', f'the file is no record: {error}')]
+    if record.mode in ('full', 'short') and record.value('status') in ('open', 'ready', 'not-building'):
+        found.append(explore.Defect('status', 'status', f'the status is {record.value("status")}, and the record of a change is '
+                                    'adopted; write it with explore_record.py adopt'))
+    return [out('explore', 'explore.md', defect.location, f'{defect.rule}: {defect.message}') for defect in found]
+
 
 def clarify_rule(change: Path) -> list[str]:
     path = change / 'clarify.md'
@@ -369,7 +372,7 @@ def check(change: Path, intent: Path | None = None) -> tuple[int, list[str]]:
     if not (change / 'proposal.md').is_file():
         return 2, [f'spec_check: {change} holds no proposal.md, so it is no change root']
     repo_root, name = change.parents[2], change.name
-    lines = clarify_rule(change)
+    lines = explore_rule(change) + clarify_rule(change)
     design_path = change / 'design.md'
     design = design_path.read_text() if design_path.is_file() else None
     lines += design_rule(design) + invariant_rule(design) + citation_rule(design, repo_root) + number_rule(change)

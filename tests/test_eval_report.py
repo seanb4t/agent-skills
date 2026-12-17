@@ -61,6 +61,35 @@ def test_each_run_leaves_its_report(results):
     assert '@pytest.mark in <run>/cwd and <repository>/evals' in report
 
 
+def test_a_run_of_a_saved_conversation_is_read_from_its_trace(results):
+    home = results.parent / 'e-aaaaaa'
+    for path in (home / 'config/projects').rglob('*.jsonl'):
+        path.unlink()
+    (home / 'out/trace.jsonl').write_text(json.dumps({'type': 'system'}) + '\n' + line(text('the answer')))
+    eval_report.main(results)
+    assert 'the answer' in (results / 'reports/one.1.md').read_text()
+
+
+def test_the_transcript_beside_the_saved_conversation_is_removed(results, tmp_path):
+    case = tmp_path / 'evals/one'
+    case.mkdir(parents=True)
+    for name in ('history.jsonl', '6a1c43cc-8721-5280-9b03-e343825c7f23.jsonl'):
+        (case / name).touch()
+    eval_report.main(results, tmp_path / 'evals')
+    assert [path.name for path in case.iterdir()] == ['history.jsonl']
+
+
+def test_the_transcript_of_a_run_with_no_trace_stays(results, tmp_path):
+    result = json.loads((results / 'aggregate-result.json').read_text())
+    result['cases'][0]['arms']['with'][1]['tracePath'] = None
+    (results / 'aggregate-result.json').write_text(json.dumps(result))
+    case = tmp_path / 'evals/one'
+    case.mkdir(parents=True)
+    (case / '6a1c43cc-8721-5280-9b03-e343825c7f23.jsonl').touch()
+    eval_report.main(results, tmp_path / 'evals')
+    assert len(list(case.iterdir())) == 1
+
+
 def test_only_a_failed_run_leaves_its_transcripts(results):
     eval_report.main(results)
     assert [path.name for path in (results / 'transcripts').iterdir()] == ['one.2']

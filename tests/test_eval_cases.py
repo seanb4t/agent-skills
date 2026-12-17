@@ -15,7 +15,7 @@ OSR = ['osr-verify-base', 'osr-verify-other', 'osr-verify-twin']
 
 @pytest.fixture
 def evals(tmp_path):
-    for name in (*PLAN, *OSR, 'pickup-one', 'pr-triage-one', 'review-scope-one', 'unknown-one'):
+    for name in ('explore-one', *PLAN, *OSR, 'pickup-one', 'pr-triage-one', 'review-scope-one', 'unknown-one'):
         (tmp_path / name).mkdir()
         (tmp_path / name / 'prompt.md').touch()
     (tmp_path / 'osr-verify-twin/fixture.py').write_text("LIKE = 'osr-verify-base'\n")
@@ -24,6 +24,10 @@ def evals(tmp_path):
 
 
 @pytest.mark.parametrize('path, cases', [
+    (f'{PLUGIN}agents/explore-arbiter.md', ['explore-one', 'unknown-one']),
+    (f'{PLUGIN}skills/explore/scripts/explore_agents.py', ['explore-one', 'unknown-one']),
+    (f'{PLUGIN}skills/explore/scripts/explore_record.py', ['explore-one', *PLAN, 'unknown-one']),
+    (f'{PLUGIN}skills/openspec-review/scripts/openspec_review_lib.py', ['explore-one', *PLAN, *OSR, 'unknown-one']),
     (f'{PLUGIN}agents/osr-verify.md', [*OSR, 'unknown-one']),
     (f'{PLUGIN}agents/osr-plan-approach.md', ['osr-plan-approach-one', 'unknown-one']),
     (f'{PLUGIN}agents/osr-plan-edges.md', ['osr-plan-edges-one', 'unknown-one']),
@@ -37,7 +41,8 @@ def evals(tmp_path):
     (f'{PLUGIN}skills/pr-triage/SKILL.md', ['unknown-one']),
     (f'{PLUGIN}hooks/claude.json', ['pr-triage-one', 'unknown-one']),
     (f'{PLUGIN}skills/terraform/SKILL.md', ['unknown-one']),
-    ('tests/fixtures/evals/bin/osr_verify_fixture.py', [*PLAN, *OSR, 'pr-triage-one']),
+    ('tests/fixtures/evals/bin/osr_verify_fixture.py', ['explore-one', *PLAN, *OSR, 'pr-triage-one']),
+    ('tests/fixtures/evals/bin/explore_fixture.py', ['explore-one']),
     ('tests/fixtures/evals/bin/osr_plan_fixture.py', PLAN),
     ('tests/fixtures/evals/bin/pr_triage_fixture.py', ['pr-triage-one']),
     ('tests/fixtures/pr-triage/bin/gh', ['pr-triage-one']),

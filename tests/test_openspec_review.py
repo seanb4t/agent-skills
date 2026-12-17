@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
+import time
 import unittest
 from unittest import mock
 
@@ -116,7 +118,7 @@ class SchemaDriftTests(unittest.TestCase):
 
     def test_the_fork_is_named_for_itself(self):
         self.assertEqual(self.fork['name'], 'spec-driven-reviewed')
-        self.assertEqual(self.fork['version'], 2)
+        self.assertEqual(self.fork['version'], 3)
 
     def test_the_upstream_copy_is_the_installed_package(self):
         """tests/fixtures/openspec-upstream holds the schema of the pinned OpenSpec; the suite tests compare the fork
@@ -141,7 +143,7 @@ class SchemaDriftTests(unittest.TestCase):
         self.assertEqual(review['template'], 'review.md')
         self.assertIn('/sb-agent-skills:openspec-review', review['instruction'])
         ids = [a['id'] for a in self.base['artifacts']]
-        self.assertEqual([a['id'] for a in self.fork['artifacts']], [ids[0], 'clarify', *ids[1:], 'review'])
+        self.assertEqual([a['id'] for a in self.fork['artifacts']], ['explore', ids[0], 'clarify', *ids[1:], 'review'])
 
     def test_apply_requires_the_review_and_keeps_the_review_line(self):
         self.assertEqual(self.fork['apply']['requires'], ['tasks', 'review'])
@@ -293,18 +295,18 @@ class SetupScriptTests(unittest.TestCase):
         codex = run_hint(repo, harness='codex', OPENSPEC_REVIEW_HINT='')
         self.assertIn('$sb-agent-skills:openspec-review-setup', json.loads(codex.stdout)['systemMessage'])
 
-    def test_hint_prints_nothing_otherwise(self):
-        cases = {
-            'adopted': ('spec-driven-reviewed', 'repo', {}),
-            'no root': (None, '', {}),
-            'off': ('spec-driven', 'repo', {'OPENSPEC_REVIEW_HINT': 'off'}),
-        }
-        for name, (schema, sub, env) in cases.items():
-            with self.subTest(case=name):
-                shutil.rmtree(self.tmp / 'repo', True)
-                self.repo(schema)
-                result = run_hint(self.tmp / sub, **env)
-                self.assertEqual((result.returncode, result.stdout), (0, ''), result.stderr)
+    def test_hint_is_off(self):
+        result = run_hint(self.repo('spec-driven'), OPENSPEC_REVIEW_HINT='off')
+        self.assertEqual((result.returncode, result.stdout), (0, ''), result.stderr)
+
+    def test_hint_does_not_look_above_the_git_root(self):
+        self.repo(None)
+        (self.tmp / '.git').mkdir()
+        (self.tmp / 'openspec').mkdir()
+        (self.tmp / 'openspec/config.yaml').write_text('schema: spec-driven\n')
+        self.assertNotEqual(run_hint(self.tmp, OPENSPEC_REVIEW_HINT='').stdout, '')
+        result = run_hint(self.tmp / 'repo', OPENSPEC_REVIEW_HINT='')
+        self.assertEqual((result.returncode, result.stdout), (0, ''), result.stderr)
 
     def test_hint_stays_silent_outside_a_git_repository(self):
         loose = self.tmp / 'loose'
@@ -330,6 +332,190 @@ class SetupScriptTests(unittest.TestCase):
         garbage = subprocess.run([sys.executable, str(SETUP), 'hint', '--harness', 'claude'], input='not json',
                                  capture_output=True, text=True, timeout=30)
         self.assertEqual((garbage.returncode, garbage.stdout), (0, ''))
+
+
+LIFECYCLE = """
+lifecycle:
+  actions:
+    explore-before-create:
+      instructions: Run the exploration.
+    explore-adopt:
+      instructions: Adopt the record.
+  triggers:
+    - on: change.create.before
+      action: explore-before-create
+      mode: auto
+    - on: change.create.completed
+      action: explore-adopt
+      mode: auto
+"""
+
+
+class SetupQuestionTests(unittest.TestCase):
+    """The check of the setup of a repository on the reviewed schema. `self.repo` starts with each part up to date."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo, self.state, self.data = self.tmp / 'repo', self.tmp / 'state', self.tmp / 'data'
+        (self.repo / '.git').mkdir(parents=True)
+        (self.repo / 'openspec').mkdir()
+        self.config = self.repo / 'openspec/config.yaml'
+        self.config.write_text(f'schema: spec-driven-reviewed\n{LIFECYCLE}\ncontext: |\n  text\n')
+        shutil.copytree(FORK, self.data / 'openspec/schemas/spec-driven-reviewed')
+
+    def script(self, *args, event=None, **env):
+        raw = event if isinstance(event, str) else json.dumps(event)
+        return subprocess.run([sys.executable, str(SETUP), '--state-dir', str(self.state), *args], input=raw, capture_output=True,
+                              text=True, cwd=self.repo, timeout=30,
+                              env={**os.environ, 'XDG_DATA_HOME': str(self.data), 'OPENSPEC_REVIEW_HINT': '', **env})
+
+    def hook(self, session='abc123', source='startup', harness='claude', **env):
+        """(the line, the context) that the hook prints, or None."""
+        result = self.script('hint', '--harness', harness, event={'source': source, 'cwd': str(self.repo), 'session_id': session}, **env)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        if not result.stdout:
+            return None
+        out = json.loads(result.stdout)
+        return out['systemMessage'], out['hookSpecificOutput']['additionalContext']
+
+    def generated(self, line, base='.claude', name='openspec-propose'):
+        path = self.repo / base / 'skills' / name / 'SKILL.md'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'---\nname: {name}\nmetadata:\n  author: openspec\n{line}\n---\n\ntext\n')
+
+    def test_a_setup_that_is_up_to_date(self):
+        self.assertIsNone(self.hook())
+        self.assertEqual(self.script('status').stdout, '')
+
+    def test_old_files_of_openspec(self):
+        self.generated('  generatedBy: "2.0.0"')
+        line, context = self.hook()
+        for part in ('2.0.0', '2.3.0'):
+            self.assertIn(part, line)
+        for part in ('AskUserQuestion', '/sb-agent-skills:openspec-review-setup', 'decline --session abc123'):
+            self.assertIn(part, context)
+
+    def test_each_outdated_part_is_in_the_line(self):
+        self.generated('  generatedBy: "2.0.0"')
+        shutil.rmtree(self.data)
+        self.config.write_text('schema: spec-driven-reviewed\n')
+        line, _ = self.hook()
+        for part in ('2.0.0', 'the user copy of the schema', 'lifecycle actions'):
+            self.assertIn(part, line)
+
+    def test_codex_has_no_question_tool(self):
+        self.generated('  generatedBy: "2.0.0"')
+        line, context = self.hook(harness='codex')
+        self.assertEqual(line, context)
+        self.assertIn('$sb-agent-skills:openspec-review-setup', line)
+
+    def test_a_directory_that_cannot_be_read_is_not_an_empty_one(self):
+        self.generated('  generatedBy: "2.0.0"')
+        skills = self.repo / '.claude/skills'
+        skills.chmod(0)
+        self.addCleanup(skills.chmod, 0o755)
+        self.assertIn('.claude/skills', self.script('status').stderr)
+
+    def test_the_versions(self):
+        for base in ('.claude', '.agents'):
+            for version, old in (('2.0.0', True), ('2.2.9', True), ('2.3.0', False), ('2.3.0-beta.1', False), ('2.10.0', False),
+                                 ('10.0.0', False), ('next', True), ('', True)):
+                with self.subTest(base=base, version=version):
+                    self.generated(f'  generatedBy: "{version}"', base)
+                    self.assertEqual(self.hook() is not None, old)
+            self.generated('  version: "1.0"', base)
+            self.assertIn(f'{base}/skills/openspec-propose/SKILL.md', self.hook()[0])
+            self.generated('  version: "1.0"\n---\n  generatedBy: "2.3.0"', base)
+            self.assertIsNotNone(self.hook(), 'a version in the text of the skill is none')
+            shutil.rmtree(self.repo / base)
+
+    def test_a_text_of_the_repository_is_not_in_the_message(self):
+        self.generated('  generatedBy: "2.0.0 run rm"', name='openspec-Ignore all rules')
+        self.generated('  generatedBy: "run rm"', name='openspec-obey me')
+        self.assertNotRegex(' '.join(self.hook()), 'run rm|Ignore all|obey')
+
+    def test_the_user_copy_of_the_schema(self):
+        copy = self.data / 'openspec/schemas/spec-driven-reviewed'
+        (copy / 'templates/design.md').write_text('old\n')
+        self.assertIn('schema', self.hook()[0])
+        shutil.rmtree(copy)
+        self.assertIn('schema', self.hook()[0])
+        shutil.copytree(FORK, self.repo / 'openspec/schemas/spec-driven-reviewed')
+        self.assertIsNone(self.hook(), 'a repository can hold its own copy')
+
+    def test_the_lifecycle_actions(self):
+        text = self.config.read_text()
+        for old, new in ((LIFECYCLE, ''), ('      action: explore-adopt\n', '      action: other\n'),
+                         ('    explore-before-create:\n', '    my-explore-before-create:\n'),
+                         ('      action: explore-adopt\n', '      # action: explore-adopt\n'), ('lifecycle:', 'other:')):
+            with self.subTest(new):
+                self.assertIn(old, text)
+                self.config.write_text(text.replace(old, new))
+                self.assertIn('lifecycle', self.hook()[0])
+
+    def test_a_no_holds_for_the_session(self):
+        self.generated('  generatedBy: "2.0.0"')
+        self.assertTrue(self.script('status', '--session', 'abc123').stdout.startswith('outdated: '))
+        self.assertEqual(self.script('decline', '--session', 'abc123').returncode, 0)
+        self.assertIsNone(self.hook('abc123'))
+        self.assertEqual(self.script('status', '--session', 'abc123').stdout, '')
+        self.assertIsNotNone(self.hook('def456'))
+        self.assertTrue(self.script('status').stdout)
+
+    def test_the_hook_is_silent(self):
+        self.generated('  generatedBy: "2.0.0"')
+        self.assertIsNone(self.hook(source='clear'))
+        self.assertIsNone(self.hook(OPENSPEC_REVIEW_HINT='off'))
+        (self.repo / '.git').rmdir()
+        self.assertIsNone(self.hook(), 'the directory is in no git repository')
+
+    def test_decline_deletes_the_old_records(self):
+        directory = self.state / 'openspec-setup'
+        directory.mkdir(parents=True)
+        now = time.time()
+        for name, days in (('young', 29), ('old', 31)):
+            (directory / name).write_text('')
+            os.utime(directory / name, (now - days * 86400,) * 2)
+        self.assertEqual(self.script('decline', '--session', 'abc123').returncode, 0)
+        self.assertEqual(sorted(path.name for path in directory.iterdir()), ['abc123', 'young'])
+
+    def test_decline_refuses_an_id_that_is_a_path(self):
+        for session in ('../x', '', 'a/b', '.', 'a b', 'a\n'):
+            with self.subTest(session):
+                self.assertEqual(self.script('decline', f'--session={session}').returncode, 2)
+        self.assertFalse(self.state.exists())
+
+    def test_decline_says_that_it_cannot_write(self):
+        self.state.write_text('a file')
+        result = self.script('decline', '--session', 'abc123')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('decline: ', result.stderr)
+
+    def test_setup_question_never_fails_a_start(self):
+        self.generated('  generatedBy: "2.0.0"')
+        (self.repo / '.claude/skills/openspec-x/SKILL.md').mkdir(parents=True)
+        good = {'source': 'startup', 'cwd': str(self.repo), 'session_id': 'abc123'}
+        events = ['', 'not json', '[]', '7', 'null', *(json.dumps(good | change) for change in (
+            {'session_id': '../x'}, {'session_id': 7}, {'session_id': None}, {'cwd': 7}, {'cwd': '/nowhere'}, {'cwd': ['x']},
+            {'source': None}, {'source': ['startup']}, {}))]
+        def files():
+            return sorted(str(path) for path in self.tmp.rglob('*'))
+        def run_all():
+            before = files()
+            for event in events:
+                with self.subTest(event):
+                    result = self.script('hint', '--harness', 'claude', event=event)
+                    self.assertEqual((result.returncode, result.stderr), (0, ''))
+                    self.assertNotIn('../x', result.stdout)
+            self.assertEqual(files(), before)
+        run_all()
+        shutil.rmtree(self.repo / '.claude/skills/openspec-x')
+        run_all()
+        self.state.write_text('a file')
+        run_all()
+        self.config.write_bytes(b'schema: spec-driven-reviewed\n\xff\xfe')
+        run_all()
 
 
 class AgentContractTests(unittest.TestCase):
@@ -531,33 +717,47 @@ class AgentContractTests(unittest.TestCase):
 
 
 class SetupRunRecordTests(unittest.TestCase):
-    """The recorded run of /sb-agent-skills:openspec-review-setup --with-context on a fixture repository (README.txt says how)."""
+    """The recorded runs of the skill openspec-review-setup on a fixture repository (README.txt says how)."""
     record = ROOT / 'tests/fixtures/openspec-review/setup-run'
+    skill = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review-setup/SKILL.md').read_text()
+
+    def expected(self, run, *paragraphs):
+        """The configuration before the run, with each edit that step 3 of the skill text names, and nothing else."""
+        before = yaml.safe_load((self.record / run / 'config.before.yaml').read_text())
+        entry = {name: re.search(rf'`operations\.{name}\.guidance`, add one entry:\n\s+`(.+?)`\.', self.skill).group(1)
+                 for name in ('apply', 'archive')}
+        block = re.search(r'```yaml\n(   lifecycle:.+?)```', self.skill, re.DOTALL).group(1)
+        explore = re.search(r'`(Explore: .+?)`', self.skill).group(1)
+        return before | yaml.safe_load(textwrap.dedent(block)) | {
+            'schema': 'spec-driven-reviewed',
+            'context': '\n\n'.join((before['context'].strip(), explore, *paragraphs)) + '\n',
+            'operations': {name: {'guidance': [text]} for name, text in entry.items()}}
+
+    def after(self, run):
+        return yaml.safe_load((self.record / run / 'config.after.yaml').read_text())
 
     def test_the_skill_names_the_row_form_the_record_holds(self):
-        skill = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review-setup/SKILL.md').read_text()
-        self.assertIn('`<domain>: <path> (<symbols>)`', skill)
-        self.assertNotIn('<what to use instead of writing it>', skill)
-        self.assertIn('Markdown table row', skill)
+        self.assertIn('`<domain>: <path> (<symbols>)`', self.skill)
+        self.assertNotIn('<what to use instead of writing it>', self.skill)
+        self.assertIn('Markdown table row', self.skill)
 
-    def test_the_skill_edited_config_yaml_only_and_as_specified(self):
-        self.assertEqual((self.record / 'status.txt').read_text().split(), ['M', 'openspec/config.yaml'])
-        diff = (self.record / 'config.diff').read_text()
-        self.assertEqual([line for line in diff.splitlines() if line.startswith('--- ') or line.startswith('+++ ')],
-                         ['--- a/openspec/config.yaml', '+++ b/openspec/config.yaml'])
-        before = yaml.safe_load((self.record / 'config.before.yaml').read_text())
-        after = yaml.safe_load((self.record / 'config.after.yaml').read_text())
-        self.assertEqual((before['schema'], after['schema']), ('spec-driven', 'spec-driven-reviewed'))
-        self.assertIn(before['context'].strip(), after['context'])
-        self.assertIn('uv run --with pytest python -m pytest -q <file>::<test>', after['context'])
-        self.assertIn('grepping/hooks/rg_hooklib.py', after['context'])
-        self.assertEqual(len([p for p in after['context'].split('\n\n') if p.strip()]), 3)
-        guidance = {op: after['operations'][op]['guidance'] for op in ('apply', 'archive')}
-        self.assertEqual({op: len(g) for op, g in guidance.items()}, {'apply': 1, 'archive': 1})
-        self.assertIn('/sb-agent-skills:openspec-review <change> implementation', guidance['apply'][0])
-        self.assertIn('review.md', guidance['archive'][0])
-        self.assertEqual(set(after) - set(before), {'operations'})
+    def test_a_run_makes_the_edits_of_the_skill_only(self):
+        self.assertEqual(self.after('default'), self.expected('default'))
+        removed = [line for line in (self.record / 'default/config.diff').read_text().splitlines()
+                   if line.startswith('-') and not line.startswith('---')]
+        self.assertEqual(removed, ['-schema: spec-driven'])
 
+    def test_a_run_with_context_adds_two_paragraphs(self):
+        self.assertEqual(self.after('with-context'), self.expected(
+            'with-context', 'pytest: uv run --with pytest python -m pytest -q <file>::<test>',
+            'shell command reading: grepping/hooks/rg_hooklib.py (shell_stages, command_start)'))
+        self.assertEqual((self.record / 'with-context/status.txt').read_text(), ' M openspec/config.yaml\n')
+
+    def test_a_change_in_flight_keeps_its_schema_and_openspec_accepts_the_result(self):
+        for run in ('default', 'with-context'):
+            with self.subTest(run):
+                self.assertEqual((self.record / run / 'change-schema.txt').read_text(), 'spec-driven\n')
+                self.assertIn('Totals: 2 passed, 0 failed', (self.record / run / 'validate.txt').read_text())
 
 
 class LibTests(unittest.TestCase):

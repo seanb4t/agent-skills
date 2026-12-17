@@ -77,7 +77,7 @@ Copy quotes verbatim, at most 200 characters each. Aim for 150 or fewer, because
 
 This section binds `osr-plan-approach`, `osr-plan-fit` and `osr-plan-edges`. The plan phase is one pass: no agent reviews the plan a second time unless the user asks, so name every defect you find now.
 
-Read `clarify.md` and `.openspec.yaml` of the change root too, when they exist. The `instructions:` line names a directory of `<artifact>.json` files, one per artifact, that OpenSpec gives the author. Judge each artifact against its file's `instruction` and `rules`, and ask for nothing past them. A missing file is no finding.
+Read `explore.md`, `clarify.md` and `.openspec.yaml` of the change root too, when they exist. `explore.md` holds the choices that the operator made before the plan. The `instructions:` line names a directory of `<artifact>.json` files, one per artifact, that OpenSpec gives the author. Judge each artifact against its file's `instruction` and `rules`, and ask for nothing past them. A missing file is no finding.
 
 A `blocker` cites, in at least one evidence item of the `artifact`, `heading`, `quote` form, the place that makes it one: a requirement or scenario of `specs/<capability>/spec.md`, the ask in `proposal.md` or `clarify.md`, or the `goal` of `.openspec.yaml`. A defect with no such basis is a `should-fix` at most. When you are unsure between two severities, take the lower.
 

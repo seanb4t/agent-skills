@@ -19,12 +19,16 @@ WHEN the session starts an exploration with a name, `explore_record.py new` SHAL
 - **THEN** it exits 2, names the path of the record, and leaves the file unchanged
 
 #### Scenario: A name that leaves the directory
-- **WHEN** `new`, `check`, `flags` or `adopt` gets the name `../other`
+- **WHEN** `new`, `check` or `adopt` gets the name `../other`
 - **THEN** it exits 2 and writes nothing
 
 #### Scenario: A repository with no origin
 - **WHEN** a repository has no remote, and `new` runs in one worktree and `list` in another
 - **THEN** `list` prints the record
+
+#### Scenario: A repository that gets an origin later
+- **WHEN** a repository with no remote has a record, and then it gets an origin
+- **THEN** `list` prints the record, and each other command finds it by its name
 
 ### Requirement: A later session finds the open records
 `explore_record.py list` SHALL print one line for each record of the repository whose status is not `adopted`, with its name, its status, its path and the number of items under `## Not yet specified`.
@@ -182,7 +186,11 @@ Each row of `## Prior art` SHALL name a problem and one verdict: `adopt`, `wrap`
 - **THEN** `check --ready` passes that row
 
 ### Requirement: Each risk and each objection has an answer
-A ready record SHALL give each row of `## Risks` the outcome `tested`, `designed-out` or `accepted`, and each row of `## Objections` the answer `fixed`, `refuted` or `accepted`. Each outcome and answer SHALL have evidence. An objection to a hard choice SHALL say that the operator saw it.
+A ready record SHALL give each row of `## Risks` the outcome `tested`, `designed-out` or `accepted`, and each row of `## Objections` the answer `fixed`, `refuted` or `accepted`. Each outcome and answer SHALL have evidence. An objection SHALL name the id of a row or of a constraint that the record holds. An objection to a hard choice SHALL say that the operator saw it.
+
+#### Scenario: An objection against an unknown row
+- **WHEN** the cell `against` holds `C9`, `c1` or `the storage format`, and the record has no row with this id
+- **THEN** `check --ready` exits 1 and names the objection and the rule `objection`
 
 #### Scenario: An objection refuted in silence
 - **WHEN** an objection names a choice that is hard to undo, with the answer `refuted` and `shown: no`
@@ -203,20 +211,32 @@ The frontmatter of a record SHALL hold `recall` with the value `done`, or `unava
 - **WHEN** a record says `recall: unavailable (auth)`
 - **THEN** `check --ready` passes the rule `recall`
 
-### Requirement: A full record says whether each challenge ran
-The frontmatter of a full record SHALL hold `options-agent` and `attacker`, each with the value `done` or `not-run` with a reason. A ready full record SHALL not have the value `pending`. `options-agent: none needed` SHALL pass only in a record with no choice that is hard to undo.
+### Requirement: The session attacks its own record
+`## Attack` SHALL hold each of eight rows one time: `premise`, `old-data`, `evidence`, `cells`, `undecided`, `unasked`, `prior-art` and `contradiction`. In a ready record, each row SHALL say what the session looked at, and what it found: `none`, or ids of rows of `## Objections`. Each objection SHALL have an id `O<n>` that at least one row names. A short record with a trigger that says `yes` SHALL also hold `## Attack` and `## Objections`.
 
-#### Scenario: The attacker never ran
-- **WHEN** a full record still says `attacker: pending`
-- **THEN** `check --ready` exits 1 and names `attacker` and the rule `challenge`
+#### Scenario: A check that nobody answered
+- **WHEN** the `found` cell or the `looked at` cell of `old-data` is empty
+- **THEN** `check --ready` exits 1 and names `old-data` and the rule `attack`
 
-#### Scenario: The operator declines the cost
-- **WHEN** a record says `attacker: not-run (the operator declined the cost)`
-- **THEN** `check --ready` passes the rule `challenge`
+#### Scenario: A wrong set of checks
+- **WHEN** the row `premise` is missing or stands twice, or a row has the name `other`
+- **THEN** `check` exits 1 and names the row and the rule `attack`
 
-#### Scenario: A hard choice with no options agent
-- **WHEN** a record says `options-agent: none needed` and one choice is hard to undo
-- **THEN** `check --ready` exits 1 and names that choice and the rule `challenge`
+#### Scenario: An objection that does not exist
+- **WHEN** a `found` cell names `O9`, and `## Objections` has no `O9`
+- **THEN** `check --ready` exits 1 and names `O9` and the rule `attack`
+
+#### Scenario: An objection that no check names
+- **WHEN** `## Objections` has the row `O2`, and no `found` cell names it
+- **THEN** `check --ready` exits 1 and names `O2` and the rule `attack`
+
+#### Scenario: A short record with a yes
+- **WHEN** the trigger `stores` says `yes` and the record has no `## Attack` heading
+- **THEN** `check` exits 1 and names the heading and the rule `sections`
+
+#### Scenario: An attack that finds nothing
+- **WHEN** each row says what the session looked at, and each `found` cell says `none`
+- **THEN** `check --ready` passes the rule `attack`
 
 ### Requirement: A change adopts a ready record
 WHEN `explore_record.py adopt` gets a record and a change root, it SHALL check the record with the rules of a ready record, write it to `explore.md` of the change with `status: adopted`, and set the same status in the source. IF the check fails, the status is `not-building` or `adopted`, or the change holds an `explore.md`, THEN it SHALL write nothing.
@@ -259,33 +279,3 @@ WHEN `explore_record.py adopt` gets a record and a change root, it SHALL check t
 #### Scenario: No reason
 - **WHEN** the reason holds only spaces
 - **THEN** the command exits 2 and writes nothing
-
-### Requirement: The judge only adds a flag
-WHERE a judge is configured, `explore_record.py flags` SHALL ask it whether the operator will notice a choice of the agent, whether that choice is hard to undo, and whether an option depends on an assumption that its row does not name. It SHALL print a flag for a probability of 0.5 or more. It SHALL change no record, and no answer SHALL remove a defect or a flag.
-
-#### Scenario: A choice that the agent called small
-- **WHEN** a row says `notice: no`, and the judge answers 0.5 to the question about notice
-- **THEN** the command prints a flag that names the row, the question and `0.50`, and it prints no flag for 0.49
-
-#### Scenario: A low answer
-- **WHEN** a row says `notice: yes` and `shown: no`
-- **THEN** the command asks nothing about notice for that row, and `check --ready` still names it
-
-#### Scenario: No judge
-- **WHEN** no judge is configured
-- **THEN** the command prints `judge not configured` once and exits 0
-
-### Requirement: The questions to the judge have limits
-`explore_record.py flags` SHALL ask at most 60 questions in one run, and SHALL mask each line that the secret pattern of the suite matches before it sends a state. Each state SHALL hold only the row of the choice, or the row of the option and the row of the assumption. The command SHALL print the number of questions and the total cost.
-
-#### Scenario: More questions than the limit
-- **WHEN** a record gives 61 questions
-- **THEN** the command asks 60 and prints that it stopped at the limit, and with 60 questions it prints no such line
-
-#### Scenario: A line that looks like a secret
-- **WHEN** the row of a choice holds a GitHub token
-- **THEN** the state that the judge gets does not hold the token
-
-#### Scenario: The judge fails
-- **WHEN** the judge exits 3 with `JUDGE_UNAVAILABLE (timeout)` on the first question
-- **THEN** the command prints the reason once, asks nothing more, and exits 0

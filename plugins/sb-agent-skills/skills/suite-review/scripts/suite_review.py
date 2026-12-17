@@ -351,6 +351,8 @@ def ask_judge(state, judge, kind='noul', question=JUDGE_QUESTION, labels=()):
         result = subprocess.run(argv, input=state, capture_output=True, text=True, timeout=60, cwd=Path(judge).parent)
     except (OSError, subprocess.TimeoutExpired) as error:
         return JudgeAnswer(unavailable=type(error).__name__)
+    except UnicodeDecodeError:
+        return JudgeAnswer(malformed='malformed answer')
     found = re.match(r'[A-Z_]+_UNAVAILABLE \((.*)\)', result.stdout.strip())
     if found or result.returncode:
         return JudgeAnswer(unavailable=found.group(1) if found else f'exit {result.returncode}')

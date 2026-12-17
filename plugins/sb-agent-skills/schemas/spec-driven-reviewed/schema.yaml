@@ -1,7 +1,28 @@
 name: spec-driven-reviewed
-version: 2
-description: spec-driven plus a clarify step and an agent-driven review - proposal → clarify → specs → design → tasks → review
+version: 3
+description: spec-driven plus an exploration, a clarify step and an agent-driven review - explore → proposal → clarify → specs → design → tasks → review
 artifacts:
+  - id: explore
+    generates: explore.md
+    description: The record of the exploration - the choices, the assumptions and the search for existing solutions
+    template: explore.md
+    instruction: |
+      Write explore.md with the skill sb-agent-skills:explore. Its script
+      explore_record.py writes the file, so do not fill the template by hand.
+
+      1. Run `explore_record.py list`. If it shows a ready record of this change,
+         run `explore_record.py adopt <name> --change-root <change root>`. If it
+         shows an open record, finish the exploration first.
+      2. If it shows no record of this change, run the skill in its short form,
+         and adopt the record. When a trigger of the record says yes, the record
+         gets the section that the trigger names, and the sections Attack and
+         Objections.
+      3. Only the operator decides to skip the exploration. Then run
+         `explore_record.py skip --change-root <change root> --reason '<reason>'`
+         with the reason of the operator. Keep the single quotes, and write the
+         reason with no apostrophe. Never skip on your own.
+    requires: []
+
   - id: proposal
     generates: proposal.md
     description: Initial proposal document outlining the change
@@ -51,7 +72,7 @@ artifacts:
       changes the text of a document, such as a README or a guide, name no
       capability for it. The tasks give that item a read check. It gets no
       requirement and no test.
-    requires: []
+    requires: [explore]
 
   - id: clarify
     generates: clarify.md
@@ -63,7 +84,8 @@ artifacts:
       1. Record the requester's ask, in their own words, as `goal` in the change's
          `.openspec.yaml`. The review reads the goal to judge whether the change
          does what was asked, so keep the words and add none.
-      2. Look first: read the proposal, the related specs (`openspec list --specs`,
+      2. Look first: read explore.md, because it holds the choices that the
+         operator already made, and do not ask them again. Then read the proposal, the related specs (`openspec list --specs`,
          then `openspec show "<spec-id>" --type spec`), the code and the docs.
       3. Ask at most 5 questions. Ask a question only when its answer changes a
          behaviour of the change and no file, spec or command answers it. Ask the

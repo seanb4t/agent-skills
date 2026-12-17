@@ -89,6 +89,78 @@ class CleanTests(SpecCheckBase):
         self.assertTrue(message)
 
 
+class ExploreTests(SpecCheckBase):
+    def record_lines(self):
+        """The lines of `explore_record.py check --ready` for the record of the change, from a state directory."""
+        home = self.tmp / 'state/explore/github.com/o/r/clean'
+        home.mkdir(parents=True, exist_ok=True)
+        shutil.copy(self.change / 'explore.md', home)
+        for args in (['init', '-q'], ['remote', 'add', 'origin', 'git@github.com:o/r.git']):
+            subprocess.run(['git', '-C', str(self.repo), *args], capture_output=True)
+        script = ROOT / 'plugins/sb-agent-skills/skills/explore/scripts/explore_record.py'
+        result = subprocess.run([sys.executable, str(script), '--state-dir', str(self.tmp / 'state'), 'check', 'clean', '--ready'],
+                                cwd=self.repo, capture_output=True, text=True, timeout=60)
+        return result.stdout.splitlines()
+
+    def test_no_record(self):
+        (self.change / 'explore.md').unlink()
+        line, = self.lines('explore')
+        self.assertTrue(line.startswith('explore explore.md - '), line)
+        self.assertIn('explore_record.py adopt', line)
+        self.assertIn('explore_record.py skip', line)
+
+    def test_a_row_that_was_opened_again(self):
+        self.edit('explore.md', '| tested |', '| open |')
+        line, = self.lines('explore')
+        self.assertTrue(line.startswith('explore explore.md A1 assumption: '), line)
+
+    def test_explore_rule_prints_the_lines_of_the_record_check(self):
+        self.assertEqual(self.record_lines(), [])
+        for old, new in (('| tested |', '| open |'), ('## Choices', '## Choice'), ('recall: done', 'recall: pending'),
+                         ('| adds | no | it changes one script |', '| adds | yes | |')):
+            self.edit('explore.md', old, new)
+            with self.subTest(new):
+                wanted = []
+                for line in self.record_lines():
+                    rule, file, rest = line.split(' ', 2)
+                    wanted.append((rule, file, rest))
+                found = []
+                for line in self.lines('explore'):
+                    location, message = line.removeprefix('explore explore.md ').split(': ', 1)
+                    place, rule = location.rsplit(' ', 1)
+                    found.append((rule, 'explore.md', f'{place} {message}'))
+                self.assertTrue(found)
+                self.assertEqual(found, wanted)
+
+    def test_a_record_that_no_command_adopted(self):
+        for status in ('open', 'ready', 'not-building'):
+            with self.subTest(status):
+                self.edit('explore.md', 'status: adopted', f'status: {status}')
+                line, = self.lines('explore')
+                self.assertIn(status, line)
+                self.edit('explore.md', f'status: {status}', 'status: adopted')
+
+    def test_a_skipped_exploration(self):
+        head = '---\nname: clean\nmode: skipped\nstatus: adopted\n---\n# Exploration: clean\n'
+        path = self.change / 'explore.md'
+        path.write_text(f'{head}\n## Reason\n\n- one wrong word\n')
+        self.passes('explore')
+        for body in ('', '\n## Reason\n', '\n## Reason\n\n<!-- the reason -->\n'):
+            with self.subTest(body):
+                path.write_text(head + body)
+                line, = self.lines('explore')
+                self.assertIn('needs a reason', line)
+
+    def test_a_file_that_is_no_record(self):
+        for text in ('', '# Exploration\n', '---\nname: clean\n---\n', '---\nmode: light\n---\n', '---\nmode:\n---\n'):
+            with self.subTest(text):
+                (self.change / 'explore.md').write_text(text)
+                line, = self.lines('explore')
+                self.assertTrue(line.startswith('explore explore.md '), line)
+        (self.change / 'explore.md').write_bytes(b'\xff\xfe')
+        self.assertEqual(len(self.lines('explore')), 1)
+
+
 class OpenspecTests(SpecCheckBase):
     def test_a_validate_issue_is_a_line(self):
         shutil.copy(FIXTURES / 'validate-no-shall.json', self.repo / 'openspec-json/validate.json')

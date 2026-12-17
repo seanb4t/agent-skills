@@ -19,31 +19,35 @@ Run each one with `${CLAUDE_PLUGIN_ROOT}/scripts/run-script <path>`.
 
 ## Lifecycle
 
-A change goes through eleven stages, in this order:
+A change goes through twelve stages, in this order:
 
-1. The clarify step: before the specs, the author records the ask as `goal`
+1. The exploration: before the proposal, `/sb-agent-skills:explore` writes a
+   record, and the change adopts it as `explore.md`. A small change gets the
+   short form, and only the operator skips it. With no usable `explore.md`, the
+   spec check of stage 3 fails.
+2. The clarify step: before the specs, the author records the ask as `goal`
    in `.openspec.yaml` and answers up to five questions in `clarify.md`.
    OpenSpec blocks `specs` and `design` until `clarify.md` exists.
-2. The spec check: the prior step of a plan round runs `spec_check.py`. A
+3. The spec check: the prior step of a plan round runs `spec_check.py`. A
    failure is a `ctl-spec` `blocker`, and no plan agent starts.
-3. The plan pass or its skip: one pass of the three plan agents, steps 1
+4. The plan pass or its skip: one pass of the three plan agents, steps 1
    to 6. A small change skips it, and the merge records `plan: skipped`.
-4. Decide: step 7.
-5. The `blocker` fixes: the author commits each fix, with `/opsx:update`
+5. Decide: step 7.
+6. The `blocker` fixes: the author commits each fix, with `/opsx:update`
    for the artifacts or `/opsx:apply` for the code. In the plan phase the
    next round is a check: no agent starts, and `spec_check.py` alone checks
    the fixed artifacts.
-6. Record: step 8.
-7. The implementation: `/opsx:apply`, which ticks a task only after its
+7. Record: step 8.
+8. The implementation: `/opsx:apply`, which ticks a task only after its
    `Verify with` command exits 0 and the document of each of its read checks
    makes its statement, then `/sb-agent-skills:suite-review` on the branch with
    its fixes committed.
-8. The test runs: step 5, before the agent.
-9. The verify pass: `osr-verify` grades every requirement, steps 1 to 6,
-   then Decide and Record again.
-10. The verify retries: after the `blocker` fixes are committed, `osr-verify`
+9. The test runs: step 5, before the agent.
+10. The verify pass: `osr-verify` grades every requirement, steps 1 to 6,
+    then Decide and Record again.
+11. The verify retries: after the `blocker` fixes are committed, `osr-verify`
     grades again only what failed, at most twice.
-11. The archive gate, or the escalation: after a round with no open
+12. The archive gate, or the escalation: after a round with no open
     `blocker`, `/opsx:archive`. After the second failed retry the merge
     escalates to the operator, who picks whether the spec, the code or the
     test is wrong.
