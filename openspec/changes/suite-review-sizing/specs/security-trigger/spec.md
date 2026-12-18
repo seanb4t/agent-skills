@@ -1,0 +1,89 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: The judge reads one file at a time
+Each piece for the judge SHALL hold the path and the added and removed lines of one file, at most 20,000 characters. A larger file SHALL give several pieces, which together hold each changed line. The judge SHALL NOT receive a document that the docs rule skips, or a file that only moved. A marker SHALL replace each line that looks like a secret.
+
+#### Scenario: A removed check
+- **WHEN** a diff only removes the line `if not user.may_edit(page): raise Forbidden()` from `views.py`
+- **THEN** the judge receives the removed line, with a mark that it was removed
+
+#### Scenario: A large file
+- **WHEN** a diff adds 50,000 characters to one file, and the judge answers 0.08 each time
+- **THEN** each text that the judge receives names the file and holds at most 20,000 characters, the texts hold each added line, and the trigger does not fire
+
+#### Scenario: One line over the limit
+- **WHEN** a diff adds one line of 50,000 characters
+- **THEN** the judge receives the whole line in several pieces
+
+#### Scenario: Documents beside code
+- **WHEN** a diff changes `docs/guide.md` and `views.py`
+- **THEN** the judge receives the text of `views.py` and no text of `docs/guide.md`
+
+#### Scenario: A secret in a removed line
+- **WHEN** a diff removes a line that holds an access key
+- **THEN** the judge receives the marker in place of the line
+
+#### Scenario: A file with no text
+- **WHEN** a diff only makes `tool.py` executable
+- **THEN** the judge receives the path of the file
+
+## MODIFIED Requirements
+
+### Requirement: Docs prose alone never fires
+When every changed path is a prose file under `docs/` or `openspec/`, or a README or changelog file, and no sensitive class matched, the trigger SHALL NOT fire, and the decision SHALL say `skip (docs only)`. When the other changed files only moved, the decision SHALL say `skip (docs and moved files only)`. A `SKILL.md`, an `AGENTS.md` and a `CLAUDE.md` SHALL have the class `agent-instructions` in each directory, also under `docs/` and `openspec/`.
+
+#### Scenario: Plan update
+- **WHEN** the diff changes only `docs/plans/a-plan.md` and `docs/log.md`
+- **THEN** the trigger does not fire and the reason is `skip (docs only)`
+
+#### Scenario: Agent instructions under docs
+- **WHEN** the diff changes only `docs/CLAUDE.md`
+- **THEN** the trigger fires with the class `agent-instructions`
+
+#### Scenario: Documents and moved code
+- **WHEN** the diff changes `docs/log.md` and only moves `src/a.py` to `lib/a.py`, and no judge is configured
+- **THEN** the trigger does not fire and the reason is `skip (docs and moved files only)`
+
+### Requirement: The judge decides the unclassified remainder
+The judge is the command that `SB_AGENT_SKILLS_JUDGE` names. When no rule above decides, the trigger SHALL ask the judge a `noul` question about each piece of the change: could this change alter security-relevant behaviour? When the probability of one piece is 0.3 or more, the trigger SHALL fire and SHALL report that probability in the reason. Otherwise it SHALL report the highest probability.
+
+#### Scenario: Low probability
+- **WHEN** a diff changes only a shell abbreviation file and the judge answers 0.08
+- **THEN** the trigger does not fire and the reason is `skip (judge p=0.08)`
+
+#### Scenario: High probability
+- **WHEN** the judge answers 0.55 for an unclassified diff
+- **THEN** the trigger fires with the reason `judge p=0.55`
+
+#### Scenario: One high answer among several files
+- **WHEN** a diff changes three files, and the judge answers 0.05, 0.55 and 0.10 for them
+- **THEN** the trigger fires with the reason `judge p=0.55`
+
+### Requirement: The trigger fails toward running
+When no judge is configured, the judge is unavailable for one piece, the operator passes `--no-judge`, or the change has more than 100 pieces, an unclassified diff SHALL fire the trigger. The reason SHALL be `judge not configured`, `judge unavailable`, `judge off` or `judge text over 100 pieces`. The judge is not asked about a change with more pieces than the limit. The operator's `--security` flag SHALL fire it whatever the classes say.
+
+#### Scenario: No judge
+- **WHEN** `SB_AGENT_SKILLS_JUDGE` is unset for an unclassified diff
+- **THEN** the trigger starts no judge and fires with the reason `judge not configured`
+
+#### Scenario: A judge path that does not exist
+- **WHEN** `SB_AGENT_SKILLS_JUDGE` names a file that does not exist
+- **THEN** the trigger fires with a `judge unavailable` reason that names the path
+
+#### Scenario: Judge down
+- **WHEN** the judge prints a line of the form `<NAME>_UNAVAILABLE (<reason>)` for an unclassified diff
+- **THEN** the trigger fires with the reason `judge unavailable (<reason>)`
+
+#### Scenario: Judge down for one piece
+- **WHEN** a diff changes two files, and the judge answers 0.05 for one and fails for the other
+- **THEN** the trigger fires with a `judge unavailable` reason
+
+#### Scenario: Diff too large for the judge
+- **WHEN** an unclassified diff adds 101 files
+- **THEN** the trigger fires with the reason `judge text over 100 pieces`, and the judge receives nothing
+
+#### Scenario: Forced
+- **WHEN** the operator runs the review with `--security` on a docs-only diff
+- **THEN** the trigger fires with the reason `forced`
