@@ -6981,6 +6981,13 @@ class GateTests(unittest.TestCase):
         self.tasks_after_review('`live --check`', '`live --check --wait`')
         self.assertIsNone(self.stale())
 
+    def test_a_proof_task_that_names_the_phrase(self):
+        self.PROOF_TASKS = self.PROOF_TASKS.replace('2.1 prove.', '2.1 Name the `Verify with` line of `one`.')
+        for old, new, stale in (('`live --check`', '`live --check --wait`', False), ('line of `one`', 'line of `two`', True)):
+            with self.subTest(new=new):
+                first, second = (LIB.comparable_tasks(text) for text in (self.PROOF_TASKS, self.PROOF_TASKS.replace(old, new)))
+                self.assertEqual(first != second, stale)
+
     def test_a_span_after_covers_is_reviewed_content(self):
         self.PROOF_TASKS = self.PROOF_TASKS.replace('`live --check`. Covers: One', 'the run. Covers: `One`')
         self.tasks_after_review('Covers: `One`', 'Covers: `Two`')

@@ -1081,7 +1081,7 @@ def by_content_only(path: str, folder: str) -> bool:
     return path == EXEMPT_FILE or path.startswith(f'{folder}/')
 
 
-PROOF_COMMAND = re.compile(r'(\bVerify\s+with\b[^`]*)`[^`]+`', re.I)
+PROOF_COMMAND = re.compile(r'((?<!`)\bVerify\s+with\b[^`]*)`[^`]+`', re.I)
 
 
 def comparable_tasks(text: str) -> str:

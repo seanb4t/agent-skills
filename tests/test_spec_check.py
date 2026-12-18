@@ -373,6 +373,11 @@ class TaskTests(SpecCheckBase):
         line, = self.lines('verify')
         self.assertTrue(line.startswith('verify tasks.md 1.2 '), line)
 
+    def test_a_task_that_only_names_the_phrase(self):
+        self.edit('tasks.md', ' Verify with `pytest tests/test_gate.py -k no_head`.', ' Read the `Verify with` line of `one`.')
+        line, = self.lines('verify')
+        self.assertTrue(line.startswith('verify tasks.md 1.2 '), line)
+
     def test_a_continuation_line(self):
         self.edit('tasks.md', ' Verify with `pytest tests/test_gate.py -k no_head`.', '\n  Verify with `pytest tests/test_gate.py -k no_head`.')
         self.passes('verify')
