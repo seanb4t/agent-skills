@@ -37,7 +37,7 @@ The command works on the bytes of the file, and it does not parse and write YAML
 
 ### D4: An old entry counts only as a whole list item
 
-An old entry is a list item whose whole text is the old wording. Its line breaks do not count, and it can have quotes, a block header such as `>-`, or a comment after it on the same line or on the next one. The name of the skill can be the old or the new one. If the item holds more text, the repository changed it, so only the name changes. The entry for the archive follows the same rule.
+An old entry is a list item whose whole text is the old wording. It is plain, in quotes, or a block text with the header `>` or `|` and an optional `-` or `+`. Its line breaks do not count, and a comment can follow it on the same line or on the next one. In a block text, a line with the indent of the text is text and no comment. The name of the skill can be the old or the new one. If the item holds more text, the repository changed it, so only the name changes. The entry for the archive follows the same rule.
 
 The command puts the current entry on one line. Both current entries are valid in each of these forms.
 
@@ -79,7 +79,7 @@ The change reads and writes one local file. It needs no engram, codegraph or Git
 
 - A name with no `/` or `$` before it, such as `sb:openspec-review`. No agent runs it as a command.
 - A configuration in which only the old entry for the archive is left, or the old wording with the new name. `status` does not report it, because it names no moved skill by its old name. The setup skill still replaces it.
-- An old entry in a rare YAML form: a comment after the block header, the dash alone on its line, an anchor, a tag, or a list in brackets. Only the name changes, and the entry still runs the right skill.
+- An old entry in any other YAML form than D4 names. Examples are a digit or a comment in the block header, an empty first line, the dash alone on its line, an anchor, a tag, and a list in brackets. Only the name changes, and the entry still runs the right skill.
 - The exact old wording as a bullet inside a block text. The command reads no YAML, so it takes the bullet for an entry and writes the current wording.
 - An old name in double quotes that a backslash at the end of a line cuts in two. YAML allows it, but no configuration is known to have it.
 - An old name in another file, such as `AGENTS.md` or an artifact of a change. The setup owns only the configuration.

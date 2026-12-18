@@ -159,11 +159,11 @@ def old_names(text: str) -> list[str]:
 
 def whole_item(entry: str) -> re.Pattern:
     """A YAML list item that holds ENTRY and nothing else: on one or more lines, plain, in quotes or as a block text. A
-    comment can follow it, but not in a block text, where it is text."""
+    comment can follow it. In a block text, each line with the indent of the text is text, also one that starts with `#`."""
     words = r'\s+'.join(map(re.escape, entry.split())).replace("'", "''?")
     words = words.replace(re.escape('{skill}'), '/sb(?:-agent-skills)?:openspec-review')
-    return re.compile(rf'''^(?P<start>(?P<pad>[ \t]*)-[ \t]+(?P<block>[>|][-+0-9]*[ \t]*\r?\n[ \t]+)?(?P<quote>["']?)){words}'''
-                      r'(?P=quote)(?=(?(block)|(?:[ \t]+#.*)?)[ \t]*\r?$)(?![ \t]*\r?\n(?:[ \t]*\r?\n)*(?P=pad)[ \t]+(?(block)\S|[^\s#]))', re.M)
+    return re.compile(rf'''^(?P<start>(?P<pad>[ \t]*)-[ \t]+(?P<block>[>|][-+]?[ \t]*\r?\n(?P<deep>[ \t]+))?(?P<quote>["']?)){words}'''
+                      r'(?P=quote)(?=(?(block)|(?:[ \t]+#.*)?)[ \t]*\r?$)(?![ \t]*\r?\n(?:[ \t]*\r?\n)*(?:(?P=pad)[ \t]+[^\s#]|(?(block)(?P=deep)[ \t]*\S|(?!))))', re.M)
 
 
 def rename_skills(root: Path) -> list[str]:

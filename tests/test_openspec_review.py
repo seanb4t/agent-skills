@@ -503,7 +503,8 @@ class SetupQuestionTests(unittest.TestCase):
         for name, item in (('one line', f'- {OLD_APPLY}'), ('several lines', f'- {OLD_APPLY}'.replace('<change> ', '<change>\n  ')),
                            ('double quotes', f'- "{OLD_APPLY}"'), ('single quotes', f"- '{OLD_APPLY}'"),
                            ('a folded block', f'- >-\n  {OLD_APPLY}'.replace('and treat ', 'and\n  treat ')),
-                           ('a literal block', f'- |\n  {OLD_APPLY}'), ('an indent in the header', f'- >2-\n    {OLD_APPLY}'),
+                           ('a literal block', f'- |\n  {OLD_APPLY}'),
+                           ('a comment below a block', f'- >-\n    {OLD_APPLY}\n  # ours'),
                            ('a comment', f'- {OLD_APPLY}  # ours'), ('a comment below', f'- {OLD_APPLY}\n\n    # ours'),
                            ('the new name', f'- {OLD_APPLY}'.replace('/sb:', '/sb-agent-skills:'))):
             for newline in ('\n', '\r\n'):
@@ -530,7 +531,8 @@ class SetupQuestionTests(unittest.TestCase):
 
     def test_rename_skills_changes_only_the_name_in_an_own_entry(self):
         own = (f'- {OLD_APPLY}. Then tell me', f'- {OLD_APPLY}\n  and tell me', f'- >-\n  {OLD_APPLY}\n\n  Then tell me',
-               f'- First - {OLD_APPLY}', f'- |\n  {OLD_APPLY} # ours', f'- |\n  {OLD_APPLY}\n  # ours', '- After a push, run $sb:pr-watch # not /sb:wrap')
+               f'- First - {OLD_APPLY}', f'- |\n  {OLD_APPLY} # ours', f'- |\n  {OLD_APPLY}\n  # ours', f'- |\n    {OLD_APPLY}\n\n    Then tell me',
+               '- After a push, run $sb:pr-watch # not /sb:wrap')
         for newline in ('\n', '\r\n'):
             with self.subTest(newline=newline):
                 text = self.entries(*own).replace('\n', newline)

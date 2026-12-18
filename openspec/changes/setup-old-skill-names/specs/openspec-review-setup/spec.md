@@ -3,10 +3,10 @@
 ## ADDED Requirements
 
 ### Requirement: A command replaces the old skill names of a configuration
-`openspec_review_setup.py rename-skills` SHALL replace each entry that an older setup wrote in `openspec/config.yaml` by the current entry. In all other text it SHALL change only the name of a skill that moved, from `/sb:<name>` to `/sb-agent-skills:<name>` and from `$sb:<name>` to `$sb-agent-skills:<name>`. It SHALL leave each other byte of the file as it was, and it SHALL print what it replaced.
+`openspec_review_setup.py rename-skills` SHALL replace each entry that an older setup wrote in `openspec/config.yaml`, in a form that the first scenario names, by the current entry. In all other text it SHALL change only the name of a skill that moved, from `/sb:<name>` to `/sb-agent-skills:<name>` and from `$sb:<name>` to `$sb-agent-skills:<name>`. It SHALL leave each other byte of the file as it was, and it SHALL print what it replaced.
 
 #### Scenario: The forms of an old entry
-- **WHEN** the file holds the old entry for the implementation review on one line, over several lines, in quotes, or as a block text
+- **WHEN** the file holds the old entry for the implementation review on one line, over several lines, in quotes, or as a block text with the header `>`, `|`, `>-` or `|-`, with or without a comment after it
 - **THEN** the command puts the current entry in its place, and the file is valid YAML with the same number of entries
 
 #### Scenario: The old wording with the new name
