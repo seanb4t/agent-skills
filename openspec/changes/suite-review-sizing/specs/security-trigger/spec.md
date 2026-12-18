@@ -29,9 +29,27 @@ Each piece for the judge SHALL hold the path and the added and removed lines of 
 - **WHEN** a diff adds a line of 30,000 characters with an access key across the limit of a piece
 - **THEN** the judge receives the marker and no part of the line
 
+#### Scenario: A new mode
+- **WHEN** a branch only makes the file `tool` executable
+- **THEN** the judge receives the path with the old and the new mode
+
 #### Scenario: A file with no text
 - **WHEN** a diff only makes `tool.py` executable
 - **THEN** the judge receives the path of the file
+
+### Requirement: A change of the git attributes fires the trigger
+A change of a file with the name `.gitattributes` SHALL fire the trigger with the class `hooks`, because the file names filters that git runs, and a filter can change the text that a diff shows.
+
+#### Scenario: A filter for code
+- **WHEN** a branch adds `.gitattributes` with the line `*.py filter=hide` and changes a module
+- **THEN** the trigger fires with the reason `class hooks: .gitattributes`, and the judge receives nothing
+
+### Requirement: A new commit of a submodule fires the trigger
+A change of the commit of a submodule SHALL fire the trigger with the class `third-party`.
+
+#### Scenario: A submodule moves to another commit
+- **WHEN** a branch changes only the commit of the submodule `vendor/lib`
+- **THEN** the trigger fires with the reason `class third-party: vendor/lib`
 
 ## MODIFIED Requirements
 

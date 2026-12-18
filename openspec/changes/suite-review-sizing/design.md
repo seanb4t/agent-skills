@@ -40,7 +40,11 @@ The other choice was a mark for a whole change, such as `mechanical: archive`. A
 
 `changed_lines(diff)` replaces `added_lines`. It returns the path with a list of pairs of the sign and the text. A deleted file takes its path from the `---` header. `classify` and the rules for types and comments use only the added lines, as today.
 
-The call of git has `--text`, `--no-textconv`, `--src-prefix=a/` and `--dst-prefix=b/`. Without them, a line such as `*.py -diff` in the `.gitattributes` of the branch hides the text of each module, and the setting `diff.mnemonicPrefix` of the operator gives headers that the reader does not know (https://git-scm.com/docs/diff-options). With `--text`, an image also gives lines. So `binary()` drops the lines of a file with a NUL byte in its first 8,000 bytes, which is the rule of git itself. A file with an extension of `CODE_EXT` always keeps its lines.
+The call of git has `--text`, `--no-textconv`, `--src-prefix=a/` and `--dst-prefix=b/`. Without them, a line such as `*.py -diff` in the `.gitattributes` of the branch hides the text of each module, and the setting `diff.mnemonicPrefix` of the operator gives headers that the reader does not know (https://git-scm.com/docs/diff-options). With `--text`, an image also gives lines. So `binary()` drops the lines of a file with a NUL byte in its first 8,000 bytes, which is the rule of git itself. The changed lines must hold such a byte too, because an attribute can give a worktree file in UTF-16 a diff in UTF-8. `classify` reads the lines before they go. A file with an extension of `CODE_EXT`, with no extension, or with `#!` at its start always keeps its lines, because a shell runs a script with such a byte.
+
+These options do not stop a `filter` or a `working-tree-encoding` in `.gitattributes`, which change the text before git compares it. So a changed `.gitattributes` has the class `hooks`, starts the security lane, and is never a small change for D5.
+
+The raw output of git also has both modes of a file. If the mode changed, the text for the judge names both. The commit of a submodule has the class `third-party`, because the judge sees only two markers for it.
 
 ### D4: The judge reads one file in each piece
 
@@ -48,7 +52,7 @@ The call of git has `--text`, `--no-textconv`, `--src-prefix=a/` and `--dst-pref
 
 A piece with several files saves more. In a trial, a removed access check scored 0.29 to 0.43 in such a piece, and 0.81 or more in a piece of its own. `Q1` of `clarify.md` has the decision. The old text held only added lines, so the judge never saw a removed check.
 
-`security_decision` sends at most 8 pieces at the same time, and takes the answers in the order of the files. The first failure, or the first probability of 0.3 or more, decides and stops the calls that did not start. So the reason is the same in each run with the same answers, and a judge that hangs costs one timeout and not one for each piece. More than 100 pieces start the lane with no call.
+`security_decision` sends at most 8 pieces at the same time, and takes the answers in the order of the files. The first failure, or the first probability of 0.3 or more, decides and stops the calls that did not start. The worker that gets this answer stops them, so no other worker starts one first. So the reason is the same in each run with the same answers, and a judge that hangs costs one timeout and not one for each piece. More than 100 pieces start the lane with no call.
 
 A long line with a word such as `key` reaches the judge only as the marker. So a branch can hide much text in it. If the lines behind the marker hold more than 20,000 characters, the lane starts with no call. In 6 of 48 replayed reviews they do.
 
@@ -64,7 +68,9 @@ In Codex the quality lane is one `codex review` at each size, so this decision c
 
 `plan` runs `review_lint.py --base <merge base> --root <root> --json` with the same interpreter, as the lint agent does. The script needs only the standard library. With nominations and a judge, the lane keeps `agent: review-lint`. Otherwise the lane has `agent: null`, and the `plan` command writes `lint.txt` to the run directory. The merge checks that file with the evidence gate, as each report.
 
-The report follows `agents/bodies/review-lint.md`: one `LINT-<n>` finding for each gate, `minor` and `CONFIRMED`, and the nominations apart. The script cannot know that the operator corrected a rule before, so it never writes `major`. The script cuts an excerpt at 200 characters, and the reason of a gate can hold text of the line. So the plan step reads the whole line from the file. If that line or a field of the item matches `CREDENTIAL_PATTERN`, the marker replaces the excerpt, the reason and the detail. If the output is no JSON object with both lists, the report is `BLOCKED` with the stderr of the script.
+The report follows `agents/bodies/review-lint.md`: one `LINT-<n>` finding for each gate, `minor` and `CONFIRMED`, and the nominations apart. The script cannot know that the operator corrected a rule before, so it never writes `major`. The script cuts an excerpt at 200 characters, and the reason of a gate can hold text of the line. So the plan step reads the whole line from the file. If the line does not hold the excerpt, the marker replaces the texts too. If that line or a field of the item matches `CREDENTIAL_PATTERN`, the marker replaces the excerpt, the reason and the detail. If the output is no JSON object with both lists, the report is `BLOCKED` with the stderr of the script.
+
+`review_lint.py` reads the diff of git with fixed prefixes, plain names and replaced bytes, and a line ends only at a newline. Today a form feed in a line makes it lose a later line, and a file that is not UTF-8 stops it.
 
 The other choice was a command of its own for the session. It adds a step that a session can forget.
 
@@ -101,6 +107,8 @@ The Markdown report gets the column `Tokens` in the table of the lanes.
 | The plan names each lane and why | D5 |
 | Claude Code runs the lanes as subagents | D6 |
 | Codex runs the lanes with its own reviewers | D5, D6 |
+| A change of the git attributes fires the trigger | D3 |
+| A new commit of a submodule fires the trigger | D3 |
 | Docs prose alone never fires | D1, D2 |
 | The judge reads one file at a time | D3, D4 |
 | The judge decides the unclassified remainder | D4 |
@@ -120,15 +128,17 @@ The Markdown report gets the column `Tokens` in the table of the lanes.
 - I2: A changed code or test file that did not only move always gets a quality reviewer. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of the small change in tests/test_suite_review.py.
 - I3: With no usable answer for one piece, the security lane runs. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the test of a judge that fails for one piece in tests/test_suite_review.py.
 - I4: No line that looks like a secret reaches the judge, added or removed. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of secret lines, and of a secret across the cut of a piece, in tests/test_suite_review.py.
-- I5: The pieces of a text file hold each of its changed lines. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of a large file, of a long line and of `.gitattributes` in tests/test_suite_review.py.
-- I6: No field of the lint report of the plan step holds a known form of a credential. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of a credential in the line, in the reason and at the cut in tests/test_suite_review.py.
+- I5: The pieces of a text file hold each of its changed lines, or the marker in place of a line. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of a large file, of a long line and of `.gitattributes` in tests/test_suite_review.py.
+- I6: No field of the lint report of the plan step holds a known form of a credential. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of a credential in the line, in the reason, at the cut and in a line that the plan cannot find in tests/test_suite_review.py.
 
 ## Not covered
 
 - A removed check between many edits of the same file. The judge can answer below 0.3 for it, so the lane does not start. The operator accepted this.
 - A removed check whose line looks like a secret, for example a check of a token. The judge sees only the marker, as today for an added line.
-- Code with an early NUL byte in a file with no extension of code. The judge sees only its path, as today.
-- The lint script with the attributes or the prefixes of D3. It reads its own diff, as it does when the agent starts it, so a gate can miss a line there.
+- Code with an early NUL byte in a file with another extension and no `#!`. The judge sees only its path, as today.
+- Up to 20,000 characters of code in lines that look like a secret, for example with the word `key` in a comment on each line. The judge sees only markers. Today it has no limit at all.
+- A filter that the base branch already has in `.gitattributes`, for a file that the branch changes.
+- The lint script with the attributes of D3. It reads its own diff, as it does when the agent starts it, so a gate can miss a line there.
 - What the moved code does in its new place. The impact lane reads the callers, and no security lane starts for the move.
 - A moved empty file. The plan can list it as a deleted and an added file, which only makes the review larger.
 - Whether one reviewer finds what the special reviewers find in a small change. No test of a script can show it. The recorded reports show it later.

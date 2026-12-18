@@ -17,10 +17,13 @@ agent-config, secrets or third-party class), quality (by file class and size), s
 below) and second-reader (only with --second-reader).
 
 A file only moved when git reports a rename with the same content, both paths have the same regular mode
-and the same classes, and no class is sensitive. Its lines count nowhere, and the judge does not read it.
+and the same classes, both or neither are documents that no tool reads, and no class is sensitive. Its
+lines count nowhere, and the judge does not read it.
 
 Quality: up to SMALL_LINES changed code and test lines, one reviewer reads the change: the general code
-reviewer, or the test reviewer if only tests changed. Larger changes get a reviewer for each file class.
+reviewer, or the test reviewer if only tests changed. A line over LINE_CHARS characters counts more than
+once. Larger changes, and each change of .gitattributes, get the reviewers of each file class in QUALITY,
+one for added type definitions, and one for 10 or more added comment lines.
 
 Lint: plan runs review_lint.py and writes lint.txt to the run directory, and the lane has no agent. Only
 when the script nominates a line and a judge is on, the lane names the agent review-lint and plan writes
@@ -28,18 +31,19 @@ no report.
 
 File classes: code, test, docs, config, iac, ci, hooks, agent-instructions, agent-config, secrets and
 third-party; plus the line class shell-network for an added line that runs a shell or network command
-outside docs.
+outside the prose under docs/ or openspec/.
 
 Security trigger, in order: --security fires (forced). A file in secrets, hooks, agent-instructions,
 agent-config, ci or third-party, or a shell-network line, fires (class <name>: <first path>). No
 changed file skips (skip (no changes)). Docs prose alone skips (skip (docs only)): a prose file under
 docs/ or openspec/, .openspec.yaml of a change, or the README or changelog at the root. Docs and files that
-only moved skip too. Only docs prose may quote a command. Then --no-judge fires (judge off). With no judge
-command in SB_AGENT_SKILLS_JUDGE the lane fires (judge not configured). Otherwise the judge answers a noul
-question about each piece: one file with its added and removed lines, up to JUDGE_STATE_CHARS characters,
-with secret-looking lines replaced by a marker. The lane fires when one piece has the JUDGE_THRESHOLD
-probability or more, or when one call fails (judge unavailable (<reason>)). More than JUDGE_PIECES pieces,
-or more than JUDGE_HIDDEN_CHARS characters behind the marker, fire without asking.
+only moved skip too. Only prose under docs/ or openspec/ may quote a command. Then --no-judge fires (judge
+off). With no judge command in SB_AGENT_SKILLS_JUDGE the lane fires (judge not configured). Otherwise the
+judge answers a noul question about each piece: one file with its added and removed lines and a change of
+its mode, up to JUDGE_STATE_CHARS characters, with secret-looking lines replaced by a marker. The lane
+fires when one piece has the JUDGE_THRESHOLD probability or more, or when one call fails (judge unavailable
+(<reason>)). More than JUDGE_PIECES pieces, or more than JUDGE_HIDDEN_CHARS characters behind the marker,
+fire without asking.
 
 The judge is a command. It takes `noul --state-file - --question TEXT` with the state on stdin, and it
 prints one JSON object with `probability` and, if it knows it, `cost_usd`. It starts with the directory
@@ -66,6 +70,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from urllib.parse import quote
 
 STATE = Path.home() / '.local/state/agent-suite'
@@ -98,6 +103,8 @@ SECRET_NAMES = ('*.age', 'encrypted_*', '*secret*', '*credential*', '*token*', '
 THIRD_PARTY = ('agent-skills.json', '*.lock', 'package-lock.json', 'pnpm-lock.yaml', 'go.sum', 'package.json',
                'go.mod', 'pyproject.toml', 'requirements*.txt', 'Brewfile*', '*.Brewfile', '.tool-versions',
                'mise.toml', '.mise.toml')
+# The mode that git gives to the commit of a submodule.
+SUBMODULE = '160000'
 # Pinned code on a whole path.
 PIN_PATHS = ('.gitmodules',)
 SHELL_NETWORK = re.compile(r'\bcurl\b|\bwget\b|\bssh |\bsudo |\bsubprocess\b|\bos\.system\b|\beval\b|\bexec\('
@@ -119,7 +126,8 @@ CREDENTIALS = {
 CREDENTIAL_PATTERN = '|'.join(CREDENTIALS.values())
 CREDENTIAL = re.compile(CREDENTIAL_PATTERN)
 # A whole added line that may hold a secret: the credential table plus broad heuristics (key-like words, bare
-# `gh*_` and `xox*-` prefixes with no length, long runs), because a false positive here only hides a line from the judge.
+# `gh*_` and `xox*-` prefixes with no length, long runs). A false positive hides a line from the judge and counts
+# toward JUDGE_HIDDEN_CHARS.
 SECRET_LINE = re.compile(r'(?i)key|secret|token|passw|\bpw\s*[=:]|bearer|BEGIN [A-Z ]*KEY'
                          r'|\bgh[pousr]_|\bxox[abposr]-|[A-Za-z0-9+/=_-]{32,}|[0-9a-f]{32,}|' + CREDENTIAL_PATTERN)
 TYPE_LINE = re.compile(r'^\s*(?:(?:export\s+)?(?:class|interface|struct|enum|trait)\s+\w+|(?:export\s+)?type\s+\w+'
@@ -218,7 +226,8 @@ def path_classes(path):
         classes.add('config')
     if lower.startswith(('.github/workflows/', '.github/actions/')):
         classes.add('ci')
-    if 'hooks' in parts[:-1] or 'hook' in name.lower():
+    # .gitattributes names the filters that git runs, and a filter can change the text that a diff shows.
+    if 'hooks' in parts[:-1] or 'hook' in name.lower() or name == '.gitattributes':
         classes.add('hooks')
     if (name in INSTRUCTIONS
             or (suffix in DOC_EXT and (parts[0] == '.agents' or 'skills' in parts[:-1]))
@@ -306,15 +315,21 @@ def changed_lines(diff):
 
 
 def binary(root, path, lines):
-    """Whether a file is no text: it has no extension of code, and its first 8000 bytes hold a NUL byte, as git
-    decides it. Git is not asked, because the .gitattributes of the branch can call each file binary."""
-    if PurePosixPath(path).suffix.lower() in CODE_EXT:
+    """Whether a file is no text: its first 8000 bytes hold a NUL byte, as git decides it, the changed lines hold one
+    too, and neither its name nor a first line with `#!` marks it as code. A worktree file in UTF-16 can have changed
+    lines in UTF-8, so its bytes alone decide nothing. A name with no extension, such as Makefile, can be code. The
+    changed lines decide for a deleted file and a symbolic link. Git is not asked, because an attribute can call each
+    file binary."""
+    suffix = PurePosixPath(path.removesuffix('.tmpl')).suffix.lower()
+    if not suffix or suffix in CODE_EXT or '\0' not in ''.join(text for _, text in lines):
         return False
     file = Path(root) / path
     if file.is_file() and not file.is_symlink():
         with file.open('rb') as content:
-            return b'\0' in content.read(8000)
-    return '\0' in '\n'.join(text for _, text in lines)[:8000]
+            start = content.read(8000)
+    else:
+        start = '\n'.join(text for _, text in lines)[:8000].encode()
+    return b'\0' in start and not start.startswith(b'#!')
 
 
 def added(changed, path):
@@ -322,15 +337,19 @@ def added(changed, path):
 
 
 def only_moved(old, new, modes):
-    """Whether a rename with the same content keeps the regular file mode and the classes of the path."""
+    """Whether a rename with the same content keeps the regular file mode and the classes of the path, and no
+    document leaves the places that no tool reads. Two names that are not UTF-8 can become one name with U+FFFD, so
+    such a name counts as changed."""
     return (modes[0] == modes[1] and modes[0] in ('100644', '100755') and path_classes(old) == path_classes(new)
-            and docs_only(old) == docs_only(new))
+            and docs_only(old) == docs_only(new) and '\ufffd' not in old + new)
 
 
 def changed_files(root, base):
     """[{path, status}] for the files that differ from the merge base. A file that only moved is one entry with
-    the status R and its old path in `from`. Any other rename is a deleted and an added file."""
-    fields = iter(git(root, 'diff', '--merge-base', base, '--raw', '-M100%', '--no-abbrev', '-z').split('\0'))
+    the status R and its old path in `from`. Any other rename is a deleted and an added file. `mode` holds both
+    modes of a file whose mode changed, and `submodule` marks the commit of a submodule."""
+    fields = iter(git(root, 'diff', '--merge-base', base, '--raw', '-M100%', '--no-abbrev',
+                      '--ignore-submodules=dirty', '-z').split('\0'))
     files = []
     for entry in fields:
         if not entry:
@@ -338,7 +357,12 @@ def changed_files(root, base):
         old_mode, new_mode, _, _, status = entry.removeprefix(':').split(' ')
         path = next(fields)
         if not status.startswith('R'):
-            files.append({'path': path, 'status': status[0]})
+            entry = {'path': path, 'status': status[0]}
+            if status[0] in 'MT' and old_mode != new_mode:
+                entry['mode'] = f'{old_mode} -> {new_mode}'
+            if SUBMODULE in (old_mode, new_mode):
+                entry['submodule'] = True
+            files.append(entry)
             continue
         target = next(fields)
         if only_moved(path, target, (old_mode, new_mode)):
@@ -364,9 +388,9 @@ def classify(root, files, changed):
     classified = []
     for f in files:
         path = f['path']
-        classes = path_classes(path)
+        classes = path_classes(path) | ({'third-party'} if f.get('submodule') else set())
         lines = added(changed, path)
-        # Only docs prose may quote a command; a README elsewhere can be read by a tool.
+        # Only prose under docs/ or openspec/ may quote a command; a tool can read a README.
         if not quoted_prose(path) and any(SHELL_NETWORK.search(text) for text in lines):
             classes.add('shell-network')
         # uv runs a PEP 723 script whatever its extension.
@@ -406,7 +430,7 @@ def judge_pieces(files, changed):
     gives several texts, and a line over the limit is cut. A secret-looking line is replaced before any cut."""
     pieces = []
     for f in files:
-        header = f'--- {f["path"]}\n'
+        header = f'--- {f["path"]}\n' + (f'mode {f["mode"]}\n' if 'mode' in f else '')
         room = JUDGE_STATE_CHARS - len(header)
         lines = changed.get(f['path'], [])
         kept = secret_free([text for _, text in lines])
@@ -442,6 +466,8 @@ class JudgeAnswer(dict):
 
 
 def _probability(value):
+    if isinstance(value, bool):
+        raise TypeError('a boolean is no probability')
     probability = float(value)
     if not math.isfinite(probability) or not 0 <= probability <= 1:
         raise ValueError(f'probability {probability} out of range')
@@ -492,11 +518,28 @@ def ask_judge(state, judge, kind='noul', question=JUDGE_QUESTION, labels=()):
 def ask_pieces(pieces, command):
     """The answer that decides: the first one, in the order of the pieces, that failed or reached the threshold.
     Otherwise the one with the highest probability."""
+    decided = threading.Event()
+
+    def decides(answer):
+        return not answer.ok or answer['probability'] >= JUDGE_THRESHOLD
+
+    def ask(piece):
+        # The worker itself stops the later calls, so no worker starts one before the pool shuts down. A piece with
+        # no answer always has a deciding one after it or before it.
+        if decided.is_set():
+            return None
+        answer = ask_judge(piece, command)
+        if decides(answer):
+            decided.set()
+        return answer
+
     pool = ThreadPoolExecutor(JUDGE_CALLS)
     highest = None
     try:
-        for answer in pool.map(lambda piece: ask_judge(piece, command), pieces):
-            if not answer.ok or answer['probability'] >= JUDGE_THRESHOLD:
+        for answer in pool.map(ask, pieces):
+            if answer is None:
+                continue
+            if decides(answer):
                 return answer
             if highest is None or answer['probability'] > highest['probability']:
                 highest = answer
@@ -545,17 +588,19 @@ def line_count(texts):
 
 
 def quality_picks(files, changed):
-    """(the reviewers with a reason for each, the number of changed code and test lines)."""
+    """(the reviewers with a reason for each, the number of changed code and test lines, whether the change is
+    small). A change of .gitattributes is never small, because a filter can make a file look short."""
     source = [f for f in files if {'code', 'test'} & set(f['classes']) and f['status'] != 'R']
     # Files with a code extension sort first, and fixtures last, so the reason names a source or test file.
     ranked = sorted(source, key=lambda f: (PurePosixPath(f['path']).suffix not in CODE_EXT,
                                            'fixtures' in PurePosixPath(f['path']).parts))
     lines = line_count(text for f in source for _, text in changed.get(f['path'], []))
+    small = lines <= SMALL_LINES and not any(PurePosixPath(f['path']).name == '.gitattributes' for f in files)
     picks = []
     for cls, agents in QUALITY.items():
         path = first(ranked, cls)
-        if path and lines <= SMALL_LINES:
-            return [{'agent': agents[0], 'reason': f'small change ({lines} lines): {path}'}], lines
+        if path and small:
+            return [{'agent': agents[0], 'reason': f'small change ({lines} lines): {path}'}], lines, True
         if path:
             picks += [{'agent': agent, 'reason': f'class {cls}: {path}'} for agent in agents]
     typed = next((f['path'] for f in source if any(TYPE_LINE.search(t) for t in added(changed, f['path']))), None)
@@ -564,16 +609,17 @@ def quality_picks(files, changed):
     comments = sum(1 for f in source for t in added(changed, f['path']) if COMMENT_LINE.search(t))
     if comments >= 10:
         picks.append({'agent': 'pr-review-toolkit:comment-analyzer', 'reason': f'{comments} added comment lines'})
-    return picks, lines
+    return picks, lines, False
 
 
 def file_line(root, item):
-    """The line of the file that a lint item names, or '' when the file holds no such line."""
+    """The line of the file that a lint item names, or None when that line does not hold the excerpt."""
     try:
         lines = (Path(root) / item['path']).read_bytes().decode(errors='replace').split('\n')
-        return lines[item['line'] - 1]
+        line = lines[item['line'] - 1]
     except (OSError, IndexError):
-        return ''
+        return None
+    return line if item['excerpt'] in line else None
 
 
 def lint_report(root, merge_base):
@@ -587,9 +633,11 @@ def lint_report(root, merge_base):
         error = result.stderr.strip() or f'exit {result.returncode} with no JSON'
         return {'status': 'BLOCKED', 'notes': f'review_lint.py failed: {error}', 'findings': [], 'nominations': []}
     for item in gates + nominations:
-        # The excerpt is cut, and the reason can hold text of the line, so the whole line decides.
+        # The excerpt is cut, and the reason can hold text of the line, so the whole line decides. With no line, the
+        # marker replaces the texts.
         texts = [key for key in ('excerpt', 'reason', 'detail') if key in item]
-        if any(CREDENTIAL.search(text) for text in (file_line(root, item), *(str(item[key]) for key in texts))):
+        line = file_line(root, item)
+        if line is None or any(CREDENTIAL.search(text) for text in (line, *(str(item[key]) for key in texts))):
             item.update(dict.fromkeys(texts, DROPPED))
     findings = [{'id': f'LINT-{n}', 'severity': 'minor', 'confidence': 'CONFIRMED', 'path': item['path'],
                  'line': item['line'], 'claim': f'{item["gate"]}: {item["reason"]}',
@@ -602,7 +650,8 @@ def lint_report(root, merge_base):
 
 
 def estimate(lane):
-    """The estimated tokens of a lane, or None when it does not run or no agent of it has an estimate."""
+    """The estimated tokens of a lane: 0 for a lane with no agent, None when it does not run or when one of its agents
+    has no estimate."""
     agents = [pick['agent'] for pick in lane['reviewers']] if 'reviewers' in lane else [lane.get('agent', '')]
     if not lane['runs'] or not all(agent is None or agent in ESTIMATE for agent in agents):
         return None
@@ -613,7 +662,8 @@ def worktree_state(root):
     """HEAD, the porcelain status, and content hashes of the diff and of each untracked file."""
     head = git(root, 'rev-parse', 'HEAD').strip()
     entries = sorted(e for e in git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all').split('\0') if e)
-    diff = hashlib.sha256(git(root, 'diff', 'HEAD', '--binary', binary=True)).hexdigest()
+    diff = hashlib.sha256(git(root, 'diff', 'HEAD', '--binary', '--no-ext-diff', '--no-textconv',
+                              binary=True)).hexdigest()
     untracked = {}
     for entry in entries:
         if entry.startswith('?? '):
@@ -656,12 +706,14 @@ def plan(root, base, state, forced=False, no_judge=False, second_reader=False, j
     branch = git(root, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
     files = changed_files(root, base)
     changed = changed_lines(git(root, '-c', 'core.quotePath=false', 'diff', '--merge-base', base, '--unified=0',
-                                '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames',
+                                '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--submodule=short',
+                                '--ignore-submodules=dirty',
                                 '--src-prefix=a/', '--dst-prefix=b/'))
+    files = classify(root, files, changed)
     changed = {path: [] if binary(root, path, lines) else lines for path, lines in changed.items()}
-    files = settle_moves(classify(root, files, changed), changed)
+    files = settle_moves(files, changed)
     code = first(files, 'code') or next((f['path'] for f in files if NON_DOCS & set(f['classes'])), None)
-    picks, lines = quality_picks(files, changed)
+    picks, lines, small = quality_picks(files, changed)
     security, security_reason = security_decision(files, changed, forced, no_judge, judge)
     lint = lint_report(root, git(root, 'merge-base', base, 'HEAD').strip())
     score = bool(lint['nominations']) and not no_judge and judge_command(judge)[0] is not None
@@ -672,7 +724,7 @@ def plan(root, base, state, forced=False, no_judge=False, second_reader=False, j
          'agent': 'review-impact'},
         {'lane': 'quality', 'runs': bool(picks),
          'reason': '; '.join(dict.fromkeys(p['reason'] for p in picks)) or 'no code or test changed',
-         'small': bool(picks) and lines <= SMALL_LINES, 'lines': lines,
+         'small': small, 'lines': lines,
          'reviewers': picks, 'codex': f'codex review --base {base}'},
         {'lane': 'security', 'runs': security, 'reason': security_reason, 'agent': 'fable-security-reviewer'},
         {'lane': 'second-reader', 'runs': second_reader,

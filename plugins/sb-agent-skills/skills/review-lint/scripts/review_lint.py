@@ -190,9 +190,10 @@ def parse(diff):
     """
     hunks, path, hunk = [], None, None
     old_left = new_left = number = 0
-    for raw in diff.splitlines():
+    # git ends a diff line only at \n; splitlines() would also split at \f, \v and \r inside a line.
+    for raw in diff.split('\n'):
         if old_left > 0 or new_left > 0:
-            marker, text = raw[:1], raw[1:]
+            marker, text = raw[:1], raw[1:].removesuffix('\r')
             if marker == '\\':
                 continue
             if marker in ('+', ' ', ''):
@@ -557,12 +558,13 @@ def main(argv=None):
     if args.base and args.diff:
         parser.error('give a diff file or --base, not both')
     if args.base:
-        proc = subprocess.run(['git', 'diff', '--no-color', '--no-ext-diff', args.base],
-                              capture_output=True, text=True, cwd=args.root)
+        proc = subprocess.run(['git', '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff',
+                               '--src-prefix=a/', '--dst-prefix=b/', args.base],
+                              capture_output=True, cwd=args.root)
         if proc.returncode != 0:
-            print(proc.stderr.strip(), file=sys.stderr)
+            print(proc.stderr.decode(errors='replace').strip(), file=sys.stderr)
             return 2
-        diff = proc.stdout
+        diff = proc.stdout.decode(errors='replace')
     elif args.diff and args.diff != '-':
         diff = Path(args.diff).read_text()
     else:

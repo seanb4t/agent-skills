@@ -7,7 +7,7 @@
 
 ## 2. The security lane
 
-- [x] 2.1 In `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`, ask the judge about each piece as D4 says. Let the fake judge in `tests/fixtures/suite-review/judge` answer by the text of the piece, and write each call to its log in one write. In `tests/test_suite_review.py`, add one test for each new scenario, and replace the test of the old limit. Make sure that the new tests fail without the change. Verify with `mise run test tests/test_suite_review.py`. Covers: The judge reads one file at a time; The judge decides the unclassified remainder; The trigger fails toward running
+- [x] 2.1 In `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`, ask the judge about each piece as D4 says. Let the fake judge in `tests/fixtures/suite-review/judge` answer by the text of the piece, and write each call to its log in one write. In `tests/test_suite_review.py`, add one test for each new scenario, and replace the test of the old limit. Make sure that the new tests fail without the change. Verify with `mise run test tests/test_suite_review.py`. Covers: The judge reads one file at a time; A change of the git attributes fires the trigger; A new commit of a submodule fires the trigger; The judge decides the unclassified remainder; The trigger fails toward running
 - [x] 2.2 In `plugins/sb-agent-skills/skills/suite-review/SKILL.md` and `plugins/sb-agent-skills/skills/suite-review/references/judge.md`, describe the pieces. Make sure that `mise run lint` passes. Verify with `mise run lint`. Verify by a read of `plugins/sb-agent-skills/skills/suite-review/SKILL.md`: the judge receives the added and the removed lines of each changed file, without documents and files that only moved. Verify by a read of `plugins/sb-agent-skills/skills/suite-review/references/judge.md`: a caller can start several calls of the judge at the same time. Covers: none
 
 ## 3. The quality lane
@@ -17,14 +17,14 @@
 
 ## 4. Lint and cost
 
-- [x] 4.1 In `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`, run the lint script in the plan step as D6 says. In `tests/test_suite_review.py`, add one test for each scenario, and one for the agents that a plan names for a change of code. Make sure that the new tests fail without the change. Verify with `mise run test tests/test_suite_review.py`. Covers: The plan step writes the lint report; Claude Code runs the lanes as subagents; Codex runs the lanes with its own reviewers
+- [x] 4.1 In `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`, run the lint script in the plan step as D6 says. In `plugins/sb-agent-skills/skills/review-lint/scripts/review_lint.py`, read the diff of git as D6 says. In `tests/test_suite_review.py`, add one test for each scenario, and one for the agents that a plan names for a change of code. Make sure that the new tests fail without the change. Verify with `mise run test tests/test_suite_review.py`. Covers: The plan step writes the lint report; Claude Code runs the lanes as subagents; Codex runs the lanes with its own reviewers
 - [x] 4.2 In `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`, add the estimate and the recorded tokens as D7 and D8 say. Add the key to `tests/fixtures/self-merge/report.json`. In `tests/test_suite_review.py`, add one test for each scenario. Make sure that the new tests fail without the change. Verify with `mise run test tests/test_suite_review.py`. Covers: The plan estimates the tokens of each lane; The merged report records the tokens of each lane
 - [x] 4.3 In `plugins/sb-agent-skills/skills/suite-review/SKILL.md`, describe the lint step, the estimate and `tokens.json` for Claude Code and Codex. Make sure that `mise run lint` passes. Verify with `mise run lint`. Verify by a read of `plugins/sb-agent-skills/skills/suite-review/SKILL.md`: if the plan names no lint agent, the session starts none. Verify by a read of `plugins/sb-agent-skills/skills/suite-review/SKILL.md`: in Claude Code the session shows the estimate of each lane before any lane starts, and writes the reported tokens of each lane to `tokens.json`. In Codex it does neither. Covers: none
 
 ## 5. Integration
 
-- [ ] 5.1 Run `/sb-agent-skills:fable-security-review` on the diff of the branch, because the script writes outside the repository and sends text to a judge. Make sure that no finding of the severity `blocker` or `major` is open. Verify with `mise run test tests/test_suite_review.py`. Covers: none
-- [ ] 5.2 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
+- [x] 5.1 Run `/sb-agent-skills:fable-security-review` on the diff of the branch, because the script writes outside the repository and sends text to a judge. Make sure that no finding of the severity `blocker` or `major` is open. Verify with `mise run test tests/test_suite_review.py`. Covers: none
+- [x] 5.2 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 

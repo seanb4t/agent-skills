@@ -28,12 +28,17 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_revie
 - Pass `--security` when the operator asks for a security review.
 - Pass `--no-judge` when a repository rule forbids sending code to a third
   party. If no sensitive class matched, the judge receives each changed file
-  in its own call: the path, the added lines and the removed lines. It
-  receives no document and no file that only moved, and a marker replaces
-  each line that looks like a secret. The judge is the command that
-  `SB_AGENT_SKILLS_JUDGE` names. With no judge, such a diff starts the
-  security lane.
+  in its own call: the path, the added lines and the removed lines. A marker
+  replaces each line that looks like a secret. The judge does not receive
+  prose under `docs/` or `openspec/`, the README and the changelog at the
+  root, or a file that only moved. With no judge, such a diff starts the
+  security lane. The lint agent also sends each nominated line to the judge,
+  with the lines around it and with no marker, and a nominated line can be in
+  `docs/`. `--no-judge` stops both. The judge is the command that
+  `SB_AGENT_SKILLS_JUDGE` names.
 - Pass `--second-reader` only when the operator asks for it.
+- Give the command a timeout of 10 minutes, because the judge can get up to
+  100 calls.
 - In Codex, run `plan` and `merge` with escalated sandbox permissions and a
   one-line justification: they write under `~/.local/state`, and the judge can
   need the network.
@@ -105,7 +110,7 @@ its report is in `$RUN/lint.txt`, and you start no lint agent.
 - `quality`: run the plan's `codex` command (`codex review --base <base>`)
   and convert its output. It is one reviewer at each size of the change.
 - Write no `tokens.json`, because Codex reports no tokens for a lane. The
-  report then says `not reported`.
+  report then says `not reported` for each lane that an agent ran.
 - `security`: follow the method of the `sb-agent-skills:fable-security-review` skill inline,
   read-only, on the diff, and convert what you find.
 
