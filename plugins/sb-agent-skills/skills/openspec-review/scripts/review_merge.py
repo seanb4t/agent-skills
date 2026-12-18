@@ -1726,7 +1726,9 @@ def require_prompts(prompts_dir: Path, agents: list[str]) -> None:
         if absent:
             problems.append(f'{path.name} has no {", ".join(absent)} line')
     if problems:
-        others = sorted(path.name for path in prompts_dir.glob('*.txt') if path.name not in expected and not BATCH_PROMPT.match(path.name))
+        if 'verify' in agents:  # the batch files of an earlier run belong to osr-verify
+            expected |= {path.name for path in batch_prompts(prompts_dir).values()}
+        others = sorted(path.name for path in prompts_dir.glob('*.txt') if path.name not in expected)
         found = f' (found {", ".join(others)})' if others else ''
         raise Refusal(f'{prompts_dir}: {"; ".join(problems)}{found}. The hand-back gate cannot test the envelope of such an '
                       'agent: correct the prompt files (step 2), then run prior again before you start an agent')

@@ -7516,6 +7516,10 @@ class PromptFileTests(RoundsBase):
         self.ok(self.prior())
         self.assertTrue((self.handoff / 'prior.json').exists())
 
+    def test_a_verify_batch_file_belongs_to_no_agent_of_a_plan_round(self):
+        self.prompts('osr-plan-fit', 'osr-plan-edges', 'osr-verify-1')
+        self.refused_prior(self.prior(), 'osr-plan-approach.txt is absent', 'found osr-verify-1.txt')
+
     def test_a_line_that_the_gate_reads_is_absent_or_empty(self):
         for key in ('phase', 'change root', 'head'):
             for empty in (False, True):
