@@ -459,6 +459,7 @@ class SecurityTriggerTest(PlanBase):
 
     def test_a_new_commit_of_a_submodule_is_third_party(self):
         repo = Repo()
+        (repo.root / 'vendor/lib').mkdir(parents=True)
         for commit in ('1' * 40, '2' * 40):
             repo.git('update-index', '--add', '--cacheinfo', f'160000,{commit},vendor/lib')
             repo.git('commit', '-q', '-m', 'submodule')
@@ -469,8 +470,19 @@ class SecurityTriggerTest(PlanBase):
                 repo.git('config', setting, value)
                 self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'class third-party: vendor/lib')
 
+    def test_a_moved_submodule_is_third_party(self):
+        repo = Repo()
+        for path in ('vendor/lib', 'vendor/new'):
+            (repo.root / path).mkdir(parents=True)
+        repo.git('update-index', '--add', '--cacheinfo', f'160000,{"1" * 40},vendor/lib')
+        repo.git('commit', '-q', '-m', 'submodule')
+        repo.git('branch', '-f', 'main')
+        repo.git('rm', '-q', '--cached', 'vendor/lib')
+        repo.git('update-index', '--add', '--cacheinfo', f'160000,{"1" * 40},vendor/new')
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'class third-party: vendor/lib')
+
     def test_a_change_of_gitattributes_starts_the_security_lane(self):
-        for path in ('.gitattributes', 'src/.gitattributes'):
+        for path in ('.gitattributes', 'src/.gitattributes', '.GitAttributes'):
             with self.subTest(path):
                 repo = Repo()
                 repo.commit({path: '*.py filter=hide\n', 'src/a.py': 'x = 1\n'})
@@ -491,7 +503,7 @@ class SecurityTriggerTest(PlanBase):
         repo.commit({'data.bin': 'a' * 7_999 + '\0\n'})
         self.plan(repo)
         call, = self.judge_calls()
-        self.assertEqual(call['state'], '--- data.bin\nstatus A, no changed text line\n')
+        self.assertEqual(call['state'], '--- data.bin\nstatus A, binary content not shown\n')
 
     def test_the_first_piece_that_decides_gives_the_reason(self):
         self.judge_by_text({'a.py': 0.05, 'b.py': 0.4, 'c.py': 0.9, 'd.py': 'unavailable'})
@@ -539,11 +551,12 @@ class SecurityTriggerTest(PlanBase):
         repo.commit({})
         self.plan(repo)
         call, = self.judge_calls()
-        self.assertEqual(call['state'], '--- logo.png\nstatus A, no changed text line\n')
+        self.assertEqual(call['state'], '--- logo.png\nstatus A, binary content not shown\n')
 
     def test_a_late_nul_byte_hides_no_line(self):
         self.judge_by_text({'run()': 0.9})
-        for path, text in (('tool', '# text\n' * 2000 + '\0\nrun()\n'), ('tool.py', '\0\nrun()\n')):
+        for path, text in (('tool', '# text\n' * 2000 + '\0\nrun()\n'), ('tool.py', '\0\nrun()\n'),
+                           ('setup.ps1', '# text\n' * 2000 + '\0\nrun()\n')):
             with self.subTest(path):
                 repo = Repo()
                 repo.commit({path: text})
@@ -556,14 +569,15 @@ class SecurityTriggerTest(PlanBase):
         repo.commit({})
         self.plan(repo)
         call, = self.judge_calls()
-        self.assertEqual(call['state'], '--- logo.png\nstatus D, no changed text line\n')
+        self.assertEqual(call['state'], '--- logo.png\nstatus D, binary content not shown\n')
 
     def test_a_secret_across_the_cut_of_a_piece_is_replaced_before_the_cut(self):
         os.environ['FAKE_JUDGE_P'] = '0.1'
-        room = sr.JUDGE_STATE_CHARS - len('--- a.py\n') - 2
-        changed = {'a.py': [('+', ' ' * (room - 10) + AWS_KEY + ' ' * 9_000)]}
-        piece, = sr.judge_pieces([{'path': 'a.py', 'status': 'A', 'classes': ['code']}], changed)
-        self.assertEqual(piece, f'--- a.py\n+{sr.DROPPED}\n')
+        repo = Repo()
+        repo.commit({'a.py': ' ' * (sr.JUDGE_STATE_CHARS - len(AWS_KEY)) + AWS_KEY + '\n'})
+        self.plan(repo)
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], f'--- a.py\n+{sr.DROPPED}\n')
 
     def test_the_prefix_settings_of_the_operator_hide_no_line(self):
         for setting in ('diff.mnemonicPrefix', 'diff.noprefix'):

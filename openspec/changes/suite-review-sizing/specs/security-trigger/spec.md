@@ -26,7 +26,7 @@ Each piece for the judge SHALL hold the path and the added and removed lines of 
 - **THEN** the judge receives the marker in place of the line
 
 #### Scenario: A secret at the cut of a long line
-- **WHEN** a diff adds a line of 30,000 characters with an access key across the limit of a piece
+- **WHEN** a diff adds a line of 20,000 characters that ends with an access key, so the key crosses the limit of a piece
 - **THEN** the judge receives the marker and no part of the line
 
 #### Scenario: A new mode
@@ -38,14 +38,14 @@ Each piece for the judge SHALL hold the path and the added and removed lines of 
 - **THEN** the judge receives the path of the file
 
 ### Requirement: A change of the git attributes fires the trigger
-A change of a file with the name `.gitattributes` SHALL fire the trigger with the class `hooks`, because the file names filters that git runs, and a filter can change the text that a diff shows.
+A change of a file with the name `.gitattributes`, in any letter case, SHALL fire the trigger with the class `hooks`, because the file names filters that git runs, and a filter can change the text that a diff shows.
 
 #### Scenario: A filter for code
 - **WHEN** a branch adds `.gitattributes` with the line `*.py filter=hide` and changes a module
 - **THEN** the trigger fires with the reason `class hooks: .gitattributes`, and the judge receives nothing
 
 ### Requirement: A new commit of a submodule fires the trigger
-A change of the commit of a submodule SHALL fire the trigger with the class `third-party`.
+A change of the commit or the path of a submodule SHALL fire the trigger with the class `third-party`.
 
 #### Scenario: A submodule moves to another commit
 - **WHEN** a branch changes only the commit of the submodule `vendor/lib`
@@ -54,7 +54,7 @@ A change of the commit of a submodule SHALL fire the trigger with the class `thi
 ## MODIFIED Requirements
 
 ### Requirement: Docs prose alone never fires
-When every changed path is a prose file under `docs/` or `openspec/`, or a README or changelog file, and no sensitive class matched, the trigger SHALL NOT fire, and the decision SHALL say `skip (docs only)`. When the other changed files only moved, the decision SHALL say `skip (docs and moved files only)`. A `SKILL.md`, an `AGENTS.md` and a `CLAUDE.md` SHALL have the class `agent-instructions` in each directory, also under `docs/` and `openspec/`.
+When every changed path is a prose file under `docs/` or `openspec/`, or a README or changelog file with a document extension at the root, and no sensitive class matched, the trigger SHALL NOT fire, and the decision SHALL say `skip (docs only)`. When the other changed files only moved, the decision SHALL say `skip (docs and moved files only)`. A `SKILL.md`, an `AGENTS.md` and a `CLAUDE.md` SHALL have the class `agent-instructions` in each directory, also under `docs/` and `openspec/`.
 
 #### Scenario: Plan update
 - **WHEN** the diff changes only `docs/plans/a-plan.md` and `docs/log.md`

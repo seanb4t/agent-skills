@@ -227,7 +227,7 @@ def path_classes(path):
     if lower.startswith(('.github/workflows/', '.github/actions/')):
         classes.add('ci')
     # .gitattributes names the filters that git runs, and a filter can change the text that a diff shows.
-    if 'hooks' in parts[:-1] or 'hook' in name.lower() or name == '.gitattributes':
+    if 'hooks' in parts[:-1] or 'hook' in name.lower() or name.lower() == '.gitattributes':
         classes.add('hooks')
     if (name in INSTRUCTIONS
             or (suffix in DOC_EXT and (parts[0] == '.agents' or 'skills' in parts[:-1]))
@@ -356,19 +356,17 @@ def changed_files(root, base):
             continue
         old_mode, new_mode, _, _, status = entry.removeprefix(':').split(' ')
         path = next(fields)
+        marks = {'submodule': True} if SUBMODULE in (old_mode, new_mode) else {}
         if not status.startswith('R'):
-            entry = {'path': path, 'status': status[0]}
             if status[0] in 'MT' and old_mode != new_mode:
-                entry['mode'] = f'{old_mode} -> {new_mode}'
-            if SUBMODULE in (old_mode, new_mode):
-                entry['submodule'] = True
-            files.append(entry)
+                marks['mode'] = f'{old_mode} -> {new_mode}'
+            files.append({'path': path, 'status': status[0], **marks})
             continue
         target = next(fields)
         if only_moved(path, target, (old_mode, new_mode)):
             files.append({'path': target, 'status': 'R', 'from': path})
         else:
-            files += [{'path': path, 'status': 'D'}, {'path': target, 'status': 'A'}]
+            files += [{'path': path, 'status': 'D', **marks}, {'path': target, 'status': 'A', **marks}]
     return sorted(files, key=lambda f: f['path'])
 
 
@@ -434,7 +432,8 @@ def judge_pieces(files, changed):
         room = JUDGE_STATE_CHARS - len(header)
         lines = changed.get(f['path'], [])
         kept = secret_free([text for _, text in lines])
-        body = '' if lines else f'status {f["status"]}, no changed text line\n'
+        reason = 'binary content not shown' if f.get('binary') else 'no changed text line'
+        body = '' if lines else f'status {f["status"]}, {reason}\n'
         for (sign, _), text in zip(lines, kept):
             for start in range(0, len(text) or 1, room - 2):
                 part = f'{sign}{text[start:start + room - 2]}\n'
@@ -595,7 +594,8 @@ def quality_picks(files, changed):
     ranked = sorted(source, key=lambda f: (PurePosixPath(f['path']).suffix not in CODE_EXT,
                                            'fixtures' in PurePosixPath(f['path']).parts))
     lines = line_count(text for f in source for _, text in changed.get(f['path'], []))
-    small = lines <= SMALL_LINES and not any(PurePosixPath(f['path']).name == '.gitattributes' for f in files)
+    small = lines <= SMALL_LINES and not any(PurePosixPath(f['path']).name.lower() == '.gitattributes'
+                                              for f in files)
     picks = []
     for cls, agents in QUALITY.items():
         path = first(ranked, cls)
@@ -710,7 +710,9 @@ def plan(root, base, state, forced=False, no_judge=False, second_reader=False, j
                                 '--ignore-submodules=dirty',
                                 '--src-prefix=a/', '--dst-prefix=b/'))
     files = classify(root, files, changed)
-    changed = {path: [] if binary(root, path, lines) else lines for path, lines in changed.items()}
+    for f in files:
+        if binary(root, f['path'], changed.get(f['path'], [])):
+            changed[f['path']], f['binary'] = [], True
     files = settle_moves(files, changed)
     code = first(files, 'code') or next((f['path'] for f in files if NON_DOCS & set(f['classes'])), None)
     picks, lines, small = quality_picks(files, changed)

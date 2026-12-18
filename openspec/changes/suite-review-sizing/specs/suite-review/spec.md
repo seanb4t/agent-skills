@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A file that only moved has no changed content
-WHEN git reports a rename with the same content, and both paths have the same regular file mode and the same file classes, the plan SHALL list one file with both paths and SHALL count no changed line for it. A file with a sensitive class from its path or its lines, or a document that leaves the places where documents are skipped, SHALL NOT count as only moved. The plan lists such a file as one deleted and one added file.
+WHEN git reports a rename with the same content, and both paths have the same regular file mode and the same file classes, the plan SHALL list one file with both paths and SHALL count no changed line for it. A file with a sensitive class from its path or its lines, a file with a name that is not UTF-8, or a document that leaves the places where documents are skipped, SHALL NOT count as only moved. The plan lists such a file as one deleted and one added file.
 
 #### Scenario: Moved module
 - **WHEN** a branch only moves `src/a.py` to `lib/a.py` with the same content
@@ -41,7 +41,7 @@ WHEN git reports a rename with the same content, and both paths have the same re
 The plan SHALL read the changed lines of each text file, whatever the diff attributes of the branch or the diff settings of the operator say. A file with a NUL byte in its first 8,000 bytes and in its changed lines SHALL count as a file with no changed text line, unless it has an extension of code, has no extension, or starts with `#!`. A change of a `.gitattributes` file SHALL NOT count as a small change.
 
 #### Scenario: Attributes that hide code
-- **WHEN** a branch adds `.gitattributes` with the line `*.py -diff` and a module of 102 lines
+- **WHEN** the base has `.gitattributes` with the line `*.py -diff`, and a branch adds a module of 102 lines
 - **THEN** the quality lane is not small, and the judge receives the lines of the module
 
 #### Scenario: A worktree file in another encoding
@@ -61,12 +61,12 @@ The plan SHALL read the changed lines of each text file, whatever the diff attri
 - **THEN** the judge receives the lines of the script
 
 #### Scenario: A late NUL byte
-- **WHEN** a branch adds the script `tool` with a NUL byte after the first 8,000 bytes
+- **WHEN** a branch adds the script `setup.ps1` with a NUL byte after the first 8,000 bytes
 - **THEN** the judge receives the lines of the script
 
 #### Scenario: An image
 - **WHEN** a branch adds a PNG file
-- **THEN** the judge receives the path of the file and no content
+- **THEN** the judge receives the path of the file and the text `binary content not shown`, and no content
 
 ### Requirement: The record file of a change is a document
 The plan SHALL give the file `.openspec.yaml` under `openspec/changes/` the class `docs` and no other class. A file with that name in another place SHALL keep its other classes.

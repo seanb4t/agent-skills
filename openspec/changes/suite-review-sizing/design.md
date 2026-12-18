@@ -27,6 +27,7 @@
 - Both modes are the same, and they are `100644` or `100755`. A symbolic link or a submodule is no regular file.
 - `path_classes` gives the same classes for both paths, and `docs_only` gives the same answer.
 - No class is in `FIRE`. `classify` first reads the lines of the moved file as added lines, so the classes `shell-network` and `third-party` from a line count too.
+- Both names are UTF-8. Two other names can become one name with the character U+FFFD, and the plan then loses the lines of one file.
 
 Otherwise the rename becomes the entries `D` and `A` that the plan has today. The text of the diff still comes with `--no-renames`, and the plan drops the lines of both paths of a kept rename. So the line classes, the counts and the judge see nothing of it, and each later rule needs no special case.
 
@@ -44,11 +45,11 @@ The call of git has `--text`, `--no-textconv`, `--src-prefix=a/` and `--dst-pref
 
 These options do not stop a `filter` or a `working-tree-encoding` in `.gitattributes`, which change the text before git compares it. So a changed `.gitattributes` has the class `hooks`, starts the security lane, and is never a small change for D5.
 
-The raw output of git also has both modes of a file. If the mode changed, the text for the judge names both. The commit of a submodule has the class `third-party`, because the judge sees only two markers for it.
+The raw output of git also has both modes of a file. If the mode changed, the text for the judge names both. The commit and the path of a submodule have the class `third-party`, because the judge sees only markers for them.
 
 ### D4: The judge reads one file in each piece
 
-`judge_pieces` gives one text for each file that is no skipped document and did not only move. The text is `--- <path>` and then each changed line with its sign. A file over the limit gives several texts, each with the path. The cut is between lines, and a line over the limit is cut inside. A file with no changed line, such as a binary file, gives a text with the path, the status and the words `no changed text line`. `secret_free` replaces a whole line before any cut, so no half of a secret passes.
+`judge_pieces` gives one text for each file that is no skipped document and did not only move. The text is `--- <path>` and then each changed line with its sign. A file over the limit gives several texts, each with the path. The cut is between lines, and a line over the limit is cut inside. A file with no changed line gives a text with the path, the status and the words `no changed text line`. For a binary file, the words are `binary content not shown`. `secret_free` replaces a whole line before any cut, so no half of a secret passes.
 
 A piece with several files saves more. In a trial, a removed access check scored 0.29 to 0.43 in such a piece, and 0.81 or more in a piece of its own. `Q1` of `clarify.md` has the decision. The old text held only added lines, so the judge never saw a removed check.
 
@@ -141,6 +142,7 @@ The Markdown report gets the column `Tokens` in the table of the lanes.
 - The lint script with the attributes of D3. It reads its own diff, as it does when the agent starts it, so a gate can miss a line there.
 - What the moved code does in its new place. The impact lane reads the callers, and no security lane starts for the move.
 - A moved empty file. The plan can list it as a deleted and an added file, which only makes the review larger.
+- Both modes of a file that moved and changed its mode. The judge sees its whole text as a deleted and an added file.
 - Whether one reviewer finds what the special reviewers find in a small change. No test of a script can show it. The recorded reports show it later.
 - A lint finding whose line states a confidence in percent. The evidence gate refuses it, so the lane shows `BLOCKED`, as with the agent.
 
