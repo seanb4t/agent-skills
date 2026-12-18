@@ -34,7 +34,7 @@ The plan of the round compares the recorded content of each row with the content
 
 After a squash merge, the list against the default branch is empty. So each recorded file outside the change directory must be in the list of `change_files`. If one is not there, the round is a pass. A file that the author set back to the content of the base also leaves the list, so it gives a pass too. `openspec/review.json` is in each table, even in a change that does not touch it, so this rule leaves it out.
 
-The table alone misses two changes: a new file mode, and a file that a requirement cites but the change never edited, which a merge of the default branch can change. So the plan also lists the files that differ between the head of the last round and the present head. A file of this list counts if the table holds it or if a requirement names it. The old head can be gone, for example in a new clone after a rebase. Then nothing shows these two changes, and the round is a pass.
+The table alone misses two changes: a new file mode, and a file that a requirement cites but the change never edited, which a merge of the default branch can change. So the plan also lists the files that differ between the head of the last round and the present head. A file of this list counts if the table holds it. Another file counts if a requirement names it and a file of the table changed too. The old head can be gone, for example in a new clone after a rebase. Then nothing shows these two changes, and the round is a pass.
 
 The other choice was this list alone. It holds each file that a merge of the default branch brought in, so most of it says nothing about the change.
 
@@ -49,7 +49,7 @@ After an approval with the same delta specs, the first rule that holds makes the
 5. A file is new.
 6. A file of the change directory changed. `tasks.md` compares as `comparable_tasks` gives it, so a checkbox mark is no change.
 7. The head of the latest round is no commit of the repository.
-8. No file changed.
+8. No file of the table changed.
 9. A changed file is named by no requirement. One such file is enough, whatever the other files are and whatever the grades are.
 
 `--full` comes before all of these rules, as in each other round. If no rule holds, the round is narrow. Rules 4 to 9 compare committed content only. A file name with a line break goes into the line as its `repr`, so it cannot start a line of its own. The reason goes into the line that the prior step, the file list and the merge already print, for example `round 4: narrow (grades 2 of 14 requirements, changed: tests/test_a.py)`.

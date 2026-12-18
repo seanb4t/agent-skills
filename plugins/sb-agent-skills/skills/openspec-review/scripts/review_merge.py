@@ -612,7 +612,7 @@ def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowS
     The second rule finds a new file mode, and a file that a requirement names and the change never edited. The reason
     is set, so the round is a pass, when the table or the files of the change cannot be read, when the base misses a
     recorded file, when a file is new, when a file of the change directory changed, when the head of the latest round is
-    gone, when no file changed, and when no requirement names a changed file of the table."""
+    gone, when no file of the table changed, and when no requirement names a changed file of the table."""
     blocks = delta_requirement_blocks(change_root)
     try:
         recorded = {row['path']: row['content'] for row in reviewed_file_rows(text) or []}
@@ -655,9 +655,11 @@ def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowS
         tested = {row['scenario'] for row in matrix if names_path(row['covered_by'], cited)}
         return {block.name for block in blocks if not tested.isdisjoint(block.scenarios) or names_path(places.get(block.name, ''), cited)}
 
-    changed += [path for path in moved if path not in changed and not path.startswith(folder) and (path in recorded or touched(path))]
+    moved = [path for path in moved if path not in changed and not path.startswith(folder)]
+    changed += [path for path in moved if path in recorded]
     if not changed:
         return NarrowScope(reason='no reviewed file changed')
+    changed += [path for path in moved if path not in recorded and touched(path)]
     asked: set[str] = set()
     for path in changed:
         names = touched(path)

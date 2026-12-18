@@ -6022,6 +6022,7 @@ class NarrowTests(VerifyBase):
         self.commit()
         git_run(self.repo, 'checkout', '-q', 'work')
         git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
+        self.assert_pass(git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip(), 'no reviewed file changed')
         self.assert_narrow(self.late('src/a.py'), 'ab', 'src/a.py', 'lib.py')
 
     def test_a_new_file_mode(self):
