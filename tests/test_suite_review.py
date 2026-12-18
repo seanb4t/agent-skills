@@ -966,7 +966,8 @@ class LintStepTest(PlanBase):
         self.assertEqual(sr.plan(repo.root, 'main', self.state, no_judge=True)[2]['status'], 'DONE')
 
     def test_the_plan_names_the_suite_agents_that_both_harnesses_have(self):
-        plan, _ = self.planned({'mod.py': 'x = 1\n'}, '--no-judge')
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        plan, _ = self.planned({'mod.py': 'x = 1\n'}, judge=FIXTURES / 'judge')
         named = [self.lane(plan, name)['agent'] for name in ('lint', 'scope', 'impact')]
         self.assertEqual(named, [None, 'review-scope', 'review-impact'])
         for agent in named[1:]:
