@@ -33,11 +33,11 @@ The search covers the whole text of the file, with `context` and the comments, b
 
 The command `rename-skills` changes the text of the file, and the skill runs it. A test can then prove each form of an entry, and an agent does not have to find each name. The other edits of the skill stay edits by hand.
 
-The command works on the bytes of the file, and it does not parse and write YAML, because a YAML writer loses the comments and the line breaks of the repository. It writes a new file that takes the place of the old one, so a failed run leaves the old file. The new file has a random name and must not exist before, because a fixed name lets a repository plant a link to a file outside. It refuses a link out of the repository, because the diff that the operator reads does not show a change there.
+The command works on the bytes of the file, and it does not parse and write YAML, because a YAML writer loses the comments and the line breaks of the repository. It writes a new file that takes the place of the old one, so a failed run leaves the old file. The new file has a random name and must not exist before, because a fixed name lets a repository plant a link to a file outside. It refuses a link out of the repository, which starts at the git root, because the diff that the operator reads does not show a change there.
 
 ### D4: An old entry counts only as a whole list item
 
-An old entry is a list item whose whole text is the old wording. Its line breaks do not count, and it can have quotes, a block header such as `>-`, or a comment after it. The name of the skill can be the old or the new one. If the item holds more text, the repository changed it, so only the name changes. The entry for the archive follows the same rule.
+An old entry is a list item whose whole text is the old wording. Its line breaks do not count, and it can have quotes, a block header such as `>-`, or a comment after it on the same line or on the next one. The name of the skill can be the old or the new one. If the item holds more text, the repository changed it, so only the name changes. The entry for the archive follows the same rule.
 
 The command puts the current entry on one line. Both current entries are valid in each of these forms.
 

@@ -163,15 +163,17 @@ def whole_item(entry: str) -> re.Pattern:
     words = r'\s+'.join(map(re.escape, entry.split())).replace("'", "''?")
     words = words.replace(re.escape('{skill}'), '/sb(?:-agent-skills)?:openspec-review')
     return re.compile(rf'''^(?P<start>(?P<pad>[ \t]*)-[ \t]+(?P<block>[>|][-+0-9]*[ \t]*\r?\n[ \t]+)?(?P<quote>["']?)){words}'''
-                      r'(?P=quote)(?=(?(block)|(?:[ \t]+#.*)?)[ \t]*\r?$)(?![ \t]*\r?\n(?:[ \t]*\r?\n)*(?P=pad)[ \t]+\S)', re.M)
+                      r'(?P=quote)(?=(?(block)|(?:[ \t]+#.*)?)[ \t]*\r?$)(?![ \t]*\r?\n(?:[ \t]*\r?\n)*(?P=pad)[ \t]+(?(block)\S|[^\s#]))', re.M)
 
 
 def rename_skills(root: Path) -> list[str]:
     """Replace the old entries and the old names in the configuration, and return the lines that say what was replaced. The
     new text is complete before it takes the place of the old one, so a failed run leaves the old file. The repository can
     belong to another person, so the new file has a random name and never opens a file or a link that exists."""
+    root = root.resolve()
+    repository = next((path for path in (root, *root.parents) if (path / '.git').exists()), root)
     config = (root / 'openspec/config.yaml').resolve()
-    if not config.is_relative_to(root.resolve()):
+    if not config.is_relative_to(repository):
         raise OSError('openspec/config.yaml is a link to a file outside the repository')
     before = text = config.read_bytes().decode('utf-8')
     lines = []

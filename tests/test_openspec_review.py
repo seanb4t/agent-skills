@@ -504,7 +504,7 @@ class SetupQuestionTests(unittest.TestCase):
                            ('double quotes', f'- "{OLD_APPLY}"'), ('single quotes', f"- '{OLD_APPLY}'"),
                            ('a folded block', f'- >-\n  {OLD_APPLY}'.replace('and treat ', 'and\n  treat ')),
                            ('a literal block', f'- |\n  {OLD_APPLY}'), ('an indent in the header', f'- >2-\n    {OLD_APPLY}'),
-                           ('a comment', f'- {OLD_APPLY}  # ours'),
+                           ('a comment', f'- {OLD_APPLY}  # ours'), ('a comment below', f'- {OLD_APPLY}\n\n    # ours'),
                            ('the new name', f'- {OLD_APPLY}'.replace('/sb:', '/sb-agent-skills:'))):
             for newline in ('\n', '\r\n'):
                 with self.subTest(name, newline=newline):
@@ -530,7 +530,7 @@ class SetupQuestionTests(unittest.TestCase):
 
     def test_rename_skills_changes_only_the_name_in_an_own_entry(self):
         own = (f'- {OLD_APPLY}. Then tell me', f'- {OLD_APPLY}\n  and tell me', f'- >-\n  {OLD_APPLY}\n\n  Then tell me',
-               f'- First - {OLD_APPLY}', f'- |\n  {OLD_APPLY} # ours', '- After a push, run $sb:pr-watch # not /sb:wrap')
+               f'- First - {OLD_APPLY}', f'- |\n  {OLD_APPLY} # ours', f'- |\n  {OLD_APPLY}\n  # ours', '- After a push, run $sb:pr-watch # not /sb:wrap')
         for newline in ('\n', '\r\n'):
             with self.subTest(newline=newline):
                 text = self.entries(*own).replace('\n', newline)
@@ -547,9 +547,11 @@ class SetupQuestionTests(unittest.TestCase):
     def test_a_second_run_of_rename_skills_writes_nothing(self):
         self.entries(f'- {OLD_APPLY}', '- run /sb:wrap')
         self.assertEqual(self.script('rename-skills').returncode, 0)
-        self.config.chmod(0o444)
+        before = self.config.stat()
         result = self.script('rename-skills')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
+        after = self.config.stat()
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
         self.assertTrue(result.stdout.startswith('present: '), result.stdout)
 
     def test_rename_skills_refuses_a_link_out_of_the_repository(self):
@@ -561,6 +563,16 @@ class SetupQuestionTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, outside.read_text()), (1, '', 'context: /sb:wrap\n'))
         self.assertIn('outside the repository', result.stderr)
         self.assertTrue(self.config.is_symlink())
+
+    def test_rename_skills_follows_a_link_to_a_file_of_the_same_repository(self):
+        (self.repo / '.git').rename(self.tmp / '.git')
+        shared = self.tmp / 'shared.yaml'
+        shared.write_text('context: /sb:wrap\n')
+        self.config.unlink()
+        self.config.symlink_to(shared)
+        result = self.script('rename-skills')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual((shared.read_text(), self.config.is_symlink()), ('context: /sb-agent-skills:wrap\n', True))
 
     def test_rename_skills_writes_through_no_link_that_the_repository_holds(self):
         outside = self.tmp / 'outside'
