@@ -21,11 +21,11 @@ Commands:
                           actions, and the skill names from before the move out of the plugin sb. Prints nothing
                           when each part is up to date, when the operator declined in the session ID, and with
                           OPENSPEC_REVIEW_HINT=off. Exit 0 in each case.
-  rename-skills           replace the guidance entries that the setup of the plugin sb wrote in the
-                          openspec/config.yaml of this repository by the current ones, and then each name of a
-                          skill that moved. Prints one line for each replacement. A run on a file with no old
-                          name and no old entry changes nothing. Exit 1 when the file is missing or cannot be
-                          read or written.
+  rename-skills           replace the guidance entries that an older setup wrote in the openspec/config.yaml of
+                          this repository by the current ones, and then each name of a skill that moved. Prints
+                          one line for each old entry, and one line with the old names. A run on a file with no
+                          old name and no old entry changes nothing. Exit 1 with no change when the file is
+                          missing, is a link out of the repository, or cannot be read or written.
   decline --session ID    record that the operator declined the update in this session, and delete the records
                           older than 30 days. Exit 1 when the record cannot be written, 2 for a wrong ID.
 """
@@ -57,10 +57,11 @@ MOVED = ('evidence-contract', 'fable-security-review', 'grepping', 'handoff', 'h
          'openspec-review-setup', 'pickup', 'pr-triage', 'pr-watch', 'review-lint', 'second-opinion', 'suite-review', 'terraform',
          'wrap')
 OLD_NAME = re.compile(rf'([/$])sb:({"|".join(MOVED)})(?![\w-])')
-# (what the entry is for, the entry that the setup of the plugin sb wrote, the entry of step 3 of the setup skill)
+# (what the entry is for, an entry that an older setup wrote, the entry of step 3 of the setup skill). The first version of
+# the setup in this plugin wrote the first entry with the new name of the skill.
 ENTRIES = (
     ('the implementation review',
-     'Before the final task group, run /sb:openspec-review <change> implementation and treat changes-requested as a blocker',
+     'Before the final task group, run {skill} <change> implementation and treat changes-requested as a blocker',
      'After the last task outside the post-merge group, and before the change merges, run /sb-agent-skills:openspec-review '
      '<change> implementation and treat changes-requested as a blocker'),
     ('the archive',
@@ -156,14 +157,20 @@ def old_names(text: str) -> list[str]:
 
 
 def whole_item(entry: str) -> re.Pattern:
-    """A YAML list item that holds ENTRY and nothing else: on one or more lines, plain, in quotes or as a block text."""
+    """A YAML list item that holds ENTRY and nothing else: on one or more lines, plain, in quotes or as a block text. A
+    comment can follow it, but not in a block text, where it is text."""
     words = r'\s+'.join(map(re.escape, entry.split())).replace("'", "''?")
-    return re.compile(rf'''^(?P<start>(?P<pad>[ \t]*)-[ \t]+(?:[>|][-+]?[ \t]*\r?\n[ \t]+)?(?P<quote>["']?)){words}(?P=quote)'''
-                      r'(?=[ \t]*\r?$)(?![ \t]*\r?\n(?:[ \t]*\r?\n)*(?P=pad)[ \t]+\S)', re.M)
+    words = words.replace(re.escape('{skill}'), '/sb(?:-agent-skills)?:openspec-review')
+    return re.compile(rf'''^(?P<start>(?P<pad>[ \t]*)-[ \t]+(?P<block>[>|][-+0-9]*[ \t]*\r?\n[ \t]+)?(?P<quote>["']?)){words}'''
+                      r'(?P=quote)(?=(?(block)|(?:[ \t]+#.*)?)[ \t]*\r?$)(?![ \t]*\r?\n(?:[ \t]*\r?\n)*(?P=pad)[ \t]+\S)', re.M)
 
 
-def rename_skills(config: Path) -> list[str]:
-    """Replace the old entries and the old names in CONFIG, and return one line for each replacement."""
+def rename_skills(root: Path) -> list[str]:
+    """Replace the old entries and the old names in the configuration, and return the lines that say what was replaced. The
+    new text is complete before it takes the place of the old one, so a failed run leaves the old file."""
+    config = (root / 'openspec/config.yaml').resolve()
+    if not config.is_relative_to(root.resolve()):
+        raise OSError('openspec/config.yaml is a link to a file outside the repository')
     before = text = config.read_bytes().decode('utf-8')
     lines = []
     for purpose, old, current in ENTRIES:
@@ -173,8 +180,14 @@ def rename_skills(config: Path) -> list[str]:
         text = OLD_NAME.sub(r'\1sb-agent-skills:\2', text)
         lines.append(f'replaced: the old name of {", ".join(names)}')
     if text != before:
-        config.write_bytes(text.encode('utf-8'))
-    return lines or [f'present: {config} has no old skill name']
+        fresh = config.with_name(f'.{config.name}.new')
+        try:
+            fresh.write_bytes(text.encode('utf-8'))
+            shutil.copymode(config, fresh)
+            fresh.replace(config)
+        finally:
+            fresh.unlink(missing_ok=True)
+    return lines or ['present: openspec/config.yaml has no old skill name']
 
 
 def outdated(root: Path, home: Path) -> list[str]:
@@ -300,7 +313,7 @@ def main(argv=None) -> int:
             print('rename-skills: no openspec/config.yaml here', file=sys.stderr)
             return 1
         try:
-            print('\n'.join(rename_skills(root / 'openspec/config.yaml')))
+            print('\n'.join(rename_skills(root)))
         except (OSError, ValueError) as error:
             print(f'rename-skills: {error}', file=sys.stderr)
             return 1

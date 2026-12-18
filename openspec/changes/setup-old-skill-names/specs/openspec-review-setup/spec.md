@@ -3,11 +3,15 @@
 ## ADDED Requirements
 
 ### Requirement: A command replaces the old skill names of a configuration
-`openspec_review_setup.py rename-skills` SHALL replace each entry that the old setup wrote in `openspec/config.yaml` by the current entry. In all other text it SHALL change only the name of a skill that moved, from `/sb:<name>` to `/sb-agent-skills:<name>` and from `$sb:<name>` to `$sb-agent-skills:<name>`. It SHALL leave each other byte of the file as it was, and it SHALL print what it replaced.
+`openspec_review_setup.py rename-skills` SHALL replace each entry that an older setup wrote in `openspec/config.yaml` by the current entry. In all other text it SHALL change only the name of a skill that moved, from `/sb:<name>` to `/sb-agent-skills:<name>` and from `$sb:<name>` to `$sb-agent-skills:<name>`. It SHALL leave each other byte of the file as it was, and it SHALL print what it replaced.
 
 #### Scenario: The forms of an old entry
 - **WHEN** the file holds the old entry for the implementation review on one line, over several lines, in quotes, or as a block text
 - **THEN** the command puts the current entry in its place, and the file is valid YAML with the same number of entries
+
+#### Scenario: The old wording with the new name
+- **WHEN** an entry holds the old wording with the name `/sb-agent-skills:openspec-review`
+- **THEN** the command puts the current entry in its place
 
 #### Scenario: An entry that the repository wrote
 - **WHEN** an entry holds the text of the old entry and one more sentence, or names `$sb:pr-watch` in a text of its own
@@ -24,6 +28,14 @@
 #### Scenario: No configuration
 - **WHEN** the command runs in a directory with no `openspec/config.yaml` up to the git root, or the file cannot be read as text
 - **THEN** it changes nothing, says so on stderr and exits 1
+
+#### Scenario: A link out of the repository
+- **WHEN** `openspec/config.yaml` is a link to a file outside the repository that holds `/sb:wrap`
+- **THEN** the command changes neither the link nor the file, says so on stderr and exits 1
+
+#### Scenario: A write that fails
+- **WHEN** the new text cannot be written
+- **THEN** the file holds its old text, and the command says so on stderr and exits 1
 
 ## MODIFIED Requirements
 

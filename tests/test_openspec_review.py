@@ -476,6 +476,13 @@ class SetupQuestionTests(unittest.TestCase):
                 self.assertIn(f'{part}. ', self.hook()[0])
                 self.assertEqual(self.script('status').stdout, f'outdated: {part}\n')
 
+    def test_an_old_name_in_the_context(self):
+        text = self.config.read_text().replace('  text\n', '  Run /sb:wrap at the end.\n')
+        self.config.write_text(text)
+        self.assertIn('sb-agent-skills: wrap.', self.hook()[0])
+        self.assertEqual(self.script('rename-skills').returncode, 0)
+        self.assertEqual(self.config.read_text(), text.replace('/sb:wrap', '/sb-agent-skills:wrap'))
+
     def test_a_name_that_the_plugin_sb_still_owns(self):
         self.entries('- run /sb:post-merge', '- run $sb:jev', '- run /sb:openspec-review-notes', '- run /sb-agent-skills:openspec-review')
         self.assertIsNone(self.hook())
@@ -496,7 +503,9 @@ class SetupQuestionTests(unittest.TestCase):
         for name, item in (('one line', f'- {OLD_APPLY}'), ('several lines', f'- {OLD_APPLY}'.replace('<change> ', '<change>\n  ')),
                            ('double quotes', f'- "{OLD_APPLY}"'), ('single quotes', f"- '{OLD_APPLY}'"),
                            ('a folded block', f'- >-\n  {OLD_APPLY}'.replace('and treat ', 'and\n  treat ')),
-                           ('a literal block', f'- |\n  {OLD_APPLY}')):
+                           ('a literal block', f'- |\n  {OLD_APPLY}'), ('an indent in the header', f'- >2-\n    {OLD_APPLY}'),
+                           ('a comment', f'- {OLD_APPLY}  # ours'),
+                           ('the new name', f'- {OLD_APPLY}'.replace('/sb:', '/sb-agent-skills:'))):
             for newline in ('\n', '\r\n'):
                 with self.subTest(name, newline=newline):
                     text = self.entries('- First', item, '- Last # a comment').replace('\n', newline)
@@ -521,10 +530,14 @@ class SetupQuestionTests(unittest.TestCase):
 
     def test_rename_skills_changes_only_the_name_in_an_own_entry(self):
         own = (f'- {OLD_APPLY}. Then tell me', f'- {OLD_APPLY}\n  and tell me', f'- >-\n  {OLD_APPLY}\n\n  Then tell me',
-               f'- First, {OLD_APPLY}', '- After a push, run $sb:pr-watch # not /sb:wrap')
-        text = self.entries(*own)
-        self.assertEqual(self.script('rename-skills').stdout, 'replaced: the old name of openspec-review, pr-watch, wrap\n')
-        self.assertEqual(self.config.read_text(), text.replace('/sb:', '/sb-agent-skills:').replace('$sb:', '$sb-agent-skills:'))
+               f'- First - {OLD_APPLY}', f'- |\n  {OLD_APPLY} # ours', '- After a push, run $sb:pr-watch # not /sb:wrap')
+        for newline in ('\n', '\r\n'):
+            with self.subTest(newline=newline):
+                text = self.entries(*own).replace('\n', newline)
+                self.config.write_bytes(text.encode())
+                self.assertEqual(self.script('rename-skills').stdout, 'replaced: the old name of openspec-review, pr-watch, wrap\n')
+                self.assertEqual(self.config.read_bytes().decode(),
+                                 text.replace('/sb:', '/sb-agent-skills:').replace('$sb:', '$sb-agent-skills:'))
 
     def test_rename_skills_leaves_a_name_that_did_not_move(self):
         text = self.entries('- run /sb:post-merge', '- run /sb:workspace', '- run /sb:openspec-review-notes', '- run /sb:wrap')
@@ -538,6 +551,31 @@ class SetupQuestionTests(unittest.TestCase):
         result = self.script('rename-skills')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.startswith('present: '), result.stdout)
+
+    def test_rename_skills_refuses_a_link_out_of_the_repository(self):
+        outside = self.tmp / 'outside.yaml'
+        outside.write_text('context: /sb:wrap\n')
+        self.config.unlink()
+        self.config.symlink_to(outside)
+        result = self.script('rename-skills')
+        self.assertEqual((result.returncode, result.stdout, outside.read_text()), (1, '', 'context: /sb:wrap\n'))
+        self.assertIn('outside the repository', result.stderr)
+        self.assertTrue(self.config.is_symlink())
+
+    def test_rename_skills_keeps_the_old_file_when_the_write_fails(self):
+        text = self.entries('- run /sb:wrap')
+        self.config.parent.chmod(0o555)
+        self.addCleanup(self.config.parent.chmod, 0o755)
+        result = self.script('rename-skills')
+        self.assertEqual((result.returncode, result.stdout, self.config.read_text()), (1, '', text))
+        self.assertIn('rename-skills: ', result.stderr)
+
+    def test_rename_skills_keeps_the_mode_and_leaves_no_other_file(self):
+        self.entries('- run /sb:wrap')
+        self.config.chmod(0o640)
+        self.assertEqual(self.script('rename-skills').returncode, 0)
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o640)
+        self.assertEqual([path.name for path in self.config.parent.iterdir()], ['config.yaml'])
 
     def test_rename_skills_without_a_configuration_it_can_read(self):
         self.config.write_bytes(b'context: /sb:wrap \xff\n')

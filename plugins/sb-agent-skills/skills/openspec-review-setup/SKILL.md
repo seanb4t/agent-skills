@@ -67,11 +67,11 @@ the plugin `sb` to this plugin, and the file can name them by their old names:
 ${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py rename-skills
 ```
 
-It replaces the two guidance entries that the old setup wrote by the entries of
+It replaces the guidance entries that an older setup wrote by the entries of
 items 2 and 3 below. Everywhere else it changes only the name of a skill that
 moved. It prints `replaced:` for each replacement, and `present:` if there is
 nothing to replace. The plugin `sb` still owns other skills, so leave each name
-that the command left. If the command exits 1, show its message and stop.
+that the command left. If the command does not exit 0, show its message and stop.
 
 Then read `openspec/config.yaml`. If the command left two equal entries in one
 list, delete the second one.
@@ -79,8 +79,9 @@ list, delete the second one.
 Do each edit below in each run. If the file has the line or the entry already,
 leave it as it is, so that a second run changes nothing. An entry that asks for
 the same in other words counts too. For item 2, that is an entry that runs
-`/sb-agent-skills:openspec-review <change> implementation`. For item 3, it is an
-entry that lets the archive start only with a `review.md`.
+`/sb-agent-skills:openspec-review <change> implementation` and lets
+`changes-requested` stop the work. For item 3, it is an entry that lets the
+archive start only with a `review.md` whose verdict is not `changes-requested`.
 
 Make these edits by hand, and no other:
 

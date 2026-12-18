@@ -2,7 +2,7 @@
 
 ## Context
 
-`outdated()` in `openspec_review_setup.py` collects one text for each outdated part of the setup, and `status` and the hook print these texts. The skill `openspec-review-setup` edits `openspec/config.yaml` by hand. The history of the old setup skill holds two entries, with one wording each. One names `/sb:openspec-review`. The other names no skill and says that the gate is in the plugin `sb`.
+`outdated()` in `openspec_review_setup.py` collects one text for each outdated part of the setup, and `status` and the hook print these texts. The skill `openspec-review-setup` edits `openspec/config.yaml` by hand. The history of the old setup skill holds two entries, with one wording each. One names `/sb:openspec-review`. The other names no skill and says that the gate is in the plugin `sb`. The first version of the setup in this plugin wrote the first entry with the same wording and the name `/sb-agent-skills:openspec-review`.
 
 ## Goals / Non-Goals
 
@@ -33,17 +33,17 @@ The search covers the whole text of the file, with `context` and the comments, b
 
 The command `rename-skills` changes the text of the file, and the skill runs it. A test can then prove each form of an entry, and an agent does not have to find each name. The other edits of the skill stay edits by hand.
 
-The command works on the bytes of the file, and it does not parse and write YAML, because a YAML writer loses the comments and the line breaks of the repository.
+The command works on the bytes of the file, and it does not parse and write YAML, because a YAML writer loses the comments and the line breaks of the repository. It writes a new file that takes the place of the old one, so a failed run leaves the old file. It refuses a link out of the repository, because the diff that the operator reads does not show a change there.
 
 ### D4: An old entry counts only as a whole list item
 
-An old entry is a list item whose whole text is the old wording. Its line breaks do not count, and it can have quotes or a block header such as `>-`. If the item holds more text, the repository changed it, so only the name changes. The entry for the archive follows the same rule.
+An old entry is a list item whose whole text is the old wording. Its line breaks do not count, and it can have quotes, a block header such as `>-`, or a comment after it. The name of the skill can be the old or the new one. If the item holds more text, the repository changed it, so only the name changes. The entry for the archive follows the same rule.
 
 The command puts the current entry on one line. Both current entries are valid in each of these forms.
 
 ### D5: The skill runs the command first, and looks for duplicates
 
-Then it adds the entry for the implementation review, and the one for the archive. If the file has an entry that asks for the same in other words, the skill adds none. If the setup ran between the move and this change, the file holds the old and the current entry, and the command makes two equal entries. The skill then deletes the second one. This is a step of the skill and not of the command, because a deletion in a text with comments needs a look at the place.
+Then it adds the entry for the implementation review, and the one for the archive. If the file has an entry that asks for the same in other words, the skill adds none. If the setup ran between the move and this change, the file can hold two wordings of one entry, and the command makes them equal. The skill then deletes the second one. This is a step of the skill and not of the command, because a deletion in a text with comments needs a look at the place.
 
 ## Degraded behavior
 
@@ -78,7 +78,9 @@ The change reads and writes one local file. It needs no engram, codegraph or Git
 ## Not covered
 
 - A name with no `/` or `$` before it, such as `sb:openspec-review`. No agent runs it as a command.
-- A configuration in which only the old entry for the archive is left. `status` does not report it, because it names no skill. The setup skill still replaces it.
+- A configuration in which only the old entry for the archive is left, or the old wording with the new name. `status` does not report it, because it names no moved skill by its old name. The setup skill still replaces it.
+- An old entry in a rare YAML form: a comment after the block header, the dash alone on its line, an anchor, a tag, or a list in brackets. Only the name changes, and the entry still runs the right skill.
+- The exact old wording as a bullet inside a block text. The command reads no YAML, so it takes the bullet for an entry and writes the current wording.
 - An old name in double quotes that a backslash at the end of a line cuts in two. YAML allows it, but no configuration is known to have it.
 - An old name in another file, such as `AGENTS.md` or an artifact of a change. The setup owns only the configuration.
 - A name in capital letters.
