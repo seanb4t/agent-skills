@@ -17,8 +17,9 @@ Commands:
         exists), a `prior` id is not in the ledger, the `## Ledger` of review.md does not parse,
         --full has no --reason of REASON_MIN or more characters, or --runs is missing in the
         implementation phase. Otherwise give the round its kind with round_plan() of the lib: a
-        pass starts the agents of the phase, a check (a later plan round) starts none, and a
-        retry (a later implementation round) starts osr-verify on what failed. Re-read
+        pass starts the agents of the phase, a check (a later plan round) starts none, a
+        retry (after a round that asked for a change) starts osr-verify on what failed, and a
+        narrow round (after an approval) starts it on what the changed files touch. Re-read
         low-confidence findings, merge findings by `prior` id and by location (a path or a
         dependency file within LINE_SLACK lines, or an artifact heading with the same quote),
         keep every claim and action and the widest scope of a merged row, match the
@@ -44,8 +45,10 @@ Commands:
         new matrix row names another test that ran. After the last retry, RETRY_CAP of them, an
         open blocker that is no ctl-ungraded row makes the merge write `## Escalation`. In the implementation
         phase a narrow round drops the grades and the matrix rows of the requirements it grades, keeps the rest,
-        carries no run, and refuses when --runs holds no run of a `Verify with` command. In that
-        phase with --base the merge writes `## Reviewed files`: each file of the change at the head with
+        carries no run, and refuses when --runs holds no run of a `Verify with` command of a task
+        that is no proof task. A `ctl-lens` row of osr-verify that is older than the narrow round stays
+        open until a pass. In the implementation phase the merge
+        writes `## Reviewed files` against --base, or the default branch: each file of the change at the head with
         its content id, the change's review.md left out, `absent` for a removed file. In the plan
         phase it writes the same table with each file under the change root at the head, and no
         table when a file of the change is not committed or git cannot list the head. A round is
@@ -78,7 +81,8 @@ Commands:
         file a `kind:` line, the uncommitted line while files of the change are not committed, a
         `diff-hunks.txt: <handoff>/diff-hunks.txt` line, in the implementation phase a
         `verification-runs.txt: <path> (<n> failed)` line, in a retry or a narrow round a `retry requirements:`
-        line with the requirements below MET and a `retry rows:` line with the fixed rows, and
+        line with the requirements that it grades and a `retry rows:` line with the fixed rows, in
+        a narrow round that replaces no round a `changed files:` line, and
         `prior: <path>`. With more than one verify batch (verify_batches() of the lib), move
         osr-verify.txt to osr-verify.base, write osr-verify-<k>.txt per batch with a `verify
         batch: <k>` and a `verify requirements:` line, and print one line per batch; a new
@@ -134,7 +138,7 @@ from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
-    scope_words, task_verify_commands, uncommitted, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
+    scope_words, task_verify_commands, uncommitted, verify_run, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
 LOW_CONFIDENCE = 0.7
@@ -180,6 +184,21 @@ def resolve_gap_rows(ledger: list[dict], round_no: int, raised: set[str]) -> lis
                          override='', last=round_no)
             resolved.append(entry['id'])
     return resolved
+
+
+def older_lens_rows(ledger: list[dict], since: int) -> list[dict]:
+    """A row for each open ctl-lens row of osr-verify that is older than round SINCE, the narrow round that began this
+    run. That round and its retries read a part of the change, so they cannot close the gap of an earlier agent."""
+    rows = []
+    for entry in ledger:
+        if lens_row_lens(entry) == VERIFY_LENS and entry['disposition'] == '' and entry['first'] < since:
+            action = 'start a pass with --full --reason, or accept the gap in the review'
+            row = {'id': 'ctl-lens', 'src': 'ctl-lens', 'lens': VERIFY_LENS, 'lenses': [VERIFY_LENS], 'severity': entry['severity'],
+                   'scope': entry['scope'], 'consequence': entry['consequence'], 'category': 'lens-status', 'claim': entry['claim'],
+                   'action': action, 'confidence': 1.0, 'parts': [('ctl-lens', entry['claim'], action)],
+                   'evidence': [{'artifact': 'review', 'heading': 'lens-status', 'quote': entry['location'][2]}]}
+            rows.append(dict(row, places=[location(row)]))
+    return rows
 
 
 def resolve_lens_rows(ledger: list[dict], round_no: int, ran: list[str], incomplete: set[str], raised: set[str]) -> list[str]:
@@ -390,7 +409,7 @@ def run_spec_check(script: Path, change_root: Path, intent: Path | None = None) 
 
 def round_agents(spec: dict, phase: str, kind: str) -> list[str]:
     """The agents of a round: a pass starts the lenses of its phase from `phases`, a later round (a check of the plan
-    phase, a retry of the implementation phase) the agents of its phase from `later_rounds`, none in the plan phase."""
+    phase, a retry or a narrow round of the implementation phase) the agents of its phase from `later_rounds`, none in the plan phase."""
     return spec['phases'][phase] if kind == PASS else spec['later_rounds'][phase]
 
 
@@ -449,7 +468,7 @@ def retry_matrix(text: str | None, envelope: dict, change_root: Path, plan) -> t
     name in the round or none. In a retry the rules are these. A row of a replaced retry leaves. A
     row names no requirement, so a scenario name of several requirements is ambiguous: the new rows of a name replace
     each old row of that name only when ENVELOPE grades all of its requirements and has a row for each. Otherwise a new
-    row replaces one old row with the same test. Also returns the old rows that leave, in two lists, and then the rows
+    row replaces one old row with the same test. Also returns the old rows that leave a retry, in two lists that are empty for a narrow round, and then the rows
     of ENVELOPE that do not count. The first list holds each row of a name with one requirement whose new rows all name
     a test, and the second holds the rest. Refuses a review.md whose matrix does not parse."""
     try:
@@ -522,13 +541,13 @@ def refuse_lost_runs(leaving: list[tuple[int, str]], new: list[tuple[int, str]],
 
 
 def refuse_missing_runs(change_root: Path, runs: list[tuple[int, str]]) -> None:
-    """Refuse when RUNS holds no run of a `Verify with` command of a task that is no proof task. The commands go through
-    the filter that read_runs() put on RUNS."""
+    """Refuse when RUNS holds no run of a `Verify with` command of a task that is no proof task. RUNS comes from
+    read_runs() with no filter, because two commands that the filter hides read the same. Only the message is filtered."""
     path = change_root / 'tasks.md'
     tasks = tasks_of(path.read_text(errors='replace')) if path.is_file() else []
     ran = {squash(command) for _, command in runs}
-    commands = dict.fromkeys(filtered(command) for task in tasks if not task.proof for command in verify_commands_of(task.body))
-    missing = [command for command in commands if command not in ran]
+    missing = [f'{filtered(command)} (task {task.number})' for task in tasks if not task.proof
+               for command in verify_commands_of(task.body) if command not in ran]
     if missing:
         raise Refusal('a narrow round keeps grades of an earlier round, so each Verify with command must run again, and --runs holds no run '
                       'of each command below. No review.md was written. Run each one, then merge again:\n  ' + '\n  '.join(missing))
@@ -552,8 +571,8 @@ def requirement_table(text: str | None) -> list[dict]:
 
 
 def failed_requirements(text: str | None, plan) -> list[str]:
-    """The requirements that the retry PLAN grades: each row of `## Requirements` whose grade is not MET, and in a
-    rerun each row that the round it replaces graded, since that round graded only what failed before it."""
+    """The requirements that PLAN grades, a retry or a rerun of a narrow round: each row of `## Requirements` whose
+    grade is not MET, and in a rerun each row that the replaced round graded, since a rerun grades the same ones."""
     try:
         rows = requirement_table(text)
     except ValueError as error:
@@ -572,21 +591,34 @@ def requirements_of_round(text: str | None, plan) -> list[str] | None:
 
 def names_path(cell_text: str, path: str) -> bool:
     """Whether CELL_TEXT, an evidence or `covered by` cell, holds PATH as a whole path: `a/b.py` stands in `a/b.py:12`
-    and in `a/b.py: Class.test`, and not in `x/a/b.py`, `a/b.pyi` or `dependency:a/b.py:12`."""
-    return re.search(rf'(?<![\w./:@+~-]){re.escape(path)}(?![\w/@+~-]|\.\w)', cell_text) is not None
+    and in `./a/b.py: Class.test`, and not in `x/a/b.py`, `a/b.pyi` or `dependency:a/b.py:12`."""
+    return re.search(rf'(?<![\w./:@+~-])(?:\./)?{re.escape(path)}(?![\w/@+~-]|\.\w)', cell_text) is not None
+
+
+def evidence_places(cell_text: str) -> str:
+    """An evidence cell without the quotes of evidence_text(), since a quoted line can mention any file."""
+    return re.sub(r' — ".*?"(?=$|; [^"]* — ")', '', cell_text)
+
+
+def shown(path: str) -> str:
+    """PATH for one line of output: a name that holds a line break or a control character as its repr."""
+    return path if path.isprintable() else repr(path)
 
 
 def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowScope:
     """What a round after an approval grades: the requirements whose evidence, or a test of whose matrix rows, names a
-    file that changed since `## Reviewed files` of TEXT, those below MET, and those that share a scenario name with one
-    of them. Its reason is set, so the round is a pass, when the table or the files of the change cannot be read, when
-    the base misses a recorded file, when a file is new, when a file of the change directory changed, when no file
-    changed, and when a changed file is named by no requirement."""
+    changed file, those below MET, and those that share a scenario name with one of them. A file changed when its content
+    is not the one of `## Reviewed files` of TEXT, or when it differs between the head of the latest round and this one.
+    The second rule finds a new file mode, and a file that a requirement names and the change never edited. The reason
+    is set, so the round is a pass, when the table or the files of the change cannot be read, when the base misses a
+    recorded file, when a file is new, when a file of the change directory changed, when the head of the latest round is
+    gone, when no file changed, and when no requirement names a changed file of the table."""
     blocks = delta_requirement_blocks(change_root)
     try:
         recorded = {row['path']: row['content'] for row in reviewed_file_rows(text) or []}
         grades = {row['requirement']: row for row in requirement_table(text)}
         matrix = carried_matrix(text)
+        before = resolve_commit(repo_root, round_lines(text)[-1]['head'])
     except (ValueError, KeyError) as error:
         return NarrowScope(reason=f'review.md does not parse: {error}')
     if not recorded:
@@ -597,31 +629,41 @@ def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowS
         base = base_of(args, repo_root, quiet=True)
         listed = set(change_files(repo_root, args.head, base))
         covered = covered_files(repo_root, change_root, args.head, base, strict=True)
+        moved = diff_names(repo_root, before, args.head) if before else []
     except ValueError as error:
         return NarrowScope(reason=f'git cannot list the files of the change: {error}')
     missed = [path for path in recorded if not path.startswith(folder) and path != EXEMPT_FILE and path not in listed]
     if missed:
-        return NarrowScope(reason=f'the file list against the base {base} misses the reviewed file {missed[0]}')
+        return NarrowScope(reason=f'the file list against the base {base} misses the reviewed file {shown(missed[0])}')
     new = [path for path in covered if path not in recorded]
     if new:
-        return NarrowScope(reason=f'{new[0]} is new')
+        return NarrowScope(reason=f'{shown(new[0])} is new')
     changed = [path for path in recorded if content_id(repo_root, args.head, path, marks=path == tasks) != recorded[path]]
     own = [path for path in changed if path.startswith(folder)]
     if own:
-        return NarrowScope(reason=f'{own[0]} of the change directory changed')
+        return NarrowScope(reason=f'{shown(own[0])} of the change directory changed')
+    if before is None:
+        return NarrowScope(reason='the head of the round before is no commit of this repository')
+    top = repo_root.resolve().relative_to(git_top(repo_root)).as_posix()
+    places = {name: evidence_places(row['evidence']) for name, row in grades.items()}
+
+    def touched(path: str) -> set[str]:
+        """The requirements whose evidence, or a test of whose matrix rows, names PATH."""
+        if top != '.' and not path.startswith(f'{top}/'):
+            return set()
+        cited = path if top == '.' else path.removeprefix(f'{top}/')
+        tested = {row['scenario'] for row in matrix if names_path(row['covered_by'], cited)}
+        return {block.name for block in blocks if not tested.isdisjoint(block.scenarios) or names_path(places.get(block.name, ''), cited)}
+
+    changed += [path for path in moved if path not in changed and not path.startswith(folder) and (path in recorded or touched(path))]
     if not changed:
         return NarrowScope(reason='no reviewed file changed')
-    top = repo_root.resolve().relative_to(git_top(repo_root)).as_posix()
-    inside = lambda path: path if top == '.' else path.removeprefix(f'{top}/') if path.startswith(f'{top}/') else None
     asked: set[str] = set()
     for path in changed:
-        cited = inside(path)
-        tested = {row['scenario'] for row in matrix if cited and names_path(row['covered_by'], cited)}
-        touched = {block.name for block in blocks if not tested.isdisjoint(block.scenarios)
-                   or (cited and names_path(grades.get(block.name, {}).get('evidence', ''), cited))}
-        if not touched:
-            return NarrowScope(reason=f'no requirement names the changed file {path}')
-        asked |= touched
+        names = touched(path)
+        if not names:
+            return NarrowScope(reason=f'no requirement names the changed file {shown(path)}')
+        asked |= names
     asked |= {block.name for block in blocks if grades.get(block.name, {}).get('grade') != 'MET'}
     while True:
         shared = {name for block in blocks if block.name in asked for name in block.scenarios}
@@ -630,7 +672,7 @@ def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowS
             break
         asked |= more
     names = list(dict.fromkeys(block.name for block in blocks))
-    return NarrowScope(tuple(name for name in names if name in asked), tuple(changed), len(names))
+    return NarrowScope(tuple(name for name in names if name in asked), tuple(map(shown, changed)), len(names))
 
 
 def graded_requirements(envelope: dict, change_root: Path, text: str | None, plan) -> list[dict]:
@@ -638,7 +680,7 @@ def graded_requirements(envelope: dict, change_root: Path, text: str | None, pla
     grade from ENVELOPE; a narrow round takes the grades of its requirements and keeps the rows of review.md for the
     others alone; a retry takes the grades of the requirements that failed and keeps the rows of review.md for
     the rest, but no row of a retry that it replaces. A MET grade with no evidence becomes NOT MET. An envelope that is
-    not ok may leave a requirement out, which keeps its row of review.md, or reads as `not graded` with no row. Refuses
+    not ok may leave a requirement out, which reads as `not graded`, or in a retry keeps its row of review.md. Refuses
     an ok envelope that leaves out a requirement of the round, and an entry for a requirement outside it."""
     names = delta_requirements(change_root)
     asked = names if plan.kind == PASS else requirements_of_round(text, plan)
@@ -1597,7 +1639,7 @@ def merge(args) -> int:
     else:
         verify = envelopes[VERIFY_LENS]
         if plan.kind == NARROW:
-            refuse_missing_runs(change_root, runs)
+            refuse_missing_runs(change_root, read_runs(Path(args.runs), secrets=False))
             rows_of_round, _, _, outside = retry_matrix(text, verify, change_root, plan)
         elif plan.kind == RETRY:
             rows_of_round, replaced_rows, lost, outside = retry_matrix(text, verify, change_root, plan)
@@ -1632,6 +1674,9 @@ def merge(args) -> int:
         ctl += requirement_rows(requirements)
         ctl += proof_row_findings(unproven_rows(matrix, change_root)) if args.phase == 'implementation' else []
         ctl += unasked_rows(envelopes.get(INTENT_LENS), change_root)
+        if plan.kind in (RETRY, NARROW) and VERIFY_LENS not in {lens for lens, _, _ in incomplete}:
+            first_round = {'round': round_no, 'kind': NARROW} if plan.kind == NARROW else verify_run([row for row in rounds if row['round'] < round_no])[0]
+            ctl += older_lens_rows(ledger, first_round['round']) if first_round['kind'] == NARROW else []
     replaced = [row for row in ledger if row['last'] == round_no] if replacing else []
     rows, repeats, next_id = assign(findings + ctl, ledger, round_no, next_id, replaced, held)
     every = bool(agents) and all(envelopes[lens]['status'] == 'ok' for lens in agents)

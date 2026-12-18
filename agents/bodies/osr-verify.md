@@ -92,7 +92,7 @@ A large change is graded in batches, one `osr-verify` for each. A batch prompt h
 - Write the envelope to `osr-verify-<k>.json` with `batch: <k>`.
 - Only batch 1 reads the read checks of `tasks.md`. Each other batch writes no `unstated-document` finding.
 - In a retry or a narrow round, the `retry requirements:` line names the requirements of the batch, and the rule of that round below holds for them.
-- In a retry or a narrow round, the `retry rows:` line names the fixed rows of every batch. Read only the rows that belong to the requirements of your `verify requirements:` line. In batch 1, also read each row that belongs to no requirement of the change, such as a `ctl-unmatched` row.
+- In a retry or a narrow round, the `retry rows:` line names the fixed rows of every batch. Read only the rows that belong to the requirements of your `verify requirements:` line. In batch 1, also read each row that belongs to no requirement of any batch, such as a `ctl-unmatched` row or a row of a requirement that the round does not grade. The `verify requirements:` line of each `prompts/osr-verify-<k>.txt` in the handoff directory names the requirements of that batch.
 
 Without a `verify batch:` line, grade every requirement that the round grades, and write `osr-verify.json` with no `batch` key.
 

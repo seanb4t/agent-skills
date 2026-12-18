@@ -122,8 +122,8 @@ in four cases:
 
 - A file of the change is not committed.
 - Nothing was committed since the round before.
-- The pass and two retries all asked for a change, and the delta specs are
-  unchanged: the operator picks whether the spec, the code or the test is
+- The pass or narrow round and its two retries all asked for a change, and the
+  delta specs are unchanged: the operator picks whether the spec, the code or the test is
   wrong. A change to the delta specs starts a new pass, and so does
   `--full --reason <why>`.
 - The head of the round before is no commit.
@@ -193,7 +193,8 @@ file.
 A narrow round follows an approval when a later commit changed a reviewed file.
 `osr-verify` grades only these requirements:
 
-- each one whose evidence, or a test of whose matrix rows, names a changed file
+- each one whose evidence, or a test of whose matrix rows, names a changed file.
+  A file that the change never edited counts too, and so does a new file mode
 - each one whose grade is not `MET`
 - each one that shares a scenario name with a requirement of the round
 
@@ -213,10 +214,19 @@ reason:
 - `review.md` holds no `## Reviewed files` table, or the file list against
   `--base` misses one of its files. After a squash merge, give `--base` the
   commit before the one that landed.
+- The head of the round before is no commit of this repository.
 - Two narrow rounds ran since the latest pass.
 
 If a narrow round asks for a change, the next round is a retry, and two retries
 are allowed after it. `--full --reason <why>` still starts a pass.
+
+If `osr-verify` was `partial` in an earlier round, its `ctl-lens` row stays open
+in a narrow round and in its retries, so the verdict is at most
+`approve-with-notes`. Only a pass reads that gap again. The operator can also
+accept the row.
+
+The round trusts the grades in `review.md`. If another person committed that file
+and you did not run its rounds, start with `--full --reason <why>`.
 
 ## 3. Start the agents
 
@@ -331,15 +341,16 @@ This step still runs, because the gate passes what it cannot test.
 An agent that reached its turn limit left the last envelope it wrote, with
 `status: partial` and its unchecked items in `gaps`. Do not resume it: the
 merge reports the partial agent in `## Incomplete lenses`, and the verdict
-cannot be `approve`. A retry or a `--full` pass reruns it, and its `ctl-lens`
+cannot be `approve`. A retry, a narrow round or a `--full` pass reruns it, and its `ctl-lens`
 row needs no disposition first. The prior step lets the row through, and the
-merge resolves it when the lens returns `ok`. A partial `osr-verify` also
+merge resolves it when the lens returns `ok`, but not in a narrow round that
+came later. A partial `osr-verify` also
 leaves `ctl-absent` and `ctl-ungraded` rows. They need no disposition before
-a verify pass or retry either. The merge resolves each one that it does not
+a verify pass, a retry or a narrow round either. The merge resolves each one that it does not
 raise again, and its basis says why.
 
 In a retry or a narrow round, a `ctl-ungraded` row is a `blocker`, because such a
-round grades only open work. `decide` recommends `fix` for it, but there is nothing to commit.
+round must grade each requirement that its prompt names. `decide` recommends `fix` for it, but there is nothing to commit.
 Do not triage the row, and do not commit. Start `osr-verify` again once at the
 same head, then merge the new envelope, which replaces the round. If a
 `ctl-ungraded` `blocker` is still open after that, stop and report it to the

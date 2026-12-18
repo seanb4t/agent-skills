@@ -311,7 +311,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
             _, body = self.claude(name)
             with self.subTest(name=name):
                 self.assertIn('A prompt with no `kind:` line is a pass.', body)
-                self.assertIn('If you are a plan agent and the `kind:` line says `check` or `retry`, stop with `Status: blocked`', body)
+                self.assertIn('If you are a plan agent and the `kind:` line says `check`, `retry` or `narrow`, stop with `Status: blocked`', body)
                 self.assertNotIn('Out of bound', body)
                 self.assertNotIn('inside the bound', body)
 
@@ -340,17 +340,17 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         _, body = self.claude('osr-verify')
         batch = ' '.join(body.split('\n# A verify batch\n')[1].split('\n# A retry\n')[0].split())
         self.assertIn('Read only the rows that belong to the requirements of your `verify requirements:` line.', batch)
-        self.assertIn('In batch 1, also read each row that belongs to no requirement of the change', batch)
+        self.assertIn('In batch 1, also read each row that belongs to no requirement of any batch', batch)
 
     def test_partial_rerun_skill(self):
         check = self.review_skill_section('## 4. Check every envelope')
-        self.assertIn('A retry or a `--full` pass reruns it, and its `ctl-lens` row needs no disposition first.', check)
+        self.assertIn('A retry, a narrow round or a `--full` pass reruns it, and its `ctl-lens` row needs no disposition first.', check)
         self.assertIn('the merge resolves it when the lens returns `ok`', check)
 
     def test_gap_rows_skill(self):
         check = self.review_skill_section('## 4. Check every envelope')
         self.assertIn('A partial `osr-verify` also leaves `ctl-absent` and `ctl-ungraded` rows.', check)
-        self.assertIn('They need no disposition before a verify pass or retry either.', check)
+        self.assertIn('They need no disposition before a verify pass, a retry or a narrow round either.', check)
         self.assertIn('The merge resolves each one that it does not raise again', check)
 
     def review_skill_section(self, heading):

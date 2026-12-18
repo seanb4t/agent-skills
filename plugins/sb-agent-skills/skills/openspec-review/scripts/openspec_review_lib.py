@@ -149,7 +149,8 @@ TASK_LINE = re.compile(r'^- \[.\] (\d+(?:\.\d+)*)\s+(.*)$')
 TASK_GROUP = re.compile(r'^##(?!#)\s+(.*?)\s*$')
 POST_MERGE = re.compile(r'(?:\d+(?:\.\d+)*\.?\s+)?post-merge(?![\w-])', re.I)  # the title of the group of proof tasks
 COVERS = re.compile(r'.*Covers:\s*(.*)$', re.S)  # the last Covers: of the task
-VERIFY_WITH = re.compile(r'\bVerify\s+with\b(.*?)(?:\bCovers:|$)', re.I | re.S)
+# A task can name the phrase in backticks, as a read check can, so a phrase in a code span starts no command.
+VERIFY_WITH = re.compile(r'(?<!`)\bVerify\s+with\b(.*?)(?:(?<!`)\bCovers:|$)', re.I | re.S)
 # A read check starts and ends at words with their capital letter and outside a code span. So a statement can hold the
 # words `verify with` and the text `Covers: none` in backticks, and a task can name the phrase in backticks.
 READ_CHECK_START = r'(?<!`)\bVerify\s+by\s+a\s+read\s+of\b'
@@ -1255,8 +1256,8 @@ def change_size(repo_root: Path, change_root: Path) -> ChangeSize:
 
 @dataclass(frozen=True)
 class NarrowScope:
-    """What a round after an approval grades: the REQUIREMENTS that the CHANGED files touch, out of COUNT. REASON is
-    set when the round cannot be narrow, and says why."""
+    """What a round after an approval grades: REQUIREMENTS, which narrow_scope() of review_merge.py picks from the
+    CHANGED files, out of COUNT. REASON is set when the round cannot be narrow, and says why."""
     requirements: tuple[str, ...] = ()
     changed: tuple[str, ...] = ()
     count: int = 0
