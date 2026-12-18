@@ -709,11 +709,10 @@ def plan(root, base, state, forced=False, no_judge=False, second_reader=False, j
                                 '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--submodule=short',
                                 '--ignore-submodules=dirty',
                                 '--src-prefix=a/', '--dst-prefix=b/'))
-    files = classify(root, files, changed)
+    files = settle_moves(classify(root, files, changed), changed)
     for f in files:
         if binary(root, f['path'], changed.get(f['path'], [])):
             changed[f['path']], f['binary'] = [], True
-    files = settle_moves(files, changed)
     code = first(files, 'code') or next((f['path'] for f in files if NON_DOCS & set(f['classes'])), None)
     picks, lines, small = quality_picks(files, changed)
     security, security_reason = security_decision(files, changed, forced, no_judge, judge)

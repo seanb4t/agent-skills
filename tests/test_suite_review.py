@@ -699,6 +699,10 @@ class MovedFilesTest(PlanBase):
                 security = self.lane(self.plan(self.move(old, new)), 'security')
                 self.assertEqual((security['runs'], security['reason']), (True, f'class {cls}: {old}'))
 
+    def test_a_moved_binary_file_with_a_sensitive_class_counts_no_line(self):
+        result = self.plan(self.move('tests/hooks/a.bin', 'tests/hooks/b.bin', '\0\n' * 50), no_judge=True)
+        self.assertEqual(self.lane(result, 'quality')['lines'], 0)
+
     def test_a_moved_file_with_a_sensitive_line_starts_the_security_lane(self):
         cases = {'shell-network': ('tools/a.py', 'lib/a.py', 'subprocess.run(cmd)\n'),
                  'third-party': ('tools/b.py', 'lib/b.py', '# /// script\n# dependencies = ["requests"]\n# ///\n')}
