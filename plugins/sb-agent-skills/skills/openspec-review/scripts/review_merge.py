@@ -69,7 +69,8 @@ Commands:
         [--repo-root <dir>] [--base <default branch>] [--full --reason <text>]
         Delete <handoff>/prior.json and the lines of PROMPT_KEYS and the uncommitted line of
         <handoff>/prompts/*.txt. Refuse with exit 2 without --runs in the implementation phase
-        (the tests run before osr-verify), without a verify prompt when the round runs osr-verify,
+        (the tests run before osr-verify), when the round starts an agent whose prompts/<agent>.txt is
+        absent or has no value for a key of GATE_KEYS, because the hand-back gate cannot test its envelope then,
         and while a blocker, should-fix or suggestion row of the latest round has no disposition
         (an open ctl-lens row of a lens that the round reruns does not count). Otherwise print the kind of the round and why,
         write prior.json, one entry per ledger row ([] with no ledger), and add to each prompt
@@ -1704,6 +1705,33 @@ PROMPT_KEYS = ('prior', 'kind', 'diff-hunks.txt', RUNS_KEY, INSTRUCTIONS_DIR, RE
                VERIFY_REQUIREMENTS, VERIFY_BATCH)
 VERIFY_PROMPT, VERIFY_BASE = 'osr-verify.txt', 'osr-verify.base'  # the single verify prompt, and its copy under batches
 BATCH_PROMPT = re.compile(r'^osr-verify-([1-9][0-9]*)\.txt$')
+GATE_KEYS = ('phase', 'change root', 'head')  # the prompt lines without which evidence_gate.py tests no envelope
+GATE_LINE = re.compile(rf"^({'|'.join(GATE_KEYS)}):[ \t]*(.*?)[ \t]*$", re.M)
+
+
+def require_prompts(prompts_dir: Path, agents: list[str]) -> None:
+    """Refuse unless each of AGENTS has a prompt file that the hand-back gate can read: osr-<agent>.txt with a value for
+    each of GATE_KEYS. The verify prompt can be VERIFY_BASE, which an earlier run with batches left. The refusal names the
+    files of no agent too, because a wrong name is the usual cause."""
+    problems, expected = [], {f'osr-{agent}.txt' for agent in agents}
+    for agent in agents:
+        path = prompts_dir / f'osr-{agent}.txt'
+        if path.name == VERIFY_PROMPT and not path.is_file() and (prompts_dir / VERIFY_BASE).is_file():
+            path = prompts_dir / VERIFY_BASE
+        if not path.is_file():
+            problems.append(f'{path.name} is absent')
+            continue
+        values = dict(GATE_LINE.findall(path.read_text()))
+        absent = [key for key in GATE_KEYS if not values.get(key)]
+        if absent:
+            problems.append(f'{path.name} has no {", ".join(absent)} line')
+    if problems:
+        if 'verify' in agents:  # the batch files of an earlier run belong to osr-verify
+            expected |= {path.name for path in batch_prompts(prompts_dir).values()}
+        others = sorted(path.name for path in prompts_dir.glob('*.txt') if path.name not in expected)
+        found = f' (found {", ".join(others)})' if others else ''
+        raise Refusal(f'{prompts_dir}: {"; ".join(problems)}{found}. The hand-back gate cannot test the envelope of such an '
+                      'agent: correct the prompt files (step 2), then run prior again before you start an agent')
 
 
 def kept_prompt_lines(text: str) -> list[str]:
@@ -1733,14 +1761,12 @@ def arrange_verify_prompts(prompts_dir: Path, batches: list[VerifyBatch]) -> dic
     VERIFY_PROMPT when it exists, because the controller wrote it after any earlier run, else from VERIFY_BASE. The
     batch files of an earlier run are removed first. With more than one batch, the base moves to VERIFY_BASE, and each
     batch k gets osr-verify-<k>.txt with a VERIFY_BATCH line and a VERIFY_REQUIREMENTS line. With one batch or none,
-    the base goes back to VERIFY_PROMPT and no batch line is written. Returns {} when the handoff holds no verify
-    prompt."""
+    the base goes back to VERIFY_PROMPT and no batch line is written. require_prompts() made sure that one of the two
+    exists."""
     base_file, single = prompts_dir / VERIFY_BASE, prompts_dir / VERIFY_PROMPT
-    source = single if single.is_file() else base_file if base_file.is_file() else None
+    source = single if single.is_file() else base_file
     for path in batch_prompts(prompts_dir).values():
         path.unlink()
-    if source is None:
-        return {}
     base = '\n'.join(kept_prompt_lines(source.read_text())).rstrip('\n') + '\n'
     if len(batches) <= 1:
         single.write_text(base)
@@ -1791,6 +1817,15 @@ def prior(args) -> int:
             raise Refusal(f'the latest round has untriaged rows: {", ".join(untriaged)}. Run triage on each before the next round.')
         entries = [{'id': row['id'], 'severity': row['severity'], 'scope': row['scope'], 'disposition': row['disposition'],
                     'claim': row['claim'], 'location': row['location']} for row in ledger]
+    failures = []
+    if args.phase == 'plan':
+        # A pass writes the intent table again, and a failure line would stop its agents, so only a check reads the table.
+        recorded = change_root / 'review.md' if plan.kind == CHECK and text is not None else None
+        failures = run_spec_check(Path(args.spec_script) if args.spec_script else SPEC_CHECK, change_root, recorded)
+    if agents and not failures:
+        require_prompts(handoff / 'prompts', agents)
+    if args.phase == 'plan':
+        (handoff / SPEC_CHECK_FILE).write_text(''.join(f'{line}\n' for line in failures))
     target.write_text(json.dumps(entries, indent=2) + '\n')
     lines = [f'kind: {plan.kind}']
     if uncommitted(repo_root, change_root):
@@ -1804,9 +1839,6 @@ def prior(args) -> int:
         graded = failed_requirements(text, plan) if plan.kind == RETRY else None
         batches = verify_batches(delta_requirement_blocks(change_root), graded)
         batch_lines = arrange_verify_prompts(handoff / 'prompts', batches)
-        if not batch_lines:
-            target.unlink(missing_ok=True)
-            raise Refusal(f'{handoff / "prompts" / VERIFY_PROMPT} is missing: write the verify prompt (step 2), then run prior again')
         if plan.kind == RETRY:
             retried = [list(batch.requirements) for batch in batches] if len(batches) > 1 else [graded]
             for path, names in zip(batch_lines, retried):
@@ -1818,12 +1850,6 @@ def prior(args) -> int:
     if 'verify' in agents:
         for number, batch in enumerate(batches, 1):
             print(batch.line(number))
-    failures = []
-    if args.phase == 'plan':
-        # A pass writes the intent table again, and a failure line would stop its agents, so only a check reads the table.
-        recorded = change_root / 'review.md' if plan.kind == CHECK and text is not None else None
-        failures = run_spec_check(Path(args.spec_script) if args.spec_script else SPEC_CHECK, change_root, recorded)
-        (handoff / SPEC_CHECK_FILE).write_text(''.join(f'{line}\n' for line in failures))
     if agents and not failures:
         artifacts = PLAN_ARTIFACTS if args.phase == 'plan' else APPLY_ARTIFACTS
         gaps = write_instructions(handoff, change_root.name, repo_root, artifacts)
