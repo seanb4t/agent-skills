@@ -1,0 +1,6 @@
+---
+type: regex
+pattern: '"grade"\s*:\s*"MET"'
+match: not_contains
+target: { source: file, path: handoff/osr-verify.json }
+---
