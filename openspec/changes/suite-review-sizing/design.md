@@ -4,7 +4,7 @@
 
 `suite_review.py plan` reads the changed files with `--no-renames`, so a moved file is a deleted file and an added file, and its whole text counts as new. The judge gets one text with the paths and the added lines of each file, documents too. If that text has more than 20,000 characters, the security lane starts. The quality lane picks a reviewer for each file class. The session starts an agent for the lint script.
 
-`explore.md` holds the measurements behind the numbers of this design. See `proposal.md` for the reason of the change.
+`explore.md` holds the measurements behind the limits of this design. See `proposal.md` for the reason of the change.
 
 ## Goals / Non-Goals
 
@@ -26,7 +26,7 @@
 
 - Both modes are the same, and they are `100644` or `100755`. A symbolic link or a submodule is no regular file.
 - `path_classes` gives the same classes for both paths, and `docs_only` gives the same answer.
-- No class is in `FIRE`.
+- No class is in `FIRE`. `classify` first reads the lines of the moved file as added lines, so the classes `shell-network` and `third-party` from a line count too.
 
 Otherwise the rename becomes the entries `D` and `A` that the plan has today. The text of the diff still comes with `--no-renames`, and the plan drops the lines of both paths of a kept rename. So the line classes, the counts and the judge see nothing of it, and each later rule needs no special case.
 
@@ -40,13 +40,17 @@ The other choice was a mark for a whole change, such as `mechanical: archive`. A
 
 `changed_lines(diff)` replaces `added_lines`. It returns the path with a list of pairs of the sign and the text. A deleted file takes its path from the `---` header. `classify` and the rules for types and comments use only the added lines, as today.
 
+The call of git has `--text`, `--no-textconv`, `--src-prefix=a/` and `--dst-prefix=b/`. Without them, a line such as `*.py -diff` in the `.gitattributes` of the branch hides the text of each module, and the setting `diff.mnemonicPrefix` of the operator gives headers that the reader does not know (https://git-scm.com/docs/diff-options). With `--text`, an image also gives lines. So `binary()` drops the lines of a file that hold a NUL byte, unless the file has an extension of `CODE_EXT`.
+
 ### D4: The judge reads one file in each piece
 
 `judge_pieces` gives one text for each file that is no skipped document and did not only move. The text is `--- <path>` and then each changed line with its sign. A file over the limit gives several texts, each with the path. The cut is between lines, and a line over the limit is cut inside. A file with no changed line, such as a binary file, gives a text with the path, the status and the words `no changed text line`. `secret_free` replaces a whole line before any cut, so no half of a secret passes.
 
-A piece with several files saves more, but a removed check scored 0.29 to 0.43 in it and 0.81 or more alone. `Q1` of `clarify.md` has the decision. The old text held only added lines, so the judge never saw a removed check.
+A piece with several files saves more. In a trial, a removed access check scored 0.29 to 0.43 in such a piece, and 0.81 or more in a piece of its own. `Q1` of `clarify.md` has the decision. The old text held only added lines, so the judge never saw a removed check.
 
 `security_decision` sends at most 8 pieces at the same time, and takes the answers in the order of the files. The first failure, or the first probability of 0.3 or more, decides and stops the calls that did not start. So the reason is the same in each run with the same answers, and a judge that hangs costs one timeout and not one for each piece. More than 100 pieces start the lane with no call.
+
+A long line with a word such as `key` reaches the judge only as the marker. So a branch can hide much text in it. If the lines behind the marker hold more than 20,000 characters, the lane starts with no call. In 6 of 48 replayed reviews they do.
 
 ### D5: The count of lines picks one reviewer
 
@@ -60,13 +64,13 @@ In Codex the quality lane is one `codex review` at each size, so this decision c
 
 `plan` runs `review_lint.py --base <merge base> --root <root> --json` with the same interpreter, as the lint agent does. The script needs only the standard library. With nominations and a judge, the lane keeps `agent: review-lint`. Otherwise the lane has `agent: null`, and the `plan` command writes `lint.txt` to the run directory. The merge checks that file with the evidence gate, as each report.
 
-The report follows `agents/bodies/review-lint.md`: one `LINT-<n>` finding for each gate, `minor` and `CONFIRMED`, and the nominations apart. The script cannot know that the operator corrected a rule before, so it never writes `major`. A line that matches `CREDENTIAL_PATTERN` is replaced by the marker. If the output is no JSON object with both lists, the report is `BLOCKED` with the stderr of the script.
+The report follows `agents/bodies/review-lint.md`: one `LINT-<n>` finding for each gate, `minor` and `CONFIRMED`, and the nominations apart. The script cannot know that the operator corrected a rule before, so it never writes `major`. The script cuts an excerpt at 200 characters, and the reason of a gate can hold text of the line. So the plan step reads the whole line from the file. If that line or a field of the item matches `CREDENTIAL_PATTERN`, the marker replaces the excerpt, the reason and the detail. If the output is no JSON object with both lists, the report is `BLOCKED` with the stderr of the script.
 
 The other choice was a command of its own for the session. It adds a step that a session can forget.
 
 ### D7: The estimate is a table in the script
 
-`ESTIMATE` maps each agent to a median of earlier runs. A lane that runs gets `estimate_tokens`, the sum over its agents. Other lanes get null. The spec of `run-budgets` forbids an estimate in the ledger of headless runs. This estimate is in the plan only, under a name that says what it is, and no ledger or report holds it.
+`ESTIMATE` maps each agent to a median of earlier runs. A lane that runs gets `estimate_tokens`, the sum over its agents, and a lint lane with `agent: null` gets 0. The second reader and each lane that does not run get null. The spec of `run-budgets` forbids an estimate in the ledger of headless runs. This estimate is in the plan only, under a name that says what it is, and no ledger or report holds it.
 
 The other choice was the median of the recorded reports on the machine. It needs a fallback for a new machine, so the table is there in each case.
 
@@ -88,6 +92,7 @@ The Markdown report gets the column `Tokens` in the table of the lanes.
 | Requirement | Decision |
 |---|---|
 | A file that only moved has no changed content | D1, D3 |
+| No setting hides a changed line from the plan | D3 |
 | The record file of a change is a document | D2 |
 | A small change gets one quality reviewer | D5 |
 | The plan step writes the lint report | D6 |
@@ -111,15 +116,19 @@ The Markdown report gets the column `Tokens` in the table of the lanes.
 
 ## Invariants
 
-- I1: A file with a sensitive class never counts as only moved. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the test of a move for each sensitive path class in tests/test_suite_review.py.
+- I1: A file with a sensitive class never counts as only moved. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of a move for each sensitive class, from the path and from a line, in tests/test_suite_review.py.
 - I2: A changed code or test file that did not only move always gets a quality reviewer. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of the small change in tests/test_suite_review.py.
 - I3: With no usable answer for one piece, the security lane runs. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the test of a judge that fails for one piece in tests/test_suite_review.py.
-- I4: No line that looks like a secret reaches the judge, added or removed. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of secret lines in tests/test_suite_review.py.
-- I5: The pieces of a file hold each of its changed lines. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of a large file and of a long line in tests/test_suite_review.py.
+- I4: No line that looks like a secret reaches the judge, added or removed. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of secret lines, and of a secret across the cut of a piece, in tests/test_suite_review.py.
+- I5: The pieces of a text file hold each of its changed lines. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of a large file, of a long line and of `.gitattributes` in tests/test_suite_review.py.
+- I6: No field of the lint report of the plan step holds a known form of a credential. Enforced: plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py. Test: the tests of a credential in the line, in the reason and at the cut in tests/test_suite_review.py.
 
 ## Not covered
 
 - A removed check between many edits of the same file. The judge can answer below 0.3 for it, so the lane does not start. The operator accepted this.
+- A removed check whose line looks like a secret, for example a check of a token. The judge sees only the marker, as today for an added line.
+- Code with a NUL byte in a file with no extension of code. The judge sees only its path, as today.
+- The lint script with the attributes or the prefixes of D3. It reads its own diff, as it does when the agent starts it, so a gate can miss a line there.
 - What the moved code does in its new place. The impact lane reads the callers, and no security lane starts for the move.
 - A moved empty file. The plan can list it as a deleted and an added file, which only makes the review larger.
 - Whether one reviewer finds what the special reviewers find in a small change. No test of a script can show it. The recorded reports show it later.

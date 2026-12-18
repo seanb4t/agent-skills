@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A file that only moved has no changed content
-WHEN git reports a rename with the same content, and both paths have the same regular file mode and the same file classes, the plan SHALL list one file with both paths and SHALL count no changed line for it. A file with a sensitive class, or a document that leaves the places where documents are skipped, SHALL NOT count as only moved. The plan lists such a file as one deleted and one added file.
+WHEN git reports a rename with the same content, and both paths have the same regular file mode and the same file classes, the plan SHALL list one file with both paths and SHALL count no changed line for it. A file with a sensitive class from its path or its lines, or a document that leaves the places where documents are skipped, SHALL NOT count as only moved. The plan lists such a file as one deleted and one added file.
 
 #### Scenario: Moved module
 - **WHEN** a branch only moves `src/a.py` to `lib/a.py` with the same content
@@ -29,9 +29,32 @@ WHEN git reports a rename with the same content, and both paths have the same re
 - **WHEN** a branch moves `.claude/hooks/a.py` to `.claude/hooks/b.py` with the same content
 - **THEN** security runs with a reason of the class `hooks`
 
+#### Scenario: A moved script with a shell command
+- **WHEN** a branch moves `tools/a.py`, which holds the line `subprocess.run(cmd)`, to `lib/a.py` with the same content
+- **THEN** the plan lists a deleted file and an added file, and security runs with a reason of the class `shell-network`
+
 #### Scenario: A move with an edit
 - **WHEN** a branch moves `src/a.py` to `lib/a.py` and changes one line of it
 - **THEN** the plan lists a deleted file and an added file, and counts each line of both
+
+### Requirement: No setting hides a changed line from the plan
+The plan SHALL read the changed lines of each text file, whatever the `.gitattributes` files of the branch or the git settings of the operator say. A file with no extension of code whose changed lines hold a NUL byte SHALL count as a file with no changed text line.
+
+#### Scenario: Attributes that hide code
+- **WHEN** a branch adds `.gitattributes` with the line `*.py -diff` and a module of 102 lines
+- **THEN** the quality lane is not small, and the judge receives the lines of the module
+
+#### Scenario: Other prefixes in the diff
+- **WHEN** the operator has the git setting `diff.mnemonicPrefix` or `diff.noprefix`, and a branch adds a module of 101 lines
+- **THEN** the quality lane has the count 101
+
+#### Scenario: A removed line like a header
+- **WHEN** a branch removes the line `-- drop the check` from `query.lua`
+- **THEN** the plan counts the line for `query.lua`
+
+#### Scenario: An image
+- **WHEN** a branch adds a PNG file
+- **THEN** the judge receives the path of the file and no content
 
 ### Requirement: The record file of a change is a document
 The plan SHALL give the file `.openspec.yaml` under `openspec/changes/` the class `docs` and no other class. A file with that name in another place SHALL keep its other classes.
@@ -62,6 +85,10 @@ WHILE the changed code and test files that did not only move hold at most 100 ch
 #### Scenario: One very long line
 - **WHEN** a branch adds a module with one line of 30,000 characters
 - **THEN** the quality lane is not small
+
+#### Scenario: A line at the edge of the count
+- **WHEN** a branch adds a line of 200 characters, and another branch adds one of 201 characters
+- **THEN** the first one counts 1, and the second one counts 2
 
 #### Scenario: Removed code
 - **WHEN** a branch only removes 101 lines of `mod.py`
@@ -102,6 +129,14 @@ The plan step SHALL run the review-lint script against the merge base. IF the sc
 - **WHEN** a gate fires on a line that holds a known form of a credential
 - **THEN** the lint report names the path and the line number, and does not hold the credential
 
+#### Scenario: A credential in the reason of a gate
+- **WHEN** a branch adds an install command with a pinned package and a credential in the address of the index
+- **THEN** no field of the lint report holds the credential
+
+#### Scenario: A credential at the cut of a long line
+- **WHEN** a gate fires on a line whose credential starts before character 200 and ends after it
+- **THEN** no field of the lint report holds a part of the credential
+
 ### Requirement: The plan estimates the tokens of each lane
 The plan SHALL give each lane that runs an estimate of its tokens, the sum over the agents of the lane. A lint lane with no agent SHALL have the estimate 0. The second reader and a lane that does not run SHALL have no estimate.
 
@@ -113,12 +148,24 @@ The plan SHALL give each lane that runs an estimate of its tokens, the sum over 
 - **WHEN** the security lane does not run
 - **THEN** it has no estimate
 
+#### Scenario: The second reader
+- **WHEN** the operator passes `--second-reader`
+- **THEN** the lane of the second reader runs and has no estimate
+
+#### Scenario: Lint with no agent
+- **WHEN** the plan names no lint agent
+- **THEN** the lint lane has the estimate 0
+
 ### Requirement: The merged report records the tokens of each lane
 The merged report SHALL give each lane that ran the key `tokens`. The value comes from `tokens.json` in the run directory, which holds a whole number for each lane. A lint lane with no agent SHALL have the value 0. IF a number is missing or is no whole number of 0 or more, THEN the value SHALL be null, and the Markdown report SHALL say `not reported`. A bad `tokens.json` SHALL NOT change a status or stop the merge.
 
 #### Scenario: Recorded tokens
 - **WHEN** `tokens.json` holds `{"scope": 87000}`
 - **THEN** the scope lane has the value 87000 in the JSON report, and the Markdown report shows 87,000
+
+#### Scenario: The number 0
+- **WHEN** `tokens.json` holds `{"scope": 0}`, and the plan named no lint agent
+- **THEN** the scope lane and the lint lane have the value 0, and the Markdown report shows 0 for both
 
 #### Scenario: A lane with no number
 - **WHEN** `tokens.json` does not exist

@@ -2,7 +2,7 @@
 
 ## 1. Mechanical changes
 
-- [ ] 1.1 In `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`, read both kinds of changed lines as D3 says, and list a file that only moved as D1 says. Update the module text. In `tests/test_suite_review.py`, add one test for each scenario of the two requirements, and one that moves a file of each sensitive path class. Make sure that the new tests fail without the change. Verify with `mise run test tests/test_suite_review.py`. Covers: A file that only moved has no changed content; Docs prose alone never fires
+- [ ] 1.1 In `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`, read both kinds of changed lines as D3 says, and list a file that only moved as D1 says. Update the module text. In `tests/test_suite_review.py`, add one test for each scenario of the three requirements, and one that moves a file of each sensitive path class. Make sure that the new tests fail without the change. Verify with `mise run test tests/test_suite_review.py`. Covers: A file that only moved has no changed content; No setting hides a changed line from the plan; Docs prose alone never fires
 - [ ] 1.2 In `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py`, give `.openspec.yaml` of a change the class `docs`, as D2 says. In `tests/test_suite_review.py`, add one test for each scenario. Make sure that the test of the archive fails without the change. Verify with `mise run test tests/test_suite_review.py`. Covers: The record file of a change is a document
 
 ## 2. The security lane

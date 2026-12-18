@@ -25,6 +25,10 @@ Each piece for the judge SHALL hold the path and the added and removed lines of 
 - **WHEN** a diff removes a line that holds an access key
 - **THEN** the judge receives the marker in place of the line
 
+#### Scenario: A secret at the cut of a long line
+- **WHEN** a diff adds a line of 30,000 characters with an access key across the limit of a piece
+- **THEN** the judge receives the marker and no part of the line
+
 #### Scenario: A file with no text
 - **WHEN** a diff only makes `tool.py` executable
 - **THEN** the judge receives the path of the file
@@ -47,7 +51,7 @@ When every changed path is a prose file under `docs/` or `openspec/`, or a READM
 - **THEN** the trigger does not fire and the reason is `skip (docs and moved files only)`
 
 ### Requirement: The judge decides the unclassified remainder
-The judge is the command that `SB_AGENT_SKILLS_JUDGE` names. When no rule above decides, the trigger SHALL ask the judge a `noul` question about each piece of the change: could this change alter security-relevant behaviour? When the probability of one piece is 0.3 or more, the trigger SHALL fire and SHALL report that probability in the reason. Otherwise it SHALL report the highest probability.
+The judge is the command that `SB_AGENT_SKILLS_JUDGE` names. When no rule above decides, the trigger SHALL ask the judge a `noul` question about each piece of the change: could this change alter security-relevant behaviour? When the probability of one piece is 0.3 or more, the trigger SHALL fire and SHALL report that probability in the reason. Otherwise it SHALL report the highest probability. The first piece that decides, in the order of the files, SHALL give the reason.
 
 #### Scenario: Low probability
 - **WHEN** a diff changes only a shell abbreviation file and the judge answers 0.08
@@ -57,12 +61,16 @@ The judge is the command that `SB_AGENT_SKILLS_JUDGE` names. When no rule above 
 - **WHEN** the judge answers 0.55 for an unclassified diff
 - **THEN** the trigger fires with the reason `judge p=0.55`
 
+#### Scenario: Several low answers
+- **WHEN** a diff changes three files, and the judge answers 0.05, 0.20 and 0.10 for them
+- **THEN** the trigger does not fire and the reason is `skip (judge p=0.20)`
+
 #### Scenario: One high answer among several files
 - **WHEN** a diff changes three files, and the judge answers 0.05, 0.55 and 0.10 for them
 - **THEN** the trigger fires with the reason `judge p=0.55`
 
 ### Requirement: The trigger fails toward running
-When no judge is configured, the judge is unavailable for one piece, the operator passes `--no-judge`, or the change has more than 100 pieces, an unclassified diff SHALL fire the trigger. The reason SHALL be `judge not configured`, `judge unavailable`, `judge off` or `judge text over 100 pieces`. The judge is not asked about a change with more pieces than the limit. The operator's `--security` flag SHALL fire it whatever the classes say.
+When no judge is configured, the judge is unavailable for one piece, the operator passes `--no-judge`, or the change passes a limit, an unclassified diff SHALL fire the trigger. The limits are 100 pieces, and 20,000 characters in the lines that the marker replaces. The reason SHALL name the cause. The judge is not asked about a change that passes a limit. The operator's `--security` flag SHALL fire it whatever the classes say.
 
 #### Scenario: No judge
 - **WHEN** `SB_AGENT_SKILLS_JUDGE` is unset for an unclassified diff
@@ -83,6 +91,18 @@ When no judge is configured, the judge is unavailable for one piece, the operato
 #### Scenario: Diff too large for the judge
 - **WHEN** an unclassified diff adds 101 files
 - **THEN** the trigger fires with the reason `judge text over 100 pieces`, and the judge receives nothing
+
+#### Scenario: The last allowed piece
+- **WHEN** an unclassified diff gives 100 pieces, and the judge answers 0.08 each time
+- **THEN** the trigger does not fire
+
+#### Scenario: One file over the limit of pieces
+- **WHEN** an unclassified diff adds one file with text for more than 100 pieces
+- **THEN** the trigger fires with the reason `judge text over 100 pieces`, and the judge receives nothing
+
+#### Scenario: Much text behind the marker
+- **WHEN** an unclassified diff adds one line of 20,001 characters that looks like a secret
+- **THEN** the trigger fires with the reason `over 20000 characters hidden from the judge`, and the judge receives nothing
 
 #### Scenario: Forced
 - **WHEN** the operator runs the review with `--security` on a docs-only diff
