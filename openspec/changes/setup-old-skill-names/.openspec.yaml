@@ -1,0 +1,8 @@
+schema: spec-driven-reviewed
+created: 2026-12-18
+goal: |
+  Fix a gap in the skill openspec-review-setup: it neither finds nor replaces the old skill names in the
+  openspec/config.yaml of a repository. `status` and the hook report a configuration that names a moved skill, and the
+  setup skill replaces the old entry and does not add a second one. In an entry that the repository wrote itself, only
+  the name changes. Match only the names that moved, in the Claude form (/sb:) and the Codex form ($sb:), and never the
+  whole prefix `sb:`. Text of a foreign configuration must not reach the hook message.

@@ -1,0 +1,3 @@
+✓ change/add-color
+✓ config/lifecycle
+Totals: 2 passed, 0 failed (2 items)
