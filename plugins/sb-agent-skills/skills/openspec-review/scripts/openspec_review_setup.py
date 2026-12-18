@@ -17,9 +17,15 @@ Commands:
                           the instruction to ask the operator. Prints nothing elsewhere, on any error, and
                           with OPENSPEC_REVIEW_HINT=off. Writes no file and always exits 0.
   status [--session ID]   print one line for each outdated part of the setup of this repository: the files that
-                          OpenSpec generated before 2.3.0, the user copy of the schema, and the two lifecycle
-                          actions. Prints nothing when each part is up to date, when the operator declined in
-                          the session ID, and with OPENSPEC_REVIEW_HINT=off. Exit 0 in each case.
+                          OpenSpec generated before 2.3.0, the user copy of the schema, the two lifecycle
+                          actions, and the skill names from before the move out of the plugin sb. Prints nothing
+                          when each part is up to date, when the operator declined in the session ID, and with
+                          OPENSPEC_REVIEW_HINT=off. Exit 0 in each case.
+  rename-skills           replace the guidance entries that an older setup wrote in the openspec/config.yaml of
+                          this repository by the current ones, and then each name of a skill that moved. Prints
+                          one line for each old entry, and one line with the old names. A run on a file with no
+                          old name and no old entry changes nothing. Exit 1 with no change when the file is
+                          missing, is a link out of the repository, or cannot be read or written.
   decline --session ID    record that the operator declined the update in this session, and delete the records
                           older than 30 days. Exit 1 when the record cannot be written, 2 for a wrong ID.
 """
@@ -35,6 +41,7 @@ import re
 import shlex
 import shutil
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,6 +52,25 @@ PLUGIN_SCHEMA = PLUGIN / 'schemas' / SCHEMA_NAME
 NEEDED = (2, 3, 0)  # the first OpenSpec whose propose command handles the create actions
 GENERATED_BY = re.compile(r'''^\s*generatedBy:\s*["']?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?!\d)''', re.M)
 ACTIONS = ('explore-before-create', 'explore-adopt')
+# The skills that moved from the plugin sb to this plugin. The plugin sb still owns other skills, so the prefix alone is no
+# old name.
+MOVED = ('evidence-contract', 'fable-security-review', 'grepping', 'handoff', 'house-rules', 'openspec-review',
+         'openspec-review-setup', 'pickup', 'pr-triage', 'pr-watch', 'review-lint', 'second-opinion', 'suite-review', 'terraform',
+         'wrap')
+OLD_NAME = re.compile(rf'([/$])sb:({"|".join(MOVED)})(?![\w-])')
+# (what the entry is for, an entry that an older setup wrote, the entry of step 3 of the setup skill). The first version of
+# the setup in this plugin wrote the first entry with the new name of the skill.
+ENTRIES = (
+    ('the implementation review',
+     'Before the final task group, run {skill} <change> implementation and treat changes-requested as a blocker',
+     'After the last task outside the post-merge group, and before the change merges, run /sb-agent-skills:openspec-review '
+     '<change> implementation and treat changes-requested as a blocker'),
+    ('the archive',
+     "Archive only with an implementation-phase review.md whose verdict is not changes-requested; the sb plugin's gate refuses "
+     'otherwise',
+     'Archive only with an implementation-phase review.md whose verdict is not changes-requested; the gate of the plugin refuses '
+     'otherwise'),
+)
 SESSION = re.compile(r'[A-Za-z0-9_-]{1,200}')
 DECLINE_DAYS = 30
 
@@ -125,6 +151,50 @@ def has_actions(root: Path) -> bool:
     return all(len(re.findall(rf'(?<![\w-]){name}(?![\w-])', kept)) >= 2 for name in ACTIONS)
 
 
+def old_names(text: str) -> list[str]:
+    """The skills of MOVED that TEXT names with the prefix of the plugin sb. No other part of TEXT is in the result."""
+    found = {name for _, name in OLD_NAME.findall(text)}
+    return [name for name in MOVED if name in found]
+
+
+def whole_item(entry: str) -> re.Pattern:
+    """A YAML list item that holds ENTRY and nothing else: on one or more lines, plain, in quotes or as a block text. A
+    comment can follow it. In a block text, each line with the indent of the text is text, also one that starts with `#`."""
+    words = r'\s+'.join(map(re.escape, entry.split())).replace("'", "''?")
+    words = words.replace(re.escape('{skill}'), '/sb(?:-agent-skills)?:openspec-review')
+    return re.compile(rf'''^(?P<start>(?P<pad>[ \t]*)-[ \t]+(?P<block>[>|][-+]?[ \t]*\r?\n(?P<deep>[ \t]+))?(?P<quote>["']?)){words}'''
+                      r'(?P=quote)(?=(?(block)|(?:[ \t]+#.*)?)[ \t]*\r?$)(?![ \t]*\r?\n(?:[ \t]*\r?\n)*(?:(?P=pad)[ \t]+[^\s#]|(?(block)(?P=deep)[ \t]*\S|(?!))))', re.M)
+
+
+def rename_skills(root: Path) -> list[str]:
+    """Replace the old entries and the old names in the configuration, and return the lines that say what was replaced. The
+    new text is complete before it takes the place of the old one, so a failed run leaves the old file. The repository can
+    belong to another person, so the new file has a random name and never opens a file or a link that exists."""
+    root = root.resolve()
+    repository = next((path for path in (root, *root.parents) if (path / '.git').exists()), root)
+    config = (root / 'openspec/config.yaml').resolve()
+    if not config.is_relative_to(repository):
+        raise OSError('openspec/config.yaml is a link to a file outside the repository')
+    before = text = config.read_bytes().decode('utf-8')
+    lines = []
+    for purpose, old, current in ENTRIES:
+        text, count = whole_item(old).subn(rf'\g<start>{current}\g<quote>', text)
+        lines += [f'replaced: the old entry for {purpose}'] * count
+    if names := old_names(text):
+        text = OLD_NAME.sub(r'\1sb-agent-skills:\2', text)
+        lines.append(f'replaced: the old name of {", ".join(names)}')
+    if text != before:
+        descriptor, fresh = tempfile.mkstemp(dir=config.parent, prefix=f'.{config.name}.')
+        try:
+            with open(descriptor, 'wb') as file:
+                file.write(text.encode('utf-8'))
+            shutil.copymode(config, fresh)
+            os.replace(fresh, config)
+        finally:
+            Path(fresh).unlink(missing_ok=True)
+    return lines or ['present: openspec/config.yaml has no old skill name']
+
+
 def outdated(root: Path, home: Path) -> list[str]:
     """One text for each outdated part of the setup of a repository on the reviewed schema."""
     parts = old_files(root)
@@ -133,6 +203,8 @@ def outdated(root: Path, home: Path) -> list[str]:
         parts.append(f'the user copy of the schema {SCHEMA_NAME} is not the one of the plugin')
     if not has_actions(root):
         parts.append('openspec/config.yaml has not both lifecycle actions of the exploration')
+    if names := old_names((root / 'openspec/config.yaml').read_text(encoding='utf-8')):
+        parts.append(f'openspec/config.yaml names skills that moved to the plugin sb-agent-skills: {", ".join(names)}')
     return parts
 
 
@@ -228,6 +300,7 @@ def main(argv=None) -> int:
     hint_parser = commands.add_parser('hint')
     hint_parser.add_argument('--harness', choices=('claude', 'codex'), required=True)
     commands.add_parser('status').add_argument('--session')
+    commands.add_parser('rename-skills')
     commands.add_parser('decline').add_argument('--session', required=True)
     args = parser.parse_args(argv)
     if args.command == 'decline':
@@ -238,6 +311,17 @@ def main(argv=None) -> int:
                 print(f'outdated: {part}')
         except (OSError, ValueError) as error:
             print(f'status: {error}', file=sys.stderr)
+        return 0
+    if args.command == 'rename-skills':
+        root = find_root(Path.cwd())
+        if root is None:
+            print('rename-skills: no openspec/config.yaml here', file=sys.stderr)
+            return 1
+        try:
+            print('\n'.join(rename_skills(root)))
+        except (OSError, ValueError) as error:
+            print(f'rename-skills: {error}', file=sys.stderr)
+            return 1
         return 0
     if args.command == 'install-schema':
         try:

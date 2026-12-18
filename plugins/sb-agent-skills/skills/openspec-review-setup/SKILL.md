@@ -1,6 +1,6 @@
 ---
 name: openspec-review-setup
-description: Adopt the agent-driven OpenSpec review step in the current repository. It makes sure that the spec-driven-reviewed schema resolves on this machine, then sets that schema, two guidance entries and the two lifecycle actions of the exploration in openspec/config.yaml, and it updates the files that an older OpenSpec generated. With --with-context it also records the repository's one-test commands and library rows. Use when the operator runs /sb-agent-skills:openspec-review-setup or $sb-agent-skills:openspec-review-setup, or when the session line offers it. The operator can also say "add the review step", "switch OpenSpec to the reviewed schema", "update the OpenSpec setup" or "gate archive on a review".
+description: Adopt the agent-driven OpenSpec review step in the current repository. It makes sure that the spec-driven-reviewed schema resolves on this machine, then sets that schema, two guidance entries and the two lifecycle actions of the exploration in openspec/config.yaml, and it updates the files that an older OpenSpec generated and the skill names from before the move out of the plugin sb. With --with-context it also records the repository's one-test commands and library rows. Use when the operator runs /sb-agent-skills:openspec-review-setup or $sb-agent-skills:openspec-review-setup, or when the session line offers it. The operator can also say "add the review step", "switch OpenSpec to the reviewed schema", "update the OpenSpec setup" or "gate archive on a review".
 ---
 
 # OpenSpec review setup
@@ -60,10 +60,30 @@ repository changes. Say what the operator must do, and that a new run goes on.
 
 ## 3. The repository
 
-Read `openspec/config.yaml`. Make these edits by hand, and no other:
+First run this in each run of the skill, because the review skills moved from
+the plugin `sb` to this plugin, and the file can name them by their old names:
 
-Do each one in each run. If the file has the line or the entry already, leave
-it as it is, so that a second run changes nothing.
+```bash
+${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py rename-skills
+```
+
+It replaces the guidance entries that an older setup wrote by the entries of
+items 2 and 3 below. Everywhere else it changes only the name of a skill that
+moved. It prints `replaced:` for each replacement, and `present:` if there is
+nothing to replace. The plugin `sb` still owns other skills, so leave each name
+that the command left. If the command does not exit 0, show its message and stop.
+
+Then read `openspec/config.yaml`. If the command left two equal entries in one
+list, delete the second one.
+
+Do each edit below in each run. If the file has the line or the entry already,
+leave it as it is, so that a second run changes nothing. An entry that asks for
+the same in other words counts too. For item 2, that is an entry that runs
+`/sb-agent-skills:openspec-review <change> implementation` and lets
+`changes-requested` stop the work. For item 3, it is an entry that lets the
+archive start only with a `review.md` whose verdict is not `changes-requested`.
+
+Make these edits by hand, and no other:
 
 1. Set `schema: spec-driven-reviewed`.
 2. Under `operations.apply.guidance`, add one entry:
@@ -122,6 +142,6 @@ Without `--with-context`, the `context` field gets only the line of step 3.
 
 ## 5. Report
 
-Print four facts: the schema source, the files that `openspec update` wrote,
-the `git diff --stat`, and the result of `openspec validate --all`. Do not
-commit. The operator reviews the diff and commits it.
+Print five facts: the schema source, the files that `openspec update` wrote,
+the lines that `rename-skills` printed, the `git diff --stat`, and the result of
+`openspec validate --all`. Do not commit. The operator reviews the diff and commits it.
