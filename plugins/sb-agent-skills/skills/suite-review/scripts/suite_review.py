@@ -255,7 +255,8 @@ def docs_only(path):
     return parts[0] in ('docs', 'openspec') or (len(parts) == 1 and name.startswith(('README', 'CHANGELOG')))
 
 
-AUTOLOAD = ('conftest.py', '__init__.py', '__main__.py', 'sitecustomize.py', 'usercustomize.py', 'setup.py')
+AUTOLOAD = ('conftest', '__init__', '__main__', 'sitecustomize', 'usercustomize', 'setup')
+PY_LOADABLE = ('.py', '.pyc', '.pyw', '.so', '.pyd')
 
 
 def change_record(path):
@@ -341,8 +342,8 @@ def added(changed, path):
 
 def autoloaded(path):
     """Whether Python runs the file with no import that names it."""
-    name = PurePosixPath(path).name
-    return name in AUTOLOAD or name.endswith('.pth')
+    name = PurePosixPath(path.lower())
+    return name.suffix == '.pth' or (name.stem in AUTOLOAD and name.suffix in PY_LOADABLE)
 
 
 def only_moved(old, new, modes):
@@ -408,14 +409,33 @@ def classify(root, files, changed):
     return classified
 
 
+def mark_records(root, merge_base, files):
+    """FILES, where each record file of a change that could change the schema of a change has `review_record`. Only
+    the record of a new change, or one that moves with its whole change, as in an archive, needs no review."""
+    gone = {f.get('from', f['path']) for f in files if f['status'] in 'DR'}
+
+    def in_base(directory):
+        return set(git(root, 'ls-tree', '-r', '--name-only', '-z', merge_base, '--', f'{directory}/').split('\0')) - {''}
+
+    marked = []
+    for f in files:
+        if change_record(f['path']) or change_record(f.get('from', '')):
+            new = (f['status'] in 'AR' and not in_base(PurePosixPath(f['path']).parent)
+                   and (f['status'] == 'A' or in_base(PurePosixPath(f['from']).parent) <= gone))
+            f = dict(f, review_record=True) if not new else f
+        marked.append(f)
+    return marked
+
+
 def settle_moves(files, changed):
     """FILES, where a moved file with a sensitive class is a deleted and an added file. The lines of each other moved
     file leave CHANGED, so no later rule reads them."""
     settled = []
     for f in files:
-        if f['status'] == 'R' and set(f['classes']) & set(FIRE):
-            settled += [{'path': f['from'], 'status': 'D', 'classes': sorted(path_classes(f['from']))},
-                        {'path': f['path'], 'status': 'A', 'classes': f['classes']}]
+        if f['status'] == 'R' and (set(f['classes']) & set(FIRE) or f.get('review_record')):
+            mark = {'review_record': True} if f.get('review_record') else {}
+            settled += [{'path': f['from'], 'status': 'D', 'classes': sorted(path_classes(f['from'])), **mark},
+                        {'path': f['path'], 'status': 'A', 'classes': f['classes'], **mark}]
             continue
         if f['status'] == 'R':
             changed.pop(f['path'], None)
@@ -568,8 +588,7 @@ def security_decision(files, changed, forced, no_judge, judge=None):
     if not files:
         return False, 'skip (no changes)'
     # OpenSpec picks the schema, and so the review steps, of a change from its record file.
-    code = [f for f in files if f['classes'] != ['docs'] or not skipped_document(f['path'])
-            or (change_record(f['path']) and f['status'] not in 'AR')]
+    code = [f for f in files if f['classes'] != ['docs'] or not skipped_document(f['path']) or f.get('review_record')]
     if not code:
         return False, 'skip (docs only)'
     code = [f for f in code if f['status'] != 'R']
@@ -721,7 +740,8 @@ def plan(root, base, state, forced=False, no_judge=False, second_reader=False, j
                                 '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--submodule=short',
                                 '--ignore-submodules=dirty',
                                 '--src-prefix=a/', '--dst-prefix=b/'))
-    files = settle_moves(classify(root, files, changed), changed)
+    files = settle_moves(mark_records(root, git(root, 'merge-base', base, 'HEAD').strip(), classify(root, files, changed)),
+                         changed)
     for f in files:
         if binary(root, f['path'], changed.get(f['path'], [])):
             changed[f['path']], f['binary'] = [], True

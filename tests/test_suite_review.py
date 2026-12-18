@@ -742,6 +742,29 @@ class MovedFilesTest(PlanBase):
         self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'skip (docs only)')
         self.assertEqual(self.judge_calls(), [])
 
+    def test_a_record_added_or_moved_into_a_change_of_the_base_reaches_the_judge(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        added = Repo({'openspec/changes/x/proposal.md': 'Why.\n'})
+        added.commit({'openspec/changes/x/.openspec.yaml': 'schema: spec-driven\n'})
+        moved = Repo({'openspec/changes/x/.openspec.yaml': 'schema: spec-driven\n', 'openspec/changes/x/proposal.md': 'Why.\n',
+                      'openspec/changes/y/proposal.md': 'Why.\n'})
+        moved.git('mv', 'openspec/changes/x/.openspec.yaml', 'openspec/changes/y/.openspec.yaml')
+        moved.commit({})
+        for name, repo in (('added', added), ('moved', moved)):
+            with self.subTest(name):
+                self.judge_log.unlink(missing_ok=True)
+                self.plan(repo)
+                states = ''.join(call['state'] for call in self.judge_calls())
+                self.assertIn(f'--- openspec/changes/{"x" if name == "added" else "y"}/.openspec.yaml\n+schema: spec-driven\n',
+                              states)
+
+    def test_each_name_that_python_runs_on_its_own(self):
+        for path in ('tests/conftest.py', 'Conftest.py', 'pkg/__init__.pyc', 'pkg/__init__.so', '__main__.pyw',
+                     'sitecustomize.py', 'usercustomize.pyd', 'setup.py', 'a.pth', 'B.PTH'):
+            self.assertTrue(sr.autoloaded(path), path)
+        for path in ('setup.cfg', 'conftest.txt', 'pkg/init.py', 'tools/a.py'):
+            self.assertFalse(sr.autoloaded(path), path)
+
     def test_a_move_to_or_from_a_name_that_python_runs_is_no_move(self):
         os.environ['FAKE_JUDGE_P'] = '0.1'
         for old, new in (('tests/helpers.py', 'tests/conftest.py'), ('pkg/a.py', 'pkg/__init__.py'),

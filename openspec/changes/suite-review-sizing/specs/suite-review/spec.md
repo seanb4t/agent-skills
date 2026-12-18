@@ -73,7 +73,7 @@ The plan SHALL read the changed lines of each text file, whatever the diff attri
 - **THEN** the judge receives the path of the file and the text `binary content not shown`, and no content
 
 ### Requirement: The record file of a change is a document
-The plan SHALL give the file `.openspec.yaml` under `openspec/changes/` the class `docs` and no other class. A file with that name in another place SHALL keep its other classes. OpenSpec reads the schema of a change, and so its review steps, from that file. So when a branch changes or deletes the file of a change, and does not only move it, the judge SHALL receive its lines like the lines of code.
+The plan SHALL give the file `.openspec.yaml` under `openspec/changes/` the class `docs` and no other class. A file with that name in another place SHALL keep its other classes. OpenSpec reads the schema of a change, and so its review steps, from that file. So the judge SHALL receive the lines of that file like the lines of code, unless the branch adds it with a new change or moves it with its whole change, as in an archive.
 
 #### Scenario: Archive of a change
 - **WHEN** a branch moves each file of `openspec/changes/x/`, with its `.openspec.yaml`, to `openspec/changes/archive/2026-01-01-x/` and edits a spec under `openspec/specs/`
@@ -82,6 +82,10 @@ The plan SHALL give the file `.openspec.yaml` under `openspec/changes/` the clas
 #### Scenario: A changed schema
 - **WHEN** a branch changes the line `schema: spec-driven-reviewed` of `openspec/changes/x/.openspec.yaml` to `schema: spec-driven`
 - **THEN** the judge receives the removed and the added line
+
+#### Scenario: A record added to a change of the base
+- **WHEN** the base has `openspec/changes/x/proposal.md`, and a branch adds `openspec/changes/x/.openspec.yaml`
+- **THEN** the judge receives the lines of `openspec/changes/x/.openspec.yaml`
 
 #### Scenario: A new change
 - **WHEN** a branch adds `openspec/changes/x/.openspec.yaml` and `openspec/changes/x/proposal.md`
