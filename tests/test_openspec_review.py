@@ -531,8 +531,8 @@ class SetupQuestionTests(unittest.TestCase):
 
     def test_rename_skills_changes_only_the_name_in_an_own_entry(self):
         own = (f'- {OLD_APPLY}. Then tell me', f'- {OLD_APPLY}\n  and tell me', f'- >-\n  {OLD_APPLY}\n\n  Then tell me',
-               f'- First - {OLD_APPLY}', f'- |\n  {OLD_APPLY} # ours', f'- |\n  {OLD_APPLY}\n  # ours', f'- |\n    {OLD_APPLY}\n\n    Then tell me',
-               '- After a push, run $sb:pr-watch # not /sb:wrap')
+               f'- |\n  {OLD_APPLY} # ours', f'- |\n  {OLD_APPLY}\n  # ours', f'- |\n    {OLD_APPLY}\n\n    Then tell me',
+               '- After a push, run $sb:pr-watch # not /sb:wrap', f'- First - {OLD_APPLY}\n# ours')
         for newline in ('\n', '\r\n'):
             with self.subTest(newline=newline):
                 text = self.entries(*own).replace('\n', newline)
