@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-18T19:52:15+00:00
-head: e57cc3ff97417615edb26127124fadee7b66a35a
-round: 4
+reviewed_at: 2026-12-18T20:06:25+00:00
+head: 23ea5fb7594787b2d4bcd453b68589facb193313
+round: 5
 next_id: 26
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-23 | verify | blocker | in-change | the requirement 'No setting hides a changed line from the plan' is PARTIAL: The sentence says: "A file with a NUL byte in its first 8,000 bytes and in its changed lines SHALL count as a file with no changed text line". A branch that moves tests/hooks/a.bin, with a NUL byte on its first line, to tests/hooks/b.bin with the same content gets a split move (classes test and hooks). binary() ran only for b.bin, so the deleted entry a.bin keeps its lines and quality_picks counts them. Each of the seven scenarios holds and has a test that fails without its behavior. See ver-1. | review > requirement — "No setting hides a changed line from the plan" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
-| R-24 | verify | blocker | in-change | plan() runs binary() before settle_moves(), and binary() sees only the new path of a rename. When settle_moves splits a moved file with a sensitive class into D and A, the D entry keeps every changed line, NUL bytes included, and quality_picks counts them. Example: a branch moves tests/hooks/a.bin, with a NUL byte on its first line, to tests/hooks/b.bin with the same content. The classes are test and hooks, so the move is split, b.bin counts 0 lines, and a.bin counts each of its lines. The A entry also loses its binary mark. | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:714 — "if binary(root, f['path'], changed.get(f['path'], [])):" | Run the binary() loop after settle_moves(), so it checks both entries of a split move and the A entry keeps its binary mark. Add a test that moves a binary file with the classes test and hooks, and asserts that the quality lane counts 0 lines. |  |  | unmet-requirement |
-| R-25 | verify | should-fix | in-change | covered row 'Claude Code CLI review' has no verification run | review > not-run — "Claude Code CLI review" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -39,10 +36,11 @@ None.
 | 2 | plan | check | 8e5c533b322137c29b7cbc2f7996ecca2846a892 | 25bbae9d06994811cdc47526d6be5fc9181c98015e027c9606427b7099098423 | 5c06430b3b87 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 86a97bf7c0fa19532b73599b476b8c6ce2afe643 | 92d7529e92735bd28c2c3b323e1a26fb516c6cd9d7c6172c2efaed2f1d1ca0a6 | 10bccae1bb84 | changes-requested | 9 | 0 | 0 | 14 |  |
 | 4 | implementation | pass | e57cc3ff97417615edb26127124fadee7b66a35a | 0ddc72dd090f451477f316257f7332fb6dd20656a3808cdb3814cf0f83755ab8 | 34c9e503a717 | changes-requested | 2 | 0 | 1 | 8 |  |
+| 5 | implementation | retry | 23ea5fb7594787b2d4bcd453b68589facb193313 | 0ddc72dd090f451477f316257f7332fb6dd20656a3808cdb3814cf0f83755ab8 | 34c9e503a717 | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 2 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -55,7 +53,7 @@ judge: 2 questions, 0.000 USD
 | The judge decides the unclassified remainder | MET | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:541 — "if decides(answer):"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:543 — "if highest is None or answer['probability'] > highest['probability']:"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:581 — "return False, f'skip (judge p={answer["probability"]:.2f})'"; tests/test_suite_review.py:320 — "self.assertEqual((security['runs'], security['reason']), (True, 'judge p=0.55'))"; tests/test_suite_review.py:326 — "self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'skip (judge p=0.20)')"; tests/test_suite_review.py:182 — "self.assertEqual((security['runs'], security['reason']), (False, 'skip (judge p=0.08)'))" |  | 4 |
 | The trigger fails toward running | MET | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:571 — "if hidden_chars(code, changed) > JUDGE_HIDDEN_CHARS:"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:574 — "if len(pieces) > JUDGE_PIECES:"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:578 — "return True, f'judge unavailable ({answer.problem})'"; tests/test_suite_review.py:333 — "self.assertEqual((security['runs'], security['reason']), (True, 'judge unavailable (no key file)'))"; tests/test_suite_review.py:395 — "self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'judge text over 100 pieces')"; tests/test_suite_review.py:403 — "self.assertEqual((runs, reason, ask.call_count), (False, 'skip (judge p=0.08)', 100))"; tests/test_suite_review.py:409 — "self.assertEqual((security['runs'], security['reason']), (True, 'over 20000 characters hidden from the judge'))" |  | 4 |
 | A file that only moved has no changed content | MET | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:343 — "return (modes[0] == modes[1] and modes[0] in ('100644', '100755') and path_classes(old) == path_classes(new)"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:406 — "if f['status'] == 'R' and set(f['classes']) & set(FIRE):"; tests/test_suite_review.py:632 — "self.assertEqual(self.files(result), [('lib/a.py', 'R', 'src/a.py')])"; tests/test_suite_review.py:708 — "self.assertEqual(self.files(result), [(new, 'A', None), (old, 'D', None)])" |  | 4 |
-| No setting hides a changed line from the plan | PARTIAL | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:709 — "'--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--submodule=short',"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:714 — "if binary(root, f['path'], changed.get(f['path'], [])):"; tests/test_suite_review.py:436 — "self.assertEqual(self.lane(result, 'security')['reason'], 'judge p=0.90')" | The sentence says: "A file with a NUL byte in its first 8,000 bytes and in its changed lines SHALL count as a file with no changed text line". A branch that moves tests/hooks/a.bin, with a NUL byte on its first line, to tests/hooks/b.bin with the same content gets a split move (classes test and hooks). binary() ran only for b.bin, so the deleted entry a.bin keeps its lines and quality_picks counts them. Each of the seven scenarios holds and has a test that fails without its behavior. See ver-1. | 4 |
+| No setting hides a changed line from the plan | MET | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:709 — "'--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--submodule=short',"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:711 — "'--src-prefix=a/', '--dst-prefix=b/'))"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:712 — "files = settle_moves(classify(root, files, changed), changed)"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:329 — "start = content.read(8000)"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:597 — "small = lines <= SMALL_LINES and not any(PurePosixPath(f['path']).name.lower() == '.gitattributes'"; tests/test_suite_review.py:436 — "self.assertEqual(self.lane(result, 'security')['reason'], 'judge p=0.90')"; tests/test_suite_review.py:559 — "('setup.ps1', '# text\\n' * 2000 + '\\0\\nrun()\\n')):"; tests/test_suite_review.py:554 — "self.assertEqual(call['state'], '--- logo.png\\nstatus A, binary content not shown\\n')"; tests/test_suite_review.py:704 — "self.assertEqual(self.lane(result, 'quality')['lines'], 0)"; tests/test_suite_review.py:741 — "self.assertFalse(self.lane(result, 'quality')['small'])" |  | 5 |
 | The record file of a change is a document | MET | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:213 — "if (suffix in DOC_EXT and docs_only(path)) or change_record(path):"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:261 — "return parts[:2] == ('openspec', 'changes') and parts[-1] == '.openspec.yaml'"; tests/test_suite_review.py:721 — "self.assertEqual([lane['lane'] for lane in result['lanes'] if lane['runs']], ['lint', 'scope'])"; tests/test_suite_review.py:728 — "self.assertEqual(result['files'][0]['classes'], ['config'])" |  | 4 |
 | A small change gets one quality reviewer | MET | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:586 — "return sum(max(1, math.ceil(len(text) / LINE_CHARS)) for text in texts)"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:603 — "return [{'agent': agents[0], 'reason': f'small change ({lines} lines): {path}'}], lines, True"; tests/test_suite_review.py:754 — "self.assertEqual(found, (['code-reviewer'], True, 4, 'small change (4 lines): mod.py'))"; tests/test_suite_review.py:766 — "self.assertEqual([sr.line_count([text]) for text in ('', 'x' * 200, 'x' * 201)], [1, 1, 2])" |  | 4 |
 | The plan step writes the lint report | MET | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:640 — "if line is None or any(CREDENTIAL.search(text) for text in (line, *(str(item[key]) for key in texts))):"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:721 — "score = bool(lint['nominations']) and not no_judge and judge_command(judge)[0] is not None"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:990 — "(run / 'lint.txt').write_text(json.dumps(lint, indent=2) + '\\n')"; tests/test_suite_review.py:859 — "self.assertNotIn(AWS_KEY[:8], (run / 'lint.txt').read_text())"; tests/test_suite_review.py:876 — "self.assertEqual(finding['evidence'], f'tests/test_a.py:1: {sr.DROPPED}')" |  | 4 |
@@ -103,13 +101,6 @@ judge: 2 questions, 0.000 USD
 | A moved hook | tests/test_suite_review.py: MovedFilesTest.test_a_moved_file_of_each_sensitive_class_starts_the_security_lane | covered | pass | 4 |
 | A moved script with a shell command | tests/test_suite_review.py: MovedFilesTest.test_a_moved_file_with_a_sensitive_line_starts_the_security_lane | covered | pass | 4 |
 | A move with an edit | tests/test_suite_review.py: MovedFilesTest.test_a_rename_that_changes_more_than_the_place_is_a_deleted_and_an_added_file (an edit, lines 4) | covered | pass | 4 |
-| Attributes that hide code | tests/test_suite_review.py: SecurityTriggerTest.test_gitattributes_of_the_branch_hide_no_line | covered | pass | 4 |
-| A worktree file in another encoding | tests/test_suite_review.py: SecurityTriggerTest.test_an_encoding_of_the_worktree_hides_no_line | covered | pass | 4 |
-| Other prefixes in the diff | tests/test_suite_review.py: SecurityTriggerTest.test_the_prefix_settings_of_the_operator_hide_no_line | covered | pass | 4 |
-| A removed line like a header | tests/test_suite_review.py: SecurityTriggerTest.test_a_removed_line_like_a_header_counts | covered | pass | 4 |
-| A script with an early NUL byte | tests/test_suite_review.py: SecurityTriggerTest.test_an_early_nul_byte_hides_no_line_of_code | covered | pass | 4 |
-| A late NUL byte | tests/test_suite_review.py: SecurityTriggerTest.test_a_late_nul_byte_hides_no_line (setup.ps1) | covered | pass | 4 |
-| An image | tests/test_suite_review.py: SecurityTriggerTest.test_a_binary_file_reaches_the_judge_by_its_path | covered | pass | 4 |
 | Archive of a change | tests/test_suite_review.py: MovedFilesTest.test_an_archive_of_a_change_runs_lint_and_scope_only | covered | pass | 4 |
 | The same name in another place | tests/test_suite_review.py: MovedFilesTest.test_an_openspec_yaml_in_another_place_is_a_configuration | covered | pass | 4 |
 | Small change with a test | tests/test_suite_review.py: SmallChangeTest.test_a_small_change_gets_the_general_reviewer | covered | pass | 4 |
@@ -141,82 +132,91 @@ judge: 2 questions, 0.000 USD
 | A file that is no JSON object | tests/test_suite_review.py: MergeTest.test_a_tokens_file_that_is_no_object_is_not_used | covered | pass | 4 |
 | Docs-only branch | tests/test_suite_review.py: SecurityTriggerTest.test_docs_only_skips | covered | pass | 4 |
 | Quality reviewers by file class | tests/test_suite_review.py: LanesTest.test_quality_picks_by_file_class | covered | pass | 4 |
-| Claude Code CLI review | tests/test_suite_review.py: LintStepTest.test_the_plan_names_the_suite_agents_that_both_harnesses_have; LintStepTest.test_a_clean_change_needs_no_lint_agent; MergeTest.test_prose_lane_is_blocked_and_kept | covered | not-run | 4 |
+| Claude Code CLI review | tests/test_suite_review.py: LintStepTest.test_the_plan_names_the_suite_agents_that_both_harnesses_have; LintStepTest.test_a_clean_change_needs_no_lint_agent; MergeTest.test_prose_lane_is_blocked_and_kept | covered | pass | 4 |
 | Codex CLI review | tests/test_suite_review.py: LintStepTest.test_the_plan_names_the_suite_agents_that_both_harnesses_have | covered | pass | 4 |
+| Attributes that hide code | tests/test_suite_review.py: SecurityTriggerTest.test_gitattributes_of_the_branch_hide_no_line | covered | pass | 5 |
+| A worktree file in another encoding | tests/test_suite_review.py: SecurityTriggerTest.test_an_encoding_of_the_worktree_hides_no_line | covered | pass | 5 |
+| Other prefixes in the diff | tests/test_suite_review.py: SecurityTriggerTest.test_the_prefix_settings_of_the_operator_hide_no_line | covered | pass | 5 |
+| A removed line like a header | tests/test_suite_review.py: SecurityTriggerTest.test_a_removed_line_like_a_header_counts | covered | pass | 5 |
+| A script with an early NUL byte | tests/test_suite_review.py: SecurityTriggerTest.test_an_early_nul_byte_hides_no_line_of_code | covered | pass | 5 |
+| A late NUL byte | tests/test_suite_review.py: SecurityTriggerTest.test_a_late_nul_byte_hides_no_line | covered | pass | 5 |
+| An image | tests/test_suite_review.py: SecurityTriggerTest.test_a_binary_file_reaches_the_judge_by_its_path | covered | pass | 5 |
 
 ### Not run
 
-- Claude Code CLI review: no verification run names MergeTest.test_prose_lane_is_blocked_and_kept
+None.
 
 ## Verification runs
 
-- exit 0: `mise run test tests/test_suite_review.py` (round 4)
-- exit 0: `mise run lint` (round 4)
-- exit 0: `mise run check` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_the_judge_reads_a_removed_line_with_its_sign` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_large_file_gives_several_pieces_that_hold_each_line` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_one_line_over_the_limit_reaches_the_judge_whole` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_the_judge_reads_no_document_and_no_moved_file` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_secret_in_a_removed_line_never_reaches_the_judge` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_secret_across_the_cut_of_a_piece_is_replaced_before_the_cut` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_file_with_no_changed_text_reaches_the_judge_by_its_path` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_change_of_gitattributes_starts_the_security_lane` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_new_commit_of_a_submodule_is_third_party` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_docs_only_skips` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_agent_instructions_under_docs_or_openspec_are_not_docs_only` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_document_beside_moved_code_needs_no_judge` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_judge_low_probability_skips` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_judge_high_probability_fires` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_the_highest_low_answer_is_the_reason_of_a_skip` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_one_high_answer_among_several_files_fires` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_no_judge_command_fires_and_names_the_reason` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_judge_path_that_does_not_exist_fires_and_names_the_path` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_judge_unavailable_fires_with_the_reason` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_judge_that_fails_for_one_piece_fires` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_over_100_pieces_fire_without_asking` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_100_pieces_reach_the_judge` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_one_file_over_the_limit_of_pieces_fires_without_asking` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_much_text_behind_the_marker_fires_without_asking` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_forced_on_docs` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_moved_module_runs_impact_and_no_reviewer_of_content` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_rename_that_changes_more_than_the_place_is_a_deleted_and_an_added_file` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_moved_file_of_each_sensitive_class_starts_the_security_lane` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_moved_file_with_a_sensitive_line_starts_the_security_lane` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_small_edit_of_a_large_moved_file_is_no_move` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_gitattributes_of_the_branch_hide_no_line` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_an_encoding_of_the_worktree_hides_no_line` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_the_prefix_settings_of_the_operator_hide_no_line` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_removed_line_like_a_header_counts` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_an_early_nul_byte_hides_no_line_of_code` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_late_nul_byte_hides_no_line` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_binary_file_reaches_the_judge_by_its_path` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_an_archive_of_a_change_runs_lint_and_scope_only` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_an_openspec_yaml_in_another_place_is_a_configuration` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_small_change_gets_the_general_reviewer` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_small_change_of_tests_gets_the_test_reviewer` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_the_limit_is_100_lines` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_long_line_counts_for_each_200_characters_that_it_starts` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_change_of_gitattributes_is_not_small` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_removed_lines_count` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_code_with_no_changed_line_gets_a_reviewer` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_document_does_not_count` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_clean_change_needs_no_lint_agent` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_gate_becomes_a_finding_with_the_line_as_evidence` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_nomination_with_a_judge_starts_the_lint_agent` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_nomination_with_no_judge_is_listed_with_no_score` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_lint_script_that_fails_blocks_the_lane` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_credential_stays_out_of_the_lint_report` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_no_field_holds_a_credential_of_the_line` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_worktree_file_in_another_encoding_shows_no_text` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::EstimateTest::test_the_estimate_of_a_lane_is_the_sum_of_its_agents` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::EstimateTest::test_a_lane_that_does_not_run_and_the_second_reader_have_no_estimate` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_the_report_records_the_tokens_of_a_lane` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_the_number_0_is_a_reported_number` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_a_missing_tokens_file_changes_nothing_else` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_a_bad_number_is_not_reported_and_named` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_a_tokens_file_that_is_no_object_is_not_used` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LanesTest::test_quality_picks_by_file_class` (round 4)
-- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_the_plan_names_the_suite_agents_that_both_harnesses_have` (round 4)
+- exit 0: `mise run test tests/test_suite_review.py` (round 5)
+- exit 0: `mise run lint` (round 5)
+- exit 0: `mise run check` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_the_judge_reads_a_removed_line_with_its_sign` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_large_file_gives_several_pieces_that_hold_each_line` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_one_line_over_the_limit_reaches_the_judge_whole` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_the_judge_reads_no_document_and_no_moved_file` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_secret_in_a_removed_line_never_reaches_the_judge` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_secret_across_the_cut_of_a_piece_is_replaced_before_the_cut` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_file_with_no_changed_text_reaches_the_judge_by_its_path` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_change_of_gitattributes_starts_the_security_lane` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_new_commit_of_a_submodule_is_third_party` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_docs_only_skips` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_agent_instructions_under_docs_or_openspec_are_not_docs_only` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_document_beside_moved_code_needs_no_judge` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_judge_low_probability_skips` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_judge_high_probability_fires` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_the_highest_low_answer_is_the_reason_of_a_skip` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_one_high_answer_among_several_files_fires` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_no_judge_command_fires_and_names_the_reason` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_judge_path_that_does_not_exist_fires_and_names_the_path` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_judge_unavailable_fires_with_the_reason` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_judge_that_fails_for_one_piece_fires` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_over_100_pieces_fire_without_asking` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_100_pieces_reach_the_judge` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_one_file_over_the_limit_of_pieces_fires_without_asking` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_much_text_behind_the_marker_fires_without_asking` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_forced_on_docs` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_moved_module_runs_impact_and_no_reviewer_of_content` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_rename_that_changes_more_than_the_place_is_a_deleted_and_an_added_file` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_moved_file_of_each_sensitive_class_starts_the_security_lane` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_moved_file_with_a_sensitive_line_starts_the_security_lane` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_gitattributes_of_the_branch_hide_no_line` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_an_encoding_of_the_worktree_hides_no_line` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_the_prefix_settings_of_the_operator_hide_no_line` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_removed_line_like_a_header_counts` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_an_early_nul_byte_hides_no_line_of_code` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_late_nul_byte_hides_no_line` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SecurityTriggerTest::test_a_binary_file_reaches_the_judge_by_its_path` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_an_archive_of_a_change_runs_lint_and_scope_only` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_an_openspec_yaml_in_another_place_is_a_configuration` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_small_change_gets_the_general_reviewer` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_small_change_of_tests_gets_the_test_reviewer` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_the_limit_is_100_lines` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_long_line_counts_for_each_200_characters_that_it_starts` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_change_of_gitattributes_is_not_small` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_removed_lines_count` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_code_with_no_changed_line_gets_a_reviewer` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::SmallChangeTest::test_a_document_does_not_count` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_clean_change_needs_no_lint_agent` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_gate_becomes_a_finding_with_the_line_as_evidence` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_nomination_with_a_judge_starts_the_lint_agent` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_nomination_with_no_judge_is_listed_with_no_score` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_lint_script_that_fails_blocks_the_lane` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_credential_stays_out_of_the_lint_report` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_no_field_holds_a_credential_of_the_line` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_a_worktree_file_in_another_encoding_shows_no_text` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::EstimateTest::test_the_estimate_of_a_lane_is_the_sum_of_its_agents` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::EstimateTest::test_a_lane_that_does_not_run_and_the_second_reader_have_no_estimate` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_the_report_records_the_tokens_of_a_lane` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_the_number_0_is_a_reported_number` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_a_missing_tokens_file_changes_nothing_else` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_a_bad_number_is_not_reported_and_named` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_a_tokens_file_that_is_no_object_is_not_used` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LanesTest::test_quality_picks_by_file_class` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::LintStepTest::test_the_plan_names_the_suite_agents_that_both_harnesses_have` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MergeTest::test_prose_lane_is_blocked_and_kept` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_small_edit_of_a_large_moved_file_is_no_move` (round 5)
+- exit 0: `mise run test tests/test_suite_review.py::MovedFilesTest::test_a_moved_binary_file_with_a_sensitive_class_counts_no_line` (round 5)
 
 ## Dropped
 
@@ -224,20 +224,10 @@ None.
 
 ## Lens notes
 
-- verify: All five read checks of tasks 2.2, 3.2 and 4.3 hold: SKILL.md lines 30-34, 46-53, 86-90, 96-101 and 112, and references/judge.md lines 24-26 make the statements.
-- verify: Prior rows R-15, R-16, R-20 and R-21 of this batch are gone at head: the spec now uses a line of 20,000 characters and the test runs the whole plan, and the docs requirement names the root and a document extension as the code does.
-- verify: The test of the scenario A filter for code asserts the reason but not an empty judge log. The class check returns before any judge call, and test_each_fire_class asserts the empty log for the same loop, so no finding.
-- verify: ask_pieces: a worker that has dequeued an earlier piece but not yet checked `decided` can skip it when a later piece decides first. The trigger still fires, and only the reason can differ from the first deciding piece. The window is a few bytecodes against a subprocess call of a later piece, so no order of events with correct timing is named; no finding.
-- verify: unlisted-edge: an instruction file with a template suffix, such as CLAUDE.md.tmpl outside a skills directory, does not match INSTRUCTIONS in path_classes, so it gets no class agent-instructions. No scenario and no line of Not covered names it.
-- verify: The wait in test_a_deciding_answer_stops_the_calls_that_did_not_start holds: a worker takes a piece of 8 or more only after it finished a piece below 8, which set `decided` before it returned.
-- verify: Prior rows R-17, R-18, R-19, R-22 and R-23 are gone at head: the scenario Attributes that hide code now puts .gitattributes in the base, test_a_late_nul_byte_hides_no_line has a setup.ps1 case that fails with read() of the whole file, and the requirement and D1 now state the exception for a name that is not UTF-8.
-- verify: In test_a_line_that_the_plan_cannot_find_shows_no_text, the accent and form-feed subtests get the marker from the credential in the whole line, not from a missing line. The quoted-name subtest and test_a_worktree_file_in_another_encoding_shows_no_text do reach the branch for a missing line, so the scenario has a test.
-- verify: The scenario The second reader is graded on the estimate assertion. The test does not assert that the lane runs. LanesTest.test_second_reader_only_when_asked covers that.
-- verify: Batch 2 reads no read check of tasks.md. All tasks in apply.json are done.
-- verify: unlisted-edge: tokens.json with a float that has a whole value, such as {"scope": 87000.0}, gives null, because recorded_tokens accepts only a JSON integer (type(value) is int, suite_review.py:823). The sentence says null for a number that is no whole number. I read 'whole number' as a JSON integer, as the test with 1.5 does, so I raise no defect. The session writes the sum of integer subagent_tokens, so it does not write such a value.
-- verify: The SHALL sentences of 'Claude Code runs the lanes as subagents' and 'Codex runs the lanes with its own reviewers' about what the session spawns are skill text in SKILL.md (lines 73-115). Their scenarios at head assert the plan output and the merge gate, which the script tests prove. No eval run on a fixture was read for the session behavior.
-- verify: SKILL.md line 106 names ~/.codex/agents/ where the requirement names plugins/sb-agent-skills/codex-agents/. README.md line 44 says the install copies codex-agents/ to ~/.codex/agents/, so both name the same files.
-- verify: The full run of tests/test_suite_review.py exited 0, and each named test of this batch has its own passing run in verification-runs.txt, except test_second_reader_only_when_asked and test_prose_lane_is_blocked_and_kept, which pass in the full run.
+- verify: R-23: the scenario `Attributes that hide code` now puts `.gitattributes` in the base, as the test does (Repo base files, tests/test_suite_review.py:433). The `setup.ps1` subtest of test_a_late_nul_byte_hides_no_line (line 559) has a suffix outside CODE_EXT, so binary() reads the file; with read() of the whole file it would mark the file binary, the piece would lose `run()`, the fake judge would answer unavailable, and the assertion of `judge p=0.90` would fail. The defect is gone.
+- verify: R-24: plan() now runs binary() after settle_moves() (suite_review.py:712-715), so the D half of a split sensitive move gets its binary mark from its lines and counts 0, and the A half keeps its mark. test_a_moved_binary_file_with_a_sensitive_class_counts_no_line (tests/test_suite_review.py:702) asserts 0 lines for tests/hooks/a.bin -> b.bin; on the old order a.bin counts its 50 NUL lines. The test is not named in its own run line, but the run of the whole file passed. The defect is gone.
+- verify: R-25: verification-runs.txt now holds runs of the LintStepTest tests and of test_the_plan_names_the_suite_agents_that_both_harnesses_have (line 66), all with exit 0. The row belongs to `Claude Code runs the lanes as subagents`, which this retry does not grade, so this envelope writes no row for it.
+- verify: binary() strips `.tmpl` before it reads the extension (suite_review.py:323), so `a.py.tmpl` keeps its lines as code and a file such as `blob.tmpl` with an early NUL byte keeps its lines as a file with no extension. Neither the requirement nor D3 names the `.tmpl` rule; it follows path_classes and only sends more text to the judge, so this is read as an extension of code and lowers no grade.
 
 ## Ledger
 
@@ -265,9 +255,9 @@ None.
 | R-20 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The judge reads one file at a time"] | resolved | resolved in round 4 from fixed cea88422a7ac0d45a8b0c4f676a37ed4a471d85a | 3 |  |  | the requirement 'The judge reads one file at a time' is PARTIAL: The scenario `A secret at the cut of a long line` says `the judge receives the marker and no part of the line`. For its input, a line of 30,000 characters with an access key, the trigger fires with `over 20000 characters hidden from the judge` and the judge receives nothing. The test calls judge_pieces alone, so it does not show this. The rest of the requirement holds. The scenario is wrong, not the code. |
 | R-21 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Docs prose alone never fires"] | resolved | resolved in round 4 from fixed cea88422a7ac0d45a8b0c4f676a37ed4a471d85a | 3 |  |  | the requirement 'Docs prose alone never fires' is PARTIAL: The requirement says `or a README or changelog file, and no sensitive class matched, the trigger SHALL NOT fire`. A change of only `tools/README.md` is such an input, and with `--no-judge` the trigger fires with `judge off`. A root file `README` with no extension gives the same result. The three scenarios hold and have tests. The text of the requirement needs the limit that the code and SKILL.md state. |
 | R-22 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A file that only moved has no changed content"] | resolved | resolved in round 4 from fixed cea88422a7ac0d45a8b0c4f676a37ed4a471d85a | 3 |  |  | the requirement 'A file that only moved has no changed content' is PARTIAL: The sentence says: "the plan SHALL list one file with both paths and SHALL count no changed line for it". For an exact rename of `src/a.py` to a name in `lib/` with the byte 0xE9, `only_moved` returns False and the plan lists a deleted and an added file. No artifact names this exception. Each scenario holds and has a test. |
-| R-23 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"No setting hides a changed line from the plan"] | fixed | 25e38a070c4f5f5f89133346da12ac46d896feac | 4 |  |  | the requirement 'No setting hides a changed line from the plan' is PARTIAL: The scenario `Attributes that hide code` says "the judge receives the lines of the module". When the branch adds `.gitattributes`, the class `hooks` fires and the judge receives nothing. The only test of the scenario `A late NUL byte` passes without the limit of 8,000 bytes. |
-| R-24 | 4 | 4 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py",714] | fixed | 25e38a070c4f5f5f89133346da12ac46d896feac | 4 |  |  | plan() runs binary() before settle_moves(), and binary() sees only the new path of a rename. When settle_moves splits a moved file with a sensitive class into D and A, the D entry keeps every changed line, NUL bytes included, and quality_picks counts them. Example: a branch moves tests/hooks/a.bin, with a NUL byte on its first line, to tests/hooks/b.bin with the same content. The classes are test and hooks, so the move is split, b.bin counts 0 lines, and a.bin counts each of its lines. The A entry also loses its binary mark. |
-| R-25 | 4 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"Claude Code CLI review"] | fixed | 25e38a070c4f5f5f89133346da12ac46d896feac | 4 |  |  | covered row 'Claude Code CLI review' has no verification run |
+| R-23 | 3 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"No setting hides a changed line from the plan"] | resolved | resolved in round 5 from fixed 25e38a070c4f5f5f89133346da12ac46d896feac | 4 |  |  | the requirement 'No setting hides a changed line from the plan' is PARTIAL: The scenario `Attributes that hide code` says "the judge receives the lines of the module". When the branch adds `.gitattributes`, the class `hooks` fires and the judge receives nothing. The only test of the scenario `A late NUL byte` passes without the limit of 8,000 bytes. |
+| R-24 | 4 | 5 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py",714] | resolved | resolved in round 5 from fixed 25e38a070c4f5f5f89133346da12ac46d896feac | 4 |  |  | plan() runs binary() before settle_moves(), and binary() sees only the new path of a rename. When settle_moves splits a moved file with a sensitive class into D and A, the D entry keeps every changed line, NUL bytes included, and quality_picks counts them. Example: a branch moves tests/hooks/a.bin, with a NUL byte on its first line, to tests/hooks/b.bin with the same content. The classes are test and hooks, so the move is split, b.bin counts 0 lines, and a.bin counts each of its lines. The A entry also loses its binary mark. |
+| R-25 | 4 | 5 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"Claude Code CLI review"] | resolved | resolved in round 5 from fixed 25e38a070c4f5f5f89133346da12ac46d896feac | 4 |  |  | covered row 'Claude Code CLI review' has no verification run |
 
 ## Reviewed files
 
@@ -285,10 +275,10 @@ None.
 | plugins/sb-agent-skills/skills/review-lint/scripts/review_lint.py | e20d89cd74ec9af4eecd9742cbd5c0419fe55cb5 | sha256:30a083aceb6aa5cc6ed0ba543cf6cfd20832549cb2b9cd49a2d16b7a5a445c06 |
 | plugins/sb-agent-skills/skills/suite-review/SKILL.md | 6163eebc5bb7731527d0d77bc66717314f70ca01 | sha256:71ddc1fe7c4e88f39ede12091c724be46861ee53ce9ae0b686a00a3af7e4dab3 |
 | plugins/sb-agent-skills/skills/suite-review/references/judge.md | ce4fba1829e69f3c0b266b8b098eefec97eceeb3 | sha256:25e49719c717698bafd61858389c7acd895bc23b9d574054836f24bb678b06ec |
-| plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py | 247d6b4f1cecbdabbb13ac58b9f742680474246d | sha256:89abe25f89aee694bbab2cff5ecba72aeb500a2ea8ce7fb00fadeee0e08cea56 |
+| plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py | efcd2cc41ed6a8bf2015fc846383c5a79a042f8c | sha256:fa385d1636ab37eaa95629736f60442f0ce91ae268361467016690f7e78b1d10 |
 | tests/fixtures/self-merge/report.json | 1cb57cac480746822abb9707ade44badaa3f8093 | sha256:d613bdb01370f80cce51489d9588589a8bf76df218e8cbf5d85034837f7b784b |
 | tests/fixtures/suite-review/judge | 33e4f16eb013a3c191379c92a1a9e8b625238252 | sha256:6222031dfe5075cb2bbed88e4434cc692463a0bf5074d59d53566c086dcb78e6 |
-| tests/test_suite_review.py | f637bb55a518767d36538e915d0cc4ae17596db7 | sha256:3a8cd7404ac483dec21e2a4fc6a0a6636c71199a91e2ff428067625064f57ddc |
+| tests/test_suite_review.py | 5bad55a8aaaf9ce2e5bf45bb5873a919c94e3bbf | sha256:30a1d61353a85effae437cf0bda7316480b0bf6e51ceab4120dc6eb7698e86b6 |
 
 ## Plan review (2026-12-18)
 
