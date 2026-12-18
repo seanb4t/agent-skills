@@ -71,6 +71,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import unicodedata
 from urllib.parse import quote
 
 STATE = Path.home() / '.local/state/agent-suite'
@@ -259,9 +260,14 @@ AUTOLOAD = ('conftest', '__init__', '__main__', 'sitecustomize', 'usercustomize'
 PY_LOADABLE = ('.py', '.pyc', '.pyw', '.so', '.pyd')
 
 
+def folded(path):
+    """PATH as a file system that ignores letter case and Unicode form reads it."""
+    return unicodedata.normalize('NFC', path).casefold()
+
+
 def change_record(path):
     """The record file of an OpenSpec change, in progress or in the archive."""
-    parts = PurePosixPath(path).parts
+    parts = PurePosixPath(folded(path)).parts
     return parts[:2] == ('openspec', 'changes') and parts[-1] == '.openspec.yaml'
 
 
@@ -342,8 +348,8 @@ def added(changed, path):
 
 def autoloaded(path):
     """Whether Python runs the file with no import that names it."""
-    name = PurePosixPath(path.lower())
-    return name.suffix == '.pth' or (name.stem in AUTOLOAD and name.suffix in PY_LOADABLE)
+    name = PurePosixPath(folded(path)).name
+    return name.endswith('.pth') or (name.split('.', 1)[0] in AUTOLOAD and name.endswith(PY_LOADABLE))
 
 
 def only_moved(old, new, modes):
@@ -412,10 +418,12 @@ def classify(root, files, changed):
 def mark_records(root, merge_base, files):
     """FILES, where each record file of a change that could change the schema of a change has `review_record`. Only
     the record of a new change, or one that moves with its whole change, as in an archive, needs no review."""
-    gone = {f.get('from', f['path']) for f in files if f['status'] in 'DR'}
+    gone = {folded(f.get('from', f['path'])) for f in files if f['status'] in 'DR'}
+    base = {folded(path) for path in git(root, 'ls-tree', '-r', '--name-only', '-z', merge_base).split('\0') if path}
 
     def in_base(directory):
-        return set(git(root, 'ls-tree', '-r', '--name-only', '-z', merge_base, '--', f'{directory}/').split('\0')) - {''}
+        prefix = folded(f'{directory}/')
+        return {path for path in base if path.startswith(prefix)}
 
     marked = []
     for f in files:

@@ -87,6 +87,10 @@ The plan SHALL give the file `.openspec.yaml` under `openspec/changes/` the clas
 - **WHEN** the base has `openspec/changes/x/proposal.md`, and a branch adds `openspec/changes/x/.openspec.yaml`
 - **THEN** the judge receives the lines of `openspec/changes/x/.openspec.yaml`
 
+#### Scenario: A change of the base in other letters
+- **WHEN** the base has `openspec/changes/x/proposal.md`, and a branch adds `openspec/changes/X/.openspec.yaml`
+- **THEN** the judge receives the lines of the record, because a file system that ignores letter case puts it into the change `x`
+
 #### Scenario: A new change
 - **WHEN** a branch adds `openspec/changes/x/.openspec.yaml` and `openspec/changes/x/proposal.md`
 - **THEN** the judge receives nothing, and the reason is `skip (docs only)`

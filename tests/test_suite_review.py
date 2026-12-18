@@ -758,11 +758,24 @@ class MovedFilesTest(PlanBase):
                 self.assertIn(f'--- openspec/changes/{"x" if name == "added" else "y"}/.openspec.yaml\n+schema: spec-driven\n',
                               states)
 
+    def test_a_record_in_another_letter_case_or_unicode_form_of_a_change_of_the_base_is_reviewed(self):
+        repo = Repo({'openspec/changes/x/proposal.md': 'Why.\n', 'openspec/changes/caf\u00e9/proposal.md': 'Why.\n'})
+        base = repo.git('rev-parse', 'HEAD').strip()
+        for path in ('openspec/changes/X/.openspec.yaml', 'openspec/changes/x/.OpenSpec.yaml',
+                     'openspec/changes/cafe\u0301/.openspec.yaml'):
+            with self.subTest(path):
+                record, = sr.mark_records(repo.root, base, [{'path': path, 'status': 'A', 'classes': ['docs']}])
+                self.assertTrue(record.get('review_record'))
+        record, = sr.mark_records(repo.root, base, [{'path': 'openspec/changes/y/.openspec.yaml', 'status': 'A',
+                                                     'classes': ['docs']}])
+        self.assertNotIn('review_record', record)
+
     def test_each_name_that_python_runs_on_its_own(self):
         for path in ('tests/conftest.py', 'Conftest.py', 'pkg/__init__.pyc', 'pkg/__init__.so', '__main__.pyw',
+                     'pkg/__init__.cpython-312-darwin.so', 'conftest.cpython-312.pyc',
                      'sitecustomize.py', 'usercustomize.pyd', 'setup.py', 'a.pth', 'B.PTH'):
             self.assertTrue(sr.autoloaded(path), path)
-        for path in ('setup.cfg', 'conftest.txt', 'pkg/init.py', 'tools/a.py'):
+        for path in ('setup.cfg', 'conftest.txt', 'pkg/init.py', 'tools/a.py', 'conftest_helpers.py', 'setup.py.txt'):
             self.assertFalse(sr.autoloaded(path), path)
 
     def test_a_move_to_or_from_a_name_that_python_runs_is_no_move(self):
