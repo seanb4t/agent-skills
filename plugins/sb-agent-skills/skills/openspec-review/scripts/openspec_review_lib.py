@@ -974,6 +974,11 @@ def change_files(repo_root: Path, head: str, default_branch: str) -> list[str]:
     return diff_names(repo_root, merge_base(repo_root, head, default_branch), head)
 
 
+def shown(path: str) -> str:
+    """PATH for one line of output: a name that holds a line break or a control character as its repr."""
+    return path if path.isprintable() else repr(path)
+
+
 def uncommitted(repo_root: Path, change_root: Path) -> str | None:
     """Why the files of the change differ from the head, else None: `git status` lists a file under the change root,
     tracked or not, other than its review.md, or git fails. The merge writes review.md, so it does not count."""
@@ -984,8 +989,9 @@ def uncommitted(repo_root: Path, change_root: Path) -> str | None:
         review, _ = change_paths(repo_root, change_root)
     except ValueError as error:
         return str(error)
-    listed = [entry[3:] for entry in result.stdout.split('\0') if entry]
-    return 'files of the change are not committed' if any(path != review for path in listed) else None
+    listed = [entry[3:] for entry in result.stdout.split('\0') if entry and entry[3:] != review]
+    more = f' and {len(listed) - 1} more' if len(listed) > 1 else ''
+    return f'files of the change are not committed ({shown(listed[0])}{more})' if listed else None
 
 
 # ------------------------------------------------------------------ exempt paths

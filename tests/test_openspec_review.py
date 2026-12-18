@@ -1244,8 +1244,8 @@ class RoundKindTests(unittest.TestCase):
             git_run(self.repo, 'clean', '-qfd', '--exclude=review.md')
             edit()
             with self.subTest(edit=edit):
-                with self.assertRaisesRegex(LIB.RoundRefused, 'round 2 is a retry, and files of the change are not committed: '
-                                                              'commit the change first'):
+                with self.assertRaisesRegex(LIB.RoundRefused, r'round 2 is a retry, and files of the change are not committed '
+                                                              r'\(.+\): commit the change first'):
                     self.plan(rounds, self.b)
                 self.assertEqual(self.plan(rounds, self.b, full=True).kind, 'pass')
 
@@ -1335,7 +1335,8 @@ class RoundKindTests(unittest.TestCase):
         (self.change / 'design.md').write_text('edited\n')
         plan = self.after(self.approved('pass'))
         self.assertEqual((plan.kind, plan.reason),
-                         ('pass', 'round 1 asked for no change, and files of the change are not committed'))
+                         ('pass', 'round 1 asked for no change, and files of the change are not committed '
+                                  f"({(self.change / 'design.md').relative_to(self.repo)})"))
 
 
 CHECK = SCRIPTS / 'handoff_check.py'
@@ -4268,6 +4269,8 @@ class VerifyTests(VerifyBase):
         rows = self.prompt_lines('retry rows')
         self.assertEqual(rows[0], rows[1])
         self.assertTrue(all(ident in rows[0][0] for ident in idents), rows)
+        self.assertEqual(self.prompt_lines('verify requirements')[:2],
+                         [[f'verify requirements: {HONEST_REQUIREMENT}'], [f'verify requirements: {help_}']])
 
     def test_small_retry_one_prompt(self):
         help_ = 'The tool prints help'
@@ -6113,7 +6116,9 @@ class NarrowTests(VerifyBase):
         self.approve()
         head = self.late('src/a.py')
         (self.change / 'design.md').write_text('edited\n')
-        self.assert_pass(head, 'files of the change are not committed')
+        self.assert_pass(head, f'files of the change are not committed ({self.change.relative_to(self.repo)}/design.md)')
+        (self.change / 'notes.md').write_text('new\n')
+        self.assert_pass(head, 'design.md and 1 more)')
 
     def test_no_changed_file(self):
         self.approve()
@@ -6178,6 +6183,27 @@ class NarrowTests(VerifyBase):
         self.assertEqual((self.table('Rounds')[-1]['kind'], self.lens_row()['disposition']), ('retry', ''))
         self.ok(self.merge_at(self.late('src/a.py'), extra_args=('--full', '--reason', 'read the gap again')))
         self.assertEqual(self.lens_row()['disposition'], 'resolved')
+
+    def plan_round(self, head, envelopes=()):
+        for stale in self.handoff.glob('osr-*.json'):
+            stale.unlink()
+        self.write(*envelopes)
+        self.ok(self.cli(*self.merge_args('plan', head=head)))
+
+    def test_a_plan_check_before_a_retry(self):
+        plans = self.full('plan', head=self.a)
+        approach, = [plan for plan in plans if 'intent' in plan]
+        approach['intent'] = [dict(item, requirements=[self.name('a')]) for item in approach['intent']]
+        self.plan_round(self.a, plans)
+        failed = self.commit()
+        self.ok(self.merge_at(failed, grades=[*self.grades('bcde'), self.grade('a', 'NOT MET', reason='it does nothing')]))
+        fixed = self.late('src/a.py')
+        ident, = [row[0] for row in self.rows() if 'is NOT MET' in row[4]]
+        self.ok(self.triage(ident, 'fixed', '--evidence', fixed))
+        self.plan_round(fixed)
+        # a plan round keeps no grade, so the retry grades nothing and cannot approve
+        self.assertIn('verdict: changes-requested\n', self.ok(self.merge_at(fixed, '')).stdout)
+        self.assertEqual([row['kind'] for row in self.table('Rounds')], ['pass', 'pass', 'check', 'retry'])
 
     def test_a_gap_of_the_narrow_round_closes_in_a_rerun(self):
         self.approve()

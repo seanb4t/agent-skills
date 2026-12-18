@@ -138,7 +138,7 @@ from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
-    scope_words, task_verify_commands, uncommitted, verify_run, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
+    scope_words, shown, task_verify_commands, uncommitted, verify_run, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
 LOW_CONFIDENCE = 0.7
@@ -598,11 +598,6 @@ def names_path(cell_text: str, path: str) -> bool:
 def evidence_places(cell_text: str) -> str:
     """An evidence cell without the quotes of evidence_text(), since a quoted line can mention any file."""
     return re.sub(r' — ".*?"(?=$|; [^"]* — ")', '', cell_text)
-
-
-def shown(path: str) -> str:
-    """PATH for one line of output: a name that holds a line break or a control character as its repr."""
-    return path if path.isprintable() else repr(path)
 
 
 def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowScope:
@@ -1677,8 +1672,10 @@ def merge(args) -> int:
         ctl += proof_row_findings(unproven_rows(matrix, change_root)) if args.phase == 'implementation' else []
         ctl += unasked_rows(envelopes.get(INTENT_LENS), change_root)
         if plan.kind in (RETRY, NARROW) and VERIFY_LENS not in {lens for lens, _, _ in incomplete}:
-            first_round = {'round': round_no, 'kind': NARROW} if plan.kind == NARROW else verify_run([row for row in rounds if row['round'] < round_no])[0]
-            ctl += older_lens_rows(ledger, first_round['round']) if first_round['kind'] == NARROW else []
+            # a plan round can stand between the rounds of one verify run
+            run = verify_run([row for row in rounds if row['round'] < round_no and row['phase'] == args.phase])
+            since = round_no if plan.kind == NARROW else next((row['round'] for row in run[:1] if row['kind'] == NARROW), 0)
+            ctl += older_lens_rows(ledger, since)
     replaced = [row for row in ledger if row['last'] == round_no] if replacing else []
     rows, repeats, next_id = assign(findings + ctl, ledger, round_no, next_id, replaced, held)
     every = bool(agents) and all(envelopes[lens]['status'] == 'ok' for lens in agents)
