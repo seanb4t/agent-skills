@@ -27,6 +27,7 @@
 - Both modes are the same, and they are `100644` or `100755`. A symbolic link or a submodule is no regular file.
 - `path_classes` gives the same classes for both paths, and `docs_only` gives the same answer.
 - No class is in `FIRE`. `classify` first reads the lines of the moved file as added lines, so the classes `shell-network` and `third-party` from a line count too.
+- Neither name is one that Python runs with no import that names it: `conftest.py`, `__init__.py`, `__main__.py`, `sitecustomize.py`, `usercustomize.py`, `setup.py` or a `.pth` file. A move to such a name makes old code run, so the content needs a review again.
 - Both names are UTF-8. Two other names can become one name with the character U+FFFD, and the plan then loses the lines of one file.
 
 Otherwise the rename becomes the entries `D` and `A` that the plan has today. The text of the diff still comes with `--no-renames`, and the plan drops the lines of both paths of a kept rename. So the line classes, the counts and the judge see nothing of it, and each later rule needs no special case.
@@ -36,6 +37,8 @@ The other choice was a mark for a whole change, such as `mechanical: archive`. A
 ### D2: `.openspec.yaml` of a change is a document
 
 `path_classes` returns `{'docs'}` for a file of that name under `openspec/changes/`. OpenSpec reads the file, but it holds the name of a schema, a date and the goal, and the scope agent still reads it. Without this rule, an archive starts impact and security.
+
+The schema in that file decides the review steps of the change, so a branch could pick a schema with no review for its own change. So `security_decision` sends the lines of the file to the judge when the branch changes or deletes it. A new change and a move with the same content, as in an archive, still need no judge.
 
 ### D3: One reader of the diff gives both kinds of lines
 

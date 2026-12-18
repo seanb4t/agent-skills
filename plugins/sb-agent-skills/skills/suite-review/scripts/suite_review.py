@@ -255,6 +255,9 @@ def docs_only(path):
     return parts[0] in ('docs', 'openspec') or (len(parts) == 1 and name.startswith(('README', 'CHANGELOG')))
 
 
+AUTOLOAD = ('conftest.py', '__init__.py', '__main__.py', 'sitecustomize.py', 'usercustomize.py', 'setup.py')
+
+
 def change_record(path):
     """The record file of an OpenSpec change, in progress or in the archive."""
     parts = PurePosixPath(path).parts
@@ -336,12 +339,19 @@ def added(changed, path):
     return [text for sign, text in changed.get(path, []) if sign == '+']
 
 
+def autoloaded(path):
+    """Whether Python runs the file with no import that names it."""
+    name = PurePosixPath(path).name
+    return name in AUTOLOAD or name.endswith('.pth')
+
+
 def only_moved(old, new, modes):
-    """Whether a rename with the same content keeps the regular file mode and the classes of the path, and no
-    document leaves the places that no tool reads. Two names that are not UTF-8 can become one name with U+FFFD, so
-    such a name counts as changed."""
+    """Whether a rename with the same content keeps the regular file mode and the classes of the path, no document
+    leaves the places that no tool reads, and no file moves to or from a name that Python runs on its own. Two names
+    that are not UTF-8 can become one name with U+FFFD, so such a name counts as changed."""
     return (modes[0] == modes[1] and modes[0] in ('100644', '100755') and path_classes(old) == path_classes(new)
-            and docs_only(old) == docs_only(new) and '\ufffd' not in old + new)
+            and docs_only(old) == docs_only(new) and '\ufffd' not in old + new
+            and not autoloaded(old) and not autoloaded(new))
 
 
 def changed_files(root, base):
@@ -557,7 +567,9 @@ def security_decision(files, changed, forced, no_judge, judge=None):
             return True, f'class {cls}: {path}'
     if not files:
         return False, 'skip (no changes)'
-    code = [f for f in files if f['classes'] != ['docs'] or not skipped_document(f['path'])]
+    # OpenSpec picks the schema, and so the review steps, of a change from its record file.
+    code = [f for f in files if f['classes'] != ['docs'] or not skipped_document(f['path'])
+            or (change_record(f['path']) and f['status'] not in 'AR')]
     if not code:
         return False, 'skip (docs only)'
     code = [f for f in code if f['status'] != 'R']

@@ -56,6 +56,10 @@ A change of the commit or the path of a submodule SHALL fire the trigger with th
 ### Requirement: Docs prose alone never fires
 When every changed path is a prose file under `docs/` or `openspec/`, or a README or changelog file with a document extension at the root, and no sensitive class matched, the trigger SHALL NOT fire, and the decision SHALL say `skip (docs only)`. When the other changed files only moved, the decision SHALL say `skip (docs and moved files only)`. A `SKILL.md`, an `AGENTS.md` and a `CLAUDE.md` SHALL have the class `agent-instructions` in each directory, also under `docs/` and `openspec/`.
 
+#### Scenario: A changed record of a change
+- **WHEN** the diff changes only the line `schema:` of `openspec/changes/x/.openspec.yaml`, and the judge answers 0.1
+- **THEN** the trigger does not fire and the reason is `skip (judge p=0.10)`
+
 #### Scenario: Plan update
 - **WHEN** the diff changes only `docs/plans/a-plan.md` and `docs/log.md`
 - **THEN** the trigger does not fire and the reason is `skip (docs only)`

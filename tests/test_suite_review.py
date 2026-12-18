@@ -725,6 +725,34 @@ class MovedFilesTest(PlanBase):
         self.assertEqual([lane['lane'] for lane in result['lanes'] if lane['runs']], ['lint', 'scope'])
         self.assertEqual(self.lane(result, 'security')['reason'], 'skip (docs only)')
 
+    def test_a_changed_record_of_a_change_reaches_the_judge(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        record = 'openspec/changes/x/.openspec.yaml'
+        repo = Repo({record: 'schema: spec-driven-reviewed\n'})
+        repo.commit({record: 'schema: spec-driven\n'})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'skip (judge p=0.10)')
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], f'--- {record}\n-schema: spec-driven-reviewed\n+schema: spec-driven\n')
+        self.assertEqual(self.lane(self.plan(repo, no_judge=True), 'security')['reason'], 'judge off')
+
+    def test_the_record_of_a_new_change_needs_no_judge(self):
+        repo = Repo()
+        repo.commit({'openspec/changes/x/.openspec.yaml': 'schema: spec-driven-reviewed\n',
+                     'openspec/changes/x/proposal.md': 'Why.\n'})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'skip (docs only)')
+        self.assertEqual(self.judge_calls(), [])
+
+    def test_a_move_to_or_from_a_name_that_python_runs_is_no_move(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        for old, new in (('tests/helpers.py', 'tests/conftest.py'), ('pkg/a.py', 'pkg/__init__.py'),
+                         ('tools/a.py', 'sitecustomize.py'), ('tools/b.py', 'setup.py'), ('lib/a.pth', 'lib/b.pth'),
+                         ('pkg/__main__.py', 'pkg/cli.py')):
+            with self.subTest(new):
+                self.judge_log.unlink(missing_ok=True)
+                result = self.plan(self.move(old, new))
+                self.assertEqual(self.files(result), sorted([(new, 'A', None), (old, 'D', None)]))
+                self.assertIn(f'--- {new}\n', ''.join(call['state'] for call in self.judge_calls()))
+
     def test_an_openspec_yaml_in_another_place_is_a_configuration(self):
         repo = Repo()
         repo.commit({'tools/.openspec.yaml': 'a: 1\n'})

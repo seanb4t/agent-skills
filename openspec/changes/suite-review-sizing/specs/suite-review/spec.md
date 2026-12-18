@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A file that only moved has no changed content
-WHEN git reports a rename with the same content, and both paths have the same regular file mode and the same file classes, the plan SHALL list one file with both paths and SHALL count no changed line for it. A file with a sensitive class from its path or its lines, a file with a name that is not UTF-8, or a document that leaves the places where documents are skipped, SHALL NOT count as only moved. The plan lists such a file as one deleted and one added file.
+WHEN git reports a rename with the same content, and both paths have the same regular file mode and the same file classes, the plan SHALL list one file with both paths and SHALL count no changed line for it. The plan SHALL list each of these as a deleted and an added file: a file with a sensitive class, a name that is not UTF-8, a move to or from a name that Python runs on its own, and a document that leaves the places where documents are skipped.
 
 #### Scenario: Moved module
 - **WHEN** a branch only moves `src/a.py` to `lib/a.py` with the same content
@@ -24,6 +24,10 @@ WHEN git reports a rename with the same content, and both paths have the same re
 #### Scenario: A move that makes a file executable
 - **WHEN** a branch moves `src/a.py` to `lib/a.py` and makes it executable
 - **THEN** the plan lists a deleted file and an added file
+
+#### Scenario: A move to a name that Python runs
+- **WHEN** a branch moves `tests/helpers.py` to `tests/conftest.py` with the same content
+- **THEN** the plan lists a deleted and an added file, and the judge receives the lines of `tests/conftest.py`
 
 #### Scenario: A moved hook
 - **WHEN** a branch moves `.claude/hooks/a.py` to `.claude/hooks/b.py` with the same content
@@ -69,11 +73,19 @@ The plan SHALL read the changed lines of each text file, whatever the diff attri
 - **THEN** the judge receives the path of the file and the text `binary content not shown`, and no content
 
 ### Requirement: The record file of a change is a document
-The plan SHALL give the file `.openspec.yaml` under `openspec/changes/` the class `docs` and no other class. A file with that name in another place SHALL keep its other classes.
+The plan SHALL give the file `.openspec.yaml` under `openspec/changes/` the class `docs` and no other class. A file with that name in another place SHALL keep its other classes. OpenSpec reads the schema of a change, and so its review steps, from that file. So when a branch changes or deletes the file of a change, and does not only move it, the judge SHALL receive its lines like the lines of code.
 
 #### Scenario: Archive of a change
 - **WHEN** a branch moves each file of `openspec/changes/x/`, with its `.openspec.yaml`, to `openspec/changes/archive/2026-01-01-x/` and edits a spec under `openspec/specs/`
 - **THEN** the plan runs lint and scope, and skips impact, quality and security
+
+#### Scenario: A changed schema
+- **WHEN** a branch changes the line `schema: spec-driven-reviewed` of `openspec/changes/x/.openspec.yaml` to `schema: spec-driven`
+- **THEN** the judge receives the removed and the added line
+
+#### Scenario: A new change
+- **WHEN** a branch adds `openspec/changes/x/.openspec.yaml` and `openspec/changes/x/proposal.md`
+- **THEN** the judge receives nothing, and the reason is `skip (docs only)`
 
 #### Scenario: The same name in another place
 - **WHEN** a branch adds `tools/.openspec.yaml`
