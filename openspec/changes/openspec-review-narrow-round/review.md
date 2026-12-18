@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-18T17:19:22+00:00
-head: 05381e44888e9fab0ef9315b8df218f6c032f61a
-round: 6
+reviewed_at: 2026-12-18T17:35:39+00:00
+head: 628fb3987c1eb48c0a8a6cd2f71405e8cb215f10
+round: 7
 next_id: 26
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,9 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-22 | verify | blocker | in-change | the requirement 'A round that cannot be narrow is a pass' is PARTIAL: Each scenario has a test that passes, and the reason names the file, an uncommitted one included. But the scenario `A quote that mentions a file` says that a round is a pass when `only the quoted line of one evidence item holds that path`. With the quoted line `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'` and a change of src/util.py, the round is narrow (ver-1, the same defect as in the first requirement). | review > requirement — "A round that cannot be narrow is a pass" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
-| R-24 | verify | blocker | in-change | A quoted line can still name a file when the quote itself holds the separator of an evidence cell. With the item src/b.py:1 and the quote `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'`, evidence_places() ends the quote at the inner `"x"` and returns `src/b.py:1; src/util.py:2`. A later commit that changes src/util.py, which no requirement names, then gives a narrow round on B and not a pass that names src/util.py. | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:600 — "return re.sub(r' — ".*?"(?=$\|; [^"]* — ")', '', cell_text)" | In evidence_text(), change the separator ` — "` inside the quoted text, for example to ` - "`, so that only a real item holds it. Add a test whose quoted line holds a rendered evidence cell with a path that no requirement names, and assert a pass. |  | severity? should-fix 0.68 | wrong-behaviour |
-| R-25 | verify | blocker | in-change | the requirement 'A round after an approval grades what changed' is PARTIAL: Each scenario holds and has a test that fails without its behavior. But the requirement says `A quoted line of the evidence SHALL not name a file.` If the evidence of B quotes the line `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'`, evidence_places() leaves `src/util.py:2` in the cell, so the quote names src/util.py (ver-1). The input is rare: the quoted line must itself hold a rendered evidence cell. | review > requirement — "A round after an approval grades what changed" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
+| R-22 | verify | blocker | in-change | the requirement 'A round that cannot be narrow is a pass' is PARTIAL: Each scenario has a test, and the line now names an uncommitted file. But the requirement says `IF one changed file does not show which requirements to grade again`, the round SHALL be a pass. With the recorded cell `src/b.py:1 — "see src/util.py — "x""` of the version on main, a change of src/util.py, which only the quote mentions, gives a narrow round (ver-1). | review > requirement — "A round that cannot be narrow is a pass" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
+| R-24 | verify | blocker | in-change | The fix of R-24 holds only for a cell that the new evidence_text() wrote. The version on main writes a quote unchanged, and a narrow round reads such records after an upgrade. With the recorded cell `src/b.py:1 — "see src/util.py — "x""`, evidence_places() finds no end for the first quote and returns `src/b.py:1 — "see src/util.py`. A commit that changes src/util.py, which no requirement names, then gives a narrow round on B and not a pass that names src/util.py. The cell of R-24 in an old record also still names src/util.py. | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:601 — "return re.sub(r' — "(?:(?! — ").)*"(?=$\|; )', '', cell_text)" | In narrow_scope(), make the round a pass when the text that evidence_places() returns still holds the separator ` — "`, and test it with a hand-written old cell. Or, if the operator accepts the case, list a record of an earlier plugin version whose quote holds the separator under `## Not covered` of design.md. | regression | severity? should-fix 0.63 | unmet-requirement |
+| R-25 | verify | blocker | in-change | the requirement 'A round after an approval grades what changed' is PARTIAL: Each scenario holds and has a test that fails without its behavior. But the requirement says `A quoted line of the evidence SHALL not name a file.` In a review.md that the version on main wrote, the cell `src/b.py:1 — "see src/util.py — "x""` still names src/util.py after evidence_places() (ver-1). A cell that the new merge writes is correct. | review > requirement — "A round after an approval grades what changed" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
 
 ## Repeats
 
@@ -29,7 +29,11 @@ None.
 
 ## Accepted
 
-None.
+| id | severity | disposition | reason | ticket |
+|---|---|---|---|---|
+| R-22 | blocker | accepted | Only a review.md that the version on main wrote can hold such a quote. Some of these old cells look exactly like two real items, so no rule can find them all. The test runs and the limit of two narrow rounds bound the error. |  |
+| R-24 | blocker | accepted | Only a review.md that the version on main wrote can hold such a quote. Some of these old cells look exactly like two real items, so no rule can find them all. The test runs and the limit of two narrow rounds bound the error. |  |
+| R-25 | blocker | accepted | Only a review.md that the version on main wrote can hold such a quote. Some of these old cells look exactly like two real items, so no rule can find them all. The test runs and the limit of two narrow rounds bound the error. |  |
 
 ## Rounds
 
@@ -41,6 +45,7 @@ None.
 | 4 | implementation | pass | 44d7c426ee6bd8cb7ceb38d2da5b7e8e6ec164b2 | bc60a91d66e6a15dfe868f4acc240cfb19ae42bf796617eddf9dfb1058576eea | 1313a24ab45c | changes-requested | 11 | 0 | 0 | 12 |  |
 | 5 | plan | check | 3cf3c10b25f7d771467ec6a2d6833adebce47bfd | aeda9f2890e6e05db1d82c8260ac05ff6f74da71d6e869203958537a0bf19fb8 | d6084b6cb5a8 | approve | 0 | 0 | 0 | 0 |  |
 | 6 | implementation | pass | 05381e44888e9fab0ef9315b8df218f6c032f61a | aeda9f2890e6e05db1d82c8260ac05ff6f74da71d6e869203958537a0bf19fb8 | d6084b6cb5a8 | changes-requested | 2 | 0 | 1 | 10 |  |
+| 7 | implementation | retry | 628fb3987c1eb48c0a8a6cd2f71405e8cb215f10 | aeda9f2890e6e05db1d82c8260ac05ff6f74da71d6e869203958537a0bf19fb8 | d6084b6cb5a8 | changes-requested | 0 | 0 | 3 | 0 |  |
 
 ## Judge
 
@@ -51,8 +56,8 @@ judge: 2 questions, 0.000 USD
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
 | An ungraded requirement adds one row | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1038 — "add('ctl-ungraded', VERIFY_LENS, 'should-fix' if kind == PASS else 'blocker', 'ungraded',"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:979 — "needed[scenario] = needed.get(scenario, 0) + (block.name not in ungraded)"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:702 — "stays = (lambda row: row['requirement'] not in asked) if plan.kind == NARROW else"; tests/test_openspec_review.py:6135 — "self.assertEqual((row['severity'], row['disposition']), ('blocker', ''))"; tests/test_openspec_review.py:4400 — "self.assertEqual([(row[2], row[-1]) for row in ungraded], [('should-fix', '')])"; tests/test_openspec_review.py:4613 — "if 'ungraded' in row[4] and self.HELP in row[4]], ['blocker'])" |  | 6 |
-| A round after an approval grades what changed | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:651 — "return {block.name for block in blocks if not tested.isdisjoint(block.scenarios) or names_path(places.get(block.name, ''"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:664 — "asked \|= {block.name for block in blocks if grades.get(block.name, {}).get('grade') != 'MET'}"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:600 — "return re.sub(r' — ".*?"(?=$\|; [^"]* — ")', '', cell_text)"; tests/test_openspec_review.py:5906 — "self.assertEqual(self.graded_in(), {'a': '1', 'b': '2', 'c': '1', 'd': '1', 'e': '1'})" | Each scenario holds and has a test that fails without its behavior. But the requirement says `A quoted line of the evidence SHALL not name a file.` If the evidence of B quotes the line `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'`, evidence_places() leaves `src/util.py:2` in the cell, so the quote names src/util.py (ver-1). The input is rare: the quoted line must itself hold a rendered evidence cell. | 6 |
-| A round that cannot be narrow is a pass | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:662 — "return NarrowScope(reason=f'no requirement names the changed file {shown(path)}')"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:994 — "return f'files of the change are not committed ({shown(listed[0])}{more})' if listed else None"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:600 — "return re.sub(r' — ".*?"(?=$\|; [^"]* — ")', '', cell_text)"; tests/test_openspec_review.py:6008 — "self.assert_pass(self.late('src/util.py'), 'no requirement names the changed file src/util.py')" | Each scenario has a test that passes, and the reason names the file, an uncommitted one included. But the scenario `A quote that mentions a file` says that a round is a pass when `only the quoted line of one evidence item holds that path`. With the quoted line `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'` and a change of src/util.py, the round is narrow (ver-1, the same defect as in the first requirement). | 6 |
+| A round after an approval grades what changed | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:652 — "return {block.name for block in blocks if not tested.isdisjoint(block.scenarios) or names_path(places.get(block.name, ''"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:665 — "asked \|= {block.name for block in blocks if grades.get(block.name, {}).get('grade') != 'MET'}"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1377 — "return dataclasses.replace(make(NARROW, scope.line()), scope=scope)"; tests/test_openspec_review.py:5902 — "self.assert_narrow(head, 'b', 'tests/test_b.py')"; tests/test_openspec_review.py:6021 — "self.assertEqual(MERGE_MODULE.evidence_places(cell), 'src/b.py:1; src/c.py:2')" | Each scenario holds and has a test that fails without its behavior. But the requirement says `A quoted line of the evidence SHALL not name a file.` In a review.md that the version on main wrote, the cell `src/b.py:1 — "see src/util.py — "x""` still names src/util.py after evidence_places() (ver-1). A cell that the new merge writes is correct. | 7 |
+| A round that cannot be narrow is a pass | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:663 — "return NarrowScope(reason=f'no requirement names the changed file {shown(path)}')"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:994 — "return f'files of the change are not committed ({shown(listed[0])}{more})' if listed else None"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1376 — "return make(PASS, f'{before}, and {scope.reason}')"; tests/test_openspec_review.py:6008 — "self.assert_pass(self.late('src/util.py'), 'no requirement names the changed file src/util.py')"; tests/test_openspec_review.py:6128 — "self.assert_pass(head, f'files of the change are not committed ({self.change.relative_to(self.repo)}/design.md)')" | Each scenario has a test, and the line now names an uncommitted file. But the requirement says `IF one changed file does not show which requirements to grade again`, the round SHALL be a pass. With the recorded cell `src/b.py:1 — "see src/util.py — "x""` of the version on main, a change of src/util.py, which only the quote mentions, gives a narrow round (ver-1). | 7 |
 | Two narrow rounds lead to a pass | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1371 — "if len(narrow_rounds(earlier)) >= NARROW_CAP:"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1308 — "since = itertools.takewhile(lambda row: row['kind'] not in (PASS, 'full'), reversed(earlier))"; tests/test_openspec_review.py:1309 — "('pass', 'round 3 asked for no change, and 2 narrow rounds since the latest pass are the limit'))" |  | 6 |
 | A narrow round keeps no old result of what it grades | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:493 — "return [row for row in rows if asked.isdisjoint(owners.get(row['scenario'], []))] + graded, [], [], outside"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:702 — "stays = (lambda row: row['requirement'] not in asked) if plan.kind == NARROW else \\"; tests/test_openspec_review.py:6133 — "self.assertEqual([row['grade'] for row in self.requirements().values()], ['not graded', 'MET', 'MET', 'MET', 'MET'])"; tests/test_openspec_review.py:6145 — "self.assertEqual((row['status'], row['covered by'], row['added']), ('missing', '', '2'))" |  | 6 |
 | A narrow round rests on new test runs | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1640 — "rows_of_round, _, _, outside = retry_matrix(text, verify, change_root, plan)"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:550 — "for command in verify_commands_of(task.body) if command not in ran]"; tests/test_openspec_review.py:6229 — "self.assertEqual(self.scenario('Does B')['verified'], 'not-run')"; tests/test_openspec_review.py:6235 — "self.assertEqual(self.review(), before)" |  | 6 |
@@ -75,30 +80,6 @@ judge: 2 questions, 0.000 USD
 | A graded requirement with a missing row | tests/test_openspec_review.py: VerifyTests.test_graded_missing_row_absent | covered | pass | 6 |
 | Decide on an ungraded row | tests/test_openspec_review.py: VerifyTests.test_decide_ungraded_log | covered | pass | 6 |
 | A requirement that a narrow round leaves out | tests/test_openspec_review.py: NarrowTests.test_a_requirement_that_the_agent_leaves_out | covered | pass | 6 |
-| One late test case | tests/test_openspec_review.py: NarrowTests.test_one_late_test_case | covered | pass | 6 |
-| A file that two requirements name | tests/test_openspec_review.py: NarrowTests.test_a_file_that_two_requirements_name | covered | pass | 6 |
-| A deleted file | tests/test_openspec_review.py: NarrowTests.test_a_deleted_file | covered | pass | 6 |
-| A requirement with no grade | tests/test_openspec_review.py: NarrowTests.test_a_requirement_with_no_grade | covered | pass | 6 |
-| A shared scenario name | tests/test_openspec_review.py: NarrowTests.test_a_shared_scenario_name | covered | pass | 6 |
-| A chain of shared names | tests/test_openspec_review.py: NarrowTests.test_a_chain_of_shared_names | covered | pass | 6 |
-| The approval came from a retry | tests/test_openspec_review.py: NarrowTests.test_the_approval_came_from_a_retry | covered | pass | 6 |
-| A new file mode | tests/test_openspec_review.py: NarrowTests.test_a_new_file_mode | covered | pass | 6 |
-| A cited file that the change never edited | tests/test_openspec_review.py: NarrowTests.test_a_cited_file_that_the_change_never_edited | covered | pass | 6 |
-| A file that no requirement names | tests/test_openspec_review.py: NarrowTests.test_a_file_that_no_requirement_names | covered | pass | 6 |
-| One named file and one other file | tests/test_openspec_review.py: NarrowTests.test_one_named_file_and_one_other_file | covered | pass | 6 |
-| A path that ends like another path | tests/test_openspec_review.py: NarrowTests.test_a_path_that_ends_like_another_path, NarrowTests.test_names_path | covered | pass | 6 |
-| A quote that mentions a file | tests/test_openspec_review.py: NarrowTests.test_a_quote_that_mentions_a_file | covered | pass | 6 |
-| A file name with a line break | tests/test_openspec_review.py: NarrowTests.test_a_line_break_in_a_file_name | covered | pass | 6 |
-| The head of the round before is gone | tests/test_openspec_review.py: NarrowTests.test_a_head_that_is_gone | covered | pass | 6 |
-| The operator asks for a pass | tests/test_openspec_review.py: NarrowTests.test_the_operator_asks_for_a_pass | covered | pass | 6 |
-| A new file | tests/test_openspec_review.py: NarrowTests.test_a_new_file | covered | pass | 6 |
-| A text edit of the proposal | tests/test_openspec_review.py: NarrowTests.test_a_text_edit_of_the_proposal | covered | pass | 6 |
-| A checkbox mark | tests/test_openspec_review.py: NarrowTests.test_a_checkbox_mark | covered | pass | 6 |
-| The delta specs changed | tests/test_openspec_review.py: NarrowTests.test_the_delta_specs_changed | covered | pass | 6 |
-| A wrong base | tests/test_openspec_review.py: NarrowTests.test_a_wrong_base | covered | pass | 6 |
-| A record with no reviewed files | tests/test_openspec_review.py: NarrowTests.test_a_record_with_no_reviewed_files | covered | pass | 6 |
-| A change that is not committed | tests/test_openspec_review.py: NarrowTests.test_a_change_that_is_not_committed | covered | pass | 6 |
-| No changed file | tests/test_openspec_review.py: NarrowTests.test_no_changed_file | covered | pass | 6 |
 | A second late commit | tests/test_openspec_review.py: RoundKindTests.test_narrow_a_second_late_commit | covered | pass | 6 |
 | A third late commit | tests/test_openspec_review.py: RoundKindTests.test_narrow_a_third_late_commit | covered | pass | 6 |
 | A retry between two narrow rounds | tests/test_openspec_review.py: RoundKindTests.test_narrow_the_limit_counts_across_a_retry | covered | pass | 6 |
@@ -129,6 +110,30 @@ judge: 2 questions, 0.000 USD
 | A gap row beside a real row | tests/test_openspec_review.py: VerifyTests.test_gap_row_beside_real_row | covered | pass | 6 |
 | The rows a batch reads | tests/test_openspec_review.py: VerifyTests.test_retry_rows_batch_shared | covered | pass | 6 |
 | Batch prompts keep the shared line | tests/test_openspec_review.py: VerifyTests.test_retry_rows_batch_shared | covered | pass | 6 |
+| One late test case | tests/test_openspec_review.py: NarrowTests.test_one_late_test_case | covered | pass | 7 |
+| A file that two requirements name | tests/test_openspec_review.py: NarrowTests.test_a_file_that_two_requirements_name | covered | pass | 7 |
+| A deleted file | tests/test_openspec_review.py: NarrowTests.test_a_deleted_file | covered | pass | 7 |
+| A requirement with no grade | tests/test_openspec_review.py: NarrowTests.test_a_requirement_with_no_grade | covered | pass | 7 |
+| A shared scenario name | tests/test_openspec_review.py: NarrowTests.test_a_shared_scenario_name | covered | pass | 7 |
+| A chain of shared names | tests/test_openspec_review.py: NarrowTests.test_a_chain_of_shared_names | covered | pass | 7 |
+| The approval came from a retry | tests/test_openspec_review.py: NarrowTests.test_the_approval_came_from_a_retry | covered | pass | 7 |
+| A new file mode | tests/test_openspec_review.py: NarrowTests.test_a_new_file_mode | covered | pass | 7 |
+| A cited file that the change never edited | tests/test_openspec_review.py: NarrowTests.test_a_cited_file_that_the_change_never_edited | covered | pass | 7 |
+| A file that no requirement names | tests/test_openspec_review.py: NarrowTests.test_a_file_that_no_requirement_names | covered | pass | 7 |
+| One named file and one other file | tests/test_openspec_review.py: NarrowTests.test_one_named_file_and_one_other_file | covered | pass | 7 |
+| A path that ends like another path | tests/test_openspec_review.py: NarrowTests.test_a_path_that_ends_like_another_path; tests/test_openspec_review.py: NarrowTests.test_names_path | covered | pass | 7 |
+| A quote that mentions a file | tests/test_openspec_review.py: NarrowTests.test_a_quote_that_mentions_a_file | covered | pass | 7 |
+| A file name with a line break | tests/test_openspec_review.py: NarrowTests.test_a_line_break_in_a_file_name | covered | pass | 7 |
+| The head of the round before is gone | tests/test_openspec_review.py: NarrowTests.test_a_head_that_is_gone | covered | pass | 7 |
+| The operator asks for a pass | tests/test_openspec_review.py: NarrowTests.test_the_operator_asks_for_a_pass | covered | pass | 7 |
+| A new file | tests/test_openspec_review.py: NarrowTests.test_a_new_file | covered | pass | 7 |
+| A text edit of the proposal | tests/test_openspec_review.py: NarrowTests.test_a_text_edit_of_the_proposal | covered | pass | 7 |
+| A checkbox mark | tests/test_openspec_review.py: NarrowTests.test_a_checkbox_mark | covered | pass | 7 |
+| The delta specs changed | tests/test_openspec_review.py: NarrowTests.test_the_delta_specs_changed | covered | pass | 7 |
+| A wrong base | tests/test_openspec_review.py: NarrowTests.test_a_wrong_base | covered | pass | 7 |
+| A record with no reviewed files | tests/test_openspec_review.py: NarrowTests.test_a_record_with_no_reviewed_files | covered | pass | 7 |
+| A change that is not committed | tests/test_openspec_review.py: NarrowTests.test_a_change_that_is_not_committed | covered | pass | 7 |
+| No changed file | tests/test_openspec_review.py: NarrowTests.test_no_changed_file | covered | pass | 7 |
 
 ### Not run
 
@@ -136,72 +141,72 @@ None.
 
 ## Verification runs
 
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests` (round 6)
-- exit 0: `mise run test tests/test_suite_agents.py` (round 6)
-- exit 0: `mise run lint` (round 6)
-- exit 0: `mise run check` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_chain_of_shared_names` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_change_that_is_not_committed` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_checkbox_mark` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_cited_file_that_the_change_never_edited` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_deleted_file` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_file_that_no_requirement_names` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_file_that_two_requirements_name` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_gap_of_the_narrow_round_closes_in_a_rerun` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_gap_of_the_pass_stays_open` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_head_that_is_gone` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_kept_requirement_whose_test_did_not_run` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_kept_requirement_whose_test_now_fails` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_line_break_in_a_file_name` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_matrix_row_outside_the_round` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_file` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_file_mode` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_path_that_ends_like_another_path` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_quote_that_mentions_a_file` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_record_with_no_reviewed_files` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_requirement_that_the_agent_leaves_out` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_requirement_with_no_grade` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_rerun_after_a_partial_envelope` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_second_merge_at_the_same_head` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_shared_scenario_name` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_task_command_that_did_not_run` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_task_command_that_the_secret_filter_hides` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_task_that_names_the_phrase` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_test_that_the_late_commit_removed` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_text_edit_of_the_proposal` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_wrong_base` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_names_path` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_no_changed_file` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_late_test_case` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_named_file_and_one_other_file` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_approval_came_from_a_retry` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_command_of_a_proof_task` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_delta_specs_changed` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_operator_asks_for_a_pass` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_two_task_commands_that_the_secret_filter_hides` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_a_second_late_commit` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_a_third_late_commit` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_after_the_new_pass` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_rerun_and_a_fix_that_is_not_committed` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_starts_a_count_of_retries` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_the_limit_counts_across_a_retry` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_round_kind_third_failure_escalates` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_ctl_ungraded` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_decide_ungraded_log` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_gap_row_beside_real_row` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_gap_row_old_record` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_gap_rows_in_prior` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_graded_missing_row_absent` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_lens_row_blocked_after_partial` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_lens_row_in_prior` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_lens_row_resolved` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_lens_row_stays_open` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_partial_retry_keeps_failing_grade` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_retry_rows_batch_shared` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_third_failure_escalates` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_ungraded_from_earlier_round` (round 6)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_ungraded_no_absent` (round 6)
+- exit 0: `mise run check` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests` (round 7)
+- exit 0: `mise run test tests/test_suite_agents.py` (round 7)
+- exit 0: `mise run lint` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_chain_of_shared_names` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_change_that_is_not_committed` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_checkbox_mark` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_cited_file_that_the_change_never_edited` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_deleted_file` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_file_that_no_requirement_names` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_file_that_two_requirements_name` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_gap_of_the_narrow_round_closes_in_a_rerun` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_gap_of_the_pass_stays_open` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_head_that_is_gone` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_kept_requirement_whose_test_did_not_run` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_kept_requirement_whose_test_now_fails` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_line_break_in_a_file_name` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_matrix_row_outside_the_round` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_file` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_file_mode` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_path_that_ends_like_another_path` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_quote_that_mentions_a_file` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_record_with_no_reviewed_files` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_requirement_that_the_agent_leaves_out` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_requirement_with_no_grade` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_rerun_after_a_partial_envelope` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_second_merge_at_the_same_head` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_shared_scenario_name` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_task_command_that_did_not_run` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_task_command_that_the_secret_filter_hides` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_task_that_names_the_phrase` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_test_that_the_late_commit_removed` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_text_edit_of_the_proposal` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_wrong_base` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_names_path` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_no_changed_file` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_late_test_case` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_named_file_and_one_other_file` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_approval_came_from_a_retry` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_command_of_a_proof_task` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_delta_specs_changed` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_operator_asks_for_a_pass` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_two_task_commands_that_the_secret_filter_hides` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_a_second_late_commit` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_a_third_late_commit` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_after_the_new_pass` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_rerun_and_a_fix_that_is_not_committed` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_starts_a_count_of_retries` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_the_limit_counts_across_a_retry` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_round_kind_third_failure_escalates` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_ctl_ungraded` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_decide_ungraded_log` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_gap_row_beside_real_row` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_gap_row_old_record` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_gap_rows_in_prior` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_graded_missing_row_absent` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_lens_row_blocked_after_partial` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_lens_row_in_prior` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_lens_row_resolved` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_lens_row_stays_open` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_partial_retry_keeps_failing_grade` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_retry_rows_batch_shared` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_third_failure_escalates` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_ungraded_from_earlier_round` (round 7)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_ungraded_no_absent` (round 7)
 
 ## Dropped
 
@@ -209,12 +214,10 @@ None.
 
 ## Lens notes
 
-- verify: The ten read checks of tasks 3.1 and 3.2 hold at the head, and apply.json lists no open task.
-- verify: No test plans a plan check between a narrow round and its retry with an older open ctl-lens row. The merge filters the rounds by phase there, so the code handles it.
-- verify: ver-1 comes from a trace of the regular expression by hand. No test was run. The input is rare: the quoted line must itself hold the text of an evidence cell, as line 6011 of tests/test_openspec_review.py does. Both PARTIAL grades rest on this one defect.
-- verify: R-20, R-21 and R-22 are gone at the head: the line names an uncommitted file, the delta spec leaves a delta spec out of the naming rule, and the merge of a retry filters the rounds by phase.
-- verify: The escalation after a narrow round is proved in two parts: RoundKindTests.test_narrow_starts_a_count_of_retries proves that the count starts at the narrow round, and VerifyTests.test_third_failure_escalates proves the escalation after a pass. No single test merges a narrow round and two failed retries.
-- verify: The fixes of R-21 and R-23 are present at the head: the merge filters the rounds by phase before verify_run(), and the scenario 'The rows a batch reads' has a test of the prior step. The six tests of R-14 to R-19 are gone.
+- verify: For a cell that the new evidence_text() writes, the fix of R-24 holds: the quote can no longer hold the separator, and test_a_quote_that_holds_an_evidence_cell asserts two such quotes against literal text.
+- verify: The case of ver-1 is rare. A search of the archived review.md files of this repository found no Requirements row whose quote holds the separator.
+- verify: The defect that R-22 first named is gone: uncommitted() names the file, and test_a_change_that_is_not_committed asserts it. The requirement stays PARTIAL for ver-1 alone.
+- verify: unlisted-edge: names_path() lets a space stand before a path, so a cell that cites `my a.py:1` also names a changed file `a.py`. The `covered by` cell is free text, where a space before a path is normal.
 
 ## Ledger
 
@@ -241,10 +244,10 @@ None.
 | R-19 | 4 | 6 | blocker | in-change | false-test | ["path","tests/test_suite_agents.py",353] | resolved | resolved in round 6 from fixed 44ec19725e3897a4e5450c4af61b72ddf48dd998 | 4 |  |  | ver-1.7: The changed test test_gap_rows_skill asserts only that a section of SKILL.md holds some text, and runs no code of the project.; ver-3.4: The changed test_gap_rows_skill only checks that SKILL.md holds sentences about the gap rows. It runs no code of the project. |
 | R-20 | 4 | 6 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py",988] | resolved | resolved in round 6 from fixed 448365fe160680f219c055cd6df1a912e69a0d62 | 4 |  | severity? should-fix 0.73 | Two reasons that round_plan gives itself never name the file. With one uncommitted edit of design.md the line says only `files of the change are not committed`, and with one changed delta spec it says only `the delta specs changed`. The requirement says that the line names the file when one file is the reason. |
 | R-21 | 4 | 6 | should-fix | in-change | wrong-behaviour | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py",1680] | resolved | resolved in round 6 from fixed 448365fe160680f219c055cd6df1a912e69a0d62 | 4 |  | severity? blocker 0.80 | ver-2.2: The merge of a retry crashes with an IndexError when a plan check ran between the failed implementation round and the retry. The merge gives verify_run() the rounds of both phases, verify_run() returns [] at the kind `check`, and the merge then takes [0]. round_plan() filters the rounds by phase first, so it does plan a retry here. A plan pass in between is read as the start of the run.; ver-3.1: The merge of a retry crashes with an IndexError when a plan round stands between the verify run and the retry. The new line passes the rounds of both phases to verify_run(), which returns [] at a plan check, and then takes [0]. round_plan() filters by phase first, so it does plan that retry. |
-| R-22 | 4 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A round that cannot be narrow is a pass"] |  | regressed from fixed 448365fe160680f219c055cd6df1a912e69a0d62 | 4 |  |  | the requirement 'A round that cannot be narrow is a pass' is PARTIAL: Each case gives a pass, and each scenario has a test. But the requirement says `If one file is the reason, the line SHALL name it.` With one uncommitted edit of design.md, the line says only `files of the change are not committed` and names no file. With one changed delta spec, it says only `the delta specs changed`. |
+| R-22 | 4 | 7 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A round that cannot be narrow is a pass"] | accepted | ticket: none; reason: Only a review.md that the version on main wrote can hold such a quote. Some of these old cells look exactly like two real items, so no rule can find them all. The test runs and the limit of two narrow rounds bound the error. | 6 | operator override |  | the requirement 'A round that cannot be narrow is a pass' is PARTIAL: Each case gives a pass, and each scenario has a test. But the requirement says `If one file is the reason, the line SHALL name it.` With one uncommitted edit of design.md, the line says only `files of the change are not committed` and names no file. With one changed delta spec, it says only `the delta specs changed`. |
 | R-23 | 4 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A verify batch of a retry reads only its own fixed rows"] | resolved | resolved in round 6 from fixed 44ec19725e3897a4e5450c4af61b72ddf48dd998 | 4 |  |  | the requirement 'A verify batch of a retry reads only its own fixed rows' is PARTIAL: The body and the prior step do what the requirement states. The scenario 'The rows a batch reads' has one test, test_retry_rows_batch_body, which only checks that a document holds text (ver-2), so no test of project code proves it. |
-| R-24 | 6 | 6 | blocker | in-change | wrong-behaviour | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py",600] |  |  |  |  | severity? should-fix 0.68 | A quoted line can still name a file when the quote itself holds the separator of an evidence cell. With the item src/b.py:1 and the quote `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'`, evidence_places() ends the quote at the inner `"x"` and returns `src/b.py:1; src/util.py:2`. A later commit that changes src/util.py, which no requirement names, then gives a narrow round on B and not a pass that names src/util.py. |
-| R-25 | 6 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A round after an approval grades what changed"] |  |  |  |  |  | the requirement 'A round after an approval grades what changed' is PARTIAL: Each scenario holds and has a test that fails without its behavior. But the requirement says `A quoted line of the evidence SHALL not name a file.` If the evidence of B quotes the line `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'`, evidence_places() leaves `src/util.py:2` in the cell, so the quote names src/util.py (ver-1). The input is rare: the quoted line must itself hold a rendered evidence cell. |
+| R-24 | 6 | 7 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py",600] | accepted | ticket: none; reason: Only a review.md that the version on main wrote can hold such a quote. Some of these old cells look exactly like two real items, so no rule can find them all. The test runs and the limit of two narrow rounds bound the error. | 6 | operator override | severity? should-fix 0.63 | A quoted line can still name a file when the quote itself holds the separator of an evidence cell. With the item src/b.py:1 and the quote `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'`, evidence_places() ends the quote at the inner `"x"` and returns `src/b.py:1; src/util.py:2`. A later commit that changes src/util.py, which no requirement names, then gives a narrow round on B and not a pass that names src/util.py. |
+| R-25 | 6 | 7 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A round after an approval grades what changed"] | accepted | ticket: none; reason: Only a review.md that the version on main wrote can hold such a quote. Some of these old cells look exactly like two real items, so no rule can find them all. The test runs and the limit of two narrow rounds bound the error. | 6 | operator override |  | the requirement 'A round after an approval grades what changed' is PARTIAL: Each scenario holds and has a test that fails without its behavior. But the requirement says `A quoted line of the evidence SHALL not name a file.` If the evidence of B quotes the line `cell = 'a.py:1 — "x"; src/util.py:2 — "y"'`, evidence_places() leaves `src/util.py:2` in the cell, so the quote names src/util.py (ver-1). The input is rare: the quoted line must itself hold a rendered evidence cell. |
 
 ## Reviewed files
 
@@ -271,9 +274,9 @@ None.
 | plugins/sb-agent-skills/skills/openspec-review/SKILL.md | 856ebc58ce31c0ee46ff6961f75f06afd41357bf | sha256:2ea022d9a6c50dfcb30e8c20e0eca8489b51c4a9f61e4080478271a33cb20256 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py | 25f87f596d2c21b2af193a5422f27431444d7ce6 | sha256:8db8fe9309532a0e34c3f58bcd85599c5426239c5313ea40f48cbfc3bb6d6b80 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/review_handoff_schema.json | 29e895e4b424f6850aab1e7268510f3578532759 | sha256:59a57e18c3e0f872180b965d765b75bb28f9132a716595d31e76e0e5dd4af768 |
-| plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py | 08857d255b16120dbef5053b822bf477abed1f35 | sha256:425c5408dd0eb28a03cb67fceb51add8265b11f94bf9736b939aade90c58ea68 |
+| plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py | 3e36a854d2782dfc9a32d3d11c398f27d37d8fb7 | sha256:366551c7df0f7160f6f4a66c908580517ca29d21fa914f64d06511df59da0112 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/spec_check.py | 2ea423e300793aaaf0f7557942a4e7b79f4c30b4 | sha256:8e65991a8223d7616fe8a068939429da22a27c3790623f53a0b2e64eae0261f1 |
-| tests/test_openspec_review.py | 547bebe4a259423b4746d90f0cd75a3b5b2fc33b | sha256:676ae213f8e85de34bbf0ae8eb73511f6001e7587866523a81b25f6694190ed4 |
+| tests/test_openspec_review.py | 9eeffb854a7e3a7165170e9965278f3c007c0cc2 | sha256:b695fa6913b8300aa72fb889ec6cd756be452e71607406255d0f3ef60c5af094 |
 | tests/test_spec_check.py | b84cf7d4b65eb566ce9377f280ec1dd5f6b22014 | sha256:afa0000ba2122e5e165fdeea0b6f45813a49fad67a0849f763732e3503e27550 |
 | tests/test_suite_agents.py | 6f3d52562f369ac9bc7a805dfe91ba17ab886440 | sha256:6463eb413785486a3d483abd43c7051b2013a870454869035351b494a7b26da6 |
 
