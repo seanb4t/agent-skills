@@ -1,0 +1,5 @@
+schema: spec-driven-reviewed
+created: 2026-12-18
+goal: "From issue 87: The session learns during the review that an envelope was
+  not tested, and why. The agent cannot write the prompt file itself, so the
+  message must reach the session that starts the agents."
