@@ -38,7 +38,7 @@ WHEN git reports a rename with the same content, and both paths have the same re
 - **THEN** the plan lists a deleted file and an added file, and counts each line of both
 
 ### Requirement: No setting hides a changed line from the plan
-The plan SHALL read the changed lines of each text file, whatever the `.gitattributes` files of the branch or the git settings of the operator say. A file with no extension of code whose changed lines hold a NUL byte SHALL count as a file with no changed text line.
+The plan SHALL read the changed lines of each text file, whatever the `.gitattributes` files of the branch or the git settings of the operator say. A file with no extension of code that holds a NUL byte in its first 8,000 bytes SHALL count as a file with no changed text line.
 
 #### Scenario: Attributes that hide code
 - **WHEN** a branch adds `.gitattributes` with the line `*.py -diff` and a module of 102 lines
@@ -51,6 +51,10 @@ The plan SHALL read the changed lines of each text file, whatever the `.gitattri
 #### Scenario: A removed line like a header
 - **WHEN** a branch removes the line `-- drop the check` from `query.lua`
 - **THEN** the plan counts the line for `query.lua`
+
+#### Scenario: A late NUL byte
+- **WHEN** a branch adds the script `tool` with a NUL byte after the first 8,000 bytes
+- **THEN** the judge receives the lines of the script
 
 #### Scenario: An image
 - **WHEN** a branch adds a PNG file

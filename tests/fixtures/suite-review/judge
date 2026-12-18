@@ -5,15 +5,17 @@ FAKE_JUDGE_ANSWERS answers per question: JSON with optional `scope` and `severit
 choice question whose first label is or is not `in-change`, and `repeat` (a probability) for noul. A question it
 does not answer gets its first label with probability 0, or probability 0. Without it, FAKE_JUDGE_P is the answer: a
 noul probability, a choice JSON object, or `unavailable` (the default), which prints
-JUDGE_UNAVAILABLE (<FAKE_JUDGE_REASON, default `no key file`>) and exits 3. FAKE_JUDGE_COST is each answer's cost_usd."""
+JUDGE_UNAVAILABLE (<FAKE_JUDGE_REASON, default `no key file`>) and exits 3. FAKE_JUDGE_TEXTS takes its place for a
+state that holds one of its texts: JSON that gives each text its answer. FAKE_JUDGE_COST is each answer's cost_usd."""
 import json, os, sys
 args = sys.argv[1:]
 state = sys.stdin.read() if '--state-file' in args else ''
 question = args[args.index('--question') + 1] if '--question' in args else ''
 labels = [args[i + 1].split('=', 1)[0] for i, arg in enumerate(args) if arg == '--label']
-with open(os.environ['FAKE_JUDGE_LOG'], 'a') as log:
-    log.write(json.dumps({'tool': 'judge', 'argv': args, 'question': question, 'state': state,
-                          'cwd': os.getcwd()}) + '\n')
+# One write for each call, because several calls can run at the same time.
+with open(os.environ['FAKE_JUDGE_LOG'], 'ab', buffering=0) as log:
+    log.write((json.dumps({'tool': 'judge', 'argv': args, 'question': question, 'state': state,
+                           'cwd': os.getcwd()}) + '\n').encode())
 cost = float(os.environ.get('FAKE_JUDGE_COST', '0'))
 answers = os.environ.get('FAKE_JUDGE_ANSWERS')
 if answers is not None:
@@ -25,6 +27,8 @@ if answers is not None:
         answer = {'choice': found['choice'], 'probabilities': {found['choice']: found['probability']}}
 else:
     given = os.environ.get('FAKE_JUDGE_P', 'unavailable')
+    texts = json.loads(os.environ.get('FAKE_JUDGE_TEXTS', '{}'))
+    given = next((str(answer) for text, answer in texts.items() if text in state), given)
     if given == 'unavailable':
         print(f"JUDGE_UNAVAILABLE ({os.environ.get('FAKE_JUDGE_REASON', 'no key file')})")
         sys.exit(3)

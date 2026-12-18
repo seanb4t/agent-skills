@@ -6,14 +6,25 @@
 
 Commands:
   plan --base REF   detect the repository mode, classify the changed files, pick the lanes with a
-                    reason for each, record the worktree, and print the plan as JSON
+                    reason for each, run the lint script, record the worktree, and print the plan as JSON
   merge RUN_DIR     validate each lane's report, merge them with their ids kept, and save the
-                    report as JSON and Markdown outside the repository
+                    report as JSON and Markdown outside the repository. tokens.json in RUN_DIR, if it is
+                    there, holds one whole number of tokens for each lane
   post REPORT --pr N  post the Markdown report as one PR comment from the agent account
 
 Lanes: lint (always), scope (always), impact (a file of a code, test, iac, config, ci, hooks,
-agent-config, secrets or third-party class), quality (by file class), security (by the trigger below)
-and second-reader (only with --second-reader).
+agent-config, secrets or third-party class), quality (by file class and size), security (by the trigger
+below) and second-reader (only with --second-reader).
+
+A file only moved when git reports a rename with the same content, both paths have the same regular mode
+and the same classes, and no class is sensitive. Its lines count nowhere, and the judge does not read it.
+
+Quality: up to SMALL_LINES changed code and test lines, one reviewer reads the change: the general code
+reviewer, or the test reviewer if only tests changed. Larger changes get a reviewer for each file class.
+
+Lint: plan runs review_lint.py and writes lint.txt to the run directory, and the lane has no agent. Only
+when the script nominates a line and a judge is on, the lane names the agent review-lint and plan writes
+no report.
 
 File classes: code, test, docs, config, iac, ci, hooks, agent-instructions, agent-config, secrets and
 third-party; plus the line class shell-network for an added line that runs a shell or network command
@@ -22,12 +33,13 @@ outside docs.
 Security trigger, in order: --security fires (forced). A file in secrets, hooks, agent-instructions,
 agent-config, ci or third-party, or a shell-network line, fires (class <name>: <first path>). No
 changed file skips (skip (no changes)). Docs prose alone skips (skip (docs only)): a prose file under
-docs/ or openspec/, or the README or changelog at the root. Only docs prose may quote a command. Then
---no-judge fires (judge off). With no judge command in SB_AGENT_SKILLS_JUDGE the lane fires (judge not
-configured), and a state over the character limit fires without asking. Otherwise the judge answers a
-noul question about the paths and added lines, with secret-looking lines replaced by a marker, and the
-lane fires at the JUDGE_THRESHOLD probability or more. A failed judge call fires
-(judge unavailable (<reason>)).
+docs/ or openspec/, .openspec.yaml of a change, or the README or changelog at the root. Docs and files that
+only moved skip too. Only docs prose may quote a command. Then --no-judge fires (judge off). With no judge
+command in SB_AGENT_SKILLS_JUDGE the lane fires (judge not configured). Otherwise the judge answers a noul
+question about each piece: one file with its added and removed lines, up to JUDGE_STATE_CHARS characters,
+with secret-looking lines replaced by a marker. The lane fires when one piece has the JUDGE_THRESHOLD
+probability or more, or when one call fails (judge unavailable (<reason>)). More than JUDGE_PIECES pieces,
+or more than JUDGE_HIDDEN_CHARS characters behind the marker, fire without asking.
 
 The judge is a command. It takes `noul --state-file - --question TEXT` with the state on stdin, and it
 prints one JSON object with `probability` and, if it knows it, `cost_usd`. It starts with the directory
@@ -42,6 +54,7 @@ account is set, or the agent account has no token or cannot reach the pull reque
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import fnmatch
 import hashlib
@@ -60,9 +73,15 @@ STATE = Path.home() / '.local/state/agent-suite'
 SKILLS = Path(__file__).resolve().parents[2]
 JUDGE_VARIABLE = 'SB_AGENT_SKILLS_JUDGE'
 GATE = SKILLS / 'evidence-contract/scripts/evidence_gate.py'
+LINT = SKILLS / 'review-lint/scripts/review_lint.py'
 ACCOUNT_VARIABLE = 'SB_AGENT_SKILLS_AGENT_ACCOUNT'
 JUDGE_THRESHOLD = 0.3
+# The limits of the text for the judge: the characters of one piece, the pieces of one review, the calls at the
+# same time, and the characters that the marker of a secret can hide.
 JUDGE_STATE_CHARS = 20_000
+JUDGE_PIECES = 100
+JUDGE_CALLS = 8
+JUDGE_HIDDEN_CHARS = 20_000
 JUDGE_QUESTION = ('Could this change alter security-relevant behaviour: authentication, secrets, permissions, '
                 'network access, code execution, or third-party code?')
 USAGE, NO_ACCESS = 2, 4
@@ -98,6 +117,7 @@ CREDENTIALS = {
 # No word-boundary anchors: a token glued to a word character (after a literal \n, an identifier or an
 # uppercase run) is still a token, and pr_triage reports it as one.
 CREDENTIAL_PATTERN = '|'.join(CREDENTIALS.values())
+CREDENTIAL = re.compile(CREDENTIAL_PATTERN)
 # A whole added line that may hold a secret: the credential table plus broad heuristics (key-like words, bare
 # `gh*_` and `xox*-` prefixes with no length, long runs), because a false positive here only hides a line from the judge.
 SECRET_LINE = re.compile(r'(?i)key|secret|token|passw|\bpw\s*[=:]|bearer|BEGIN [A-Z ]*KEY'
@@ -109,10 +129,19 @@ COMMENT_LINE = re.compile(r'^\s*(?:#(?![!]|\s*///|\s*(?:requires-python|dependen
 INSTRUCTIONS = ('SKILL.md', 'AGENTS.md', 'CLAUDE.md')
 QUALITY = {'code': ('pr-review-toolkit:code-reviewer', 'pr-review-toolkit:silent-failure-hunter'),
            'test': ('pr-review-toolkit:pr-test-analyzer',)}
+# Up to this number of changed code and test lines, one quality reviewer reads the change. A line counts once for
+# each LINE_CHARS characters that it starts.
+SMALL_LINES = 100
+LINE_CHARS = 200
 LANES = ('lint', 'scope', 'impact', 'quality', 'security', 'second-reader')
 LANE_AGENT = {'lint': 'review-lint', 'scope': 'review-scope', 'impact': 'review-impact'}
 LANE_PREFIX = {'lint': 'LINT', 'scope': 'SCOPE', 'impact': 'IMPACT', 'quality': 'QUAL', 'security': 'SEC',
                'second-reader': 'SR'}
+# The median tokens of one run of each agent in Claude Code. An estimate for the plan, never a record of a run.
+ESTIMATE = {'review-lint': 36_000, 'review-scope': 87_000, 'review-impact': 111_000,
+            'fable-security-reviewer': 156_000, 'pr-review-toolkit:code-reviewer': 161_000,
+            'pr-review-toolkit:silent-failure-hunter': 155_000, 'pr-review-toolkit:pr-test-analyzer': 158_000,
+            'pr-review-toolkit:comment-analyzer': 168_000, 'pr-review-toolkit:type-design-analyzer': 147_000}
 STATUS_ORDER = ('DONE', 'DONE_WITH_CONCERNS', 'NEEDS_CONTEXT', 'BLOCKED')
 SEVERITY_ORDER = ('blocker', 'major', 'minor', 'nit')
 
@@ -173,7 +202,7 @@ def path_classes(path):
     inner = name[:-len('.tmpl')] if name.endswith('.tmpl') else name
     suffix = PurePosixPath(inner).suffix.lower()
     lower = path.lower()
-    if suffix in DOC_EXT and docs_only(path):
+    if (suffix in DOC_EXT and docs_only(path)) or change_record(path):
         return {'docs'}
     classes = set()
     if (parts[0] == 'tests' or 'test' in parts[:-1] or fnmatch.fnmatch(inner, 'test_*.py')
@@ -217,6 +246,17 @@ def docs_only(path):
     return parts[0] in ('docs', 'openspec') or (len(parts) == 1 and name.startswith(('README', 'CHANGELOG')))
 
 
+def change_record(path):
+    """The record file of an OpenSpec change, in progress or in the archive."""
+    parts = PurePosixPath(path).parts
+    return parts[:2] == ('openspec', 'changes') and parts[-1] == '.openspec.yaml'
+
+
+def skipped_document(path):
+    """A document that neither the judge nor a reviewer of code reads."""
+    return docs_only(path) and path_classes(path) == {'docs'}
+
+
 def quoted_prose(path):
     """Prose under docs/ or openspec/, which no tool reads, so it may quote a command."""
     return PurePosixPath(path).parts[0] in ('docs', 'openspec') and path_classes(path) == {'docs'}
@@ -244,8 +284,8 @@ def unquote_path(text):
     return raw.decode(errors='replace')
 
 
-def added_lines(diff):
-    """{path: [added line text]} from a unified diff. File headers count only between a
+def changed_lines(diff):
+    """{path: [(sign, line text)]} from a unified diff, with the sign + or -. File headers count only between a
     `diff --git` line and the first hunk, so an added line that starts with '++ ' stays content."""
     lines, path, header = {}, None, False
     # git ends a diff line only at \n; splitlines() would also split at \f, \v and \r inside a line.
@@ -254,14 +294,58 @@ def added_lines(diff):
             path, header = None, True
         elif header and line.startswith('@@'):
             header = False
-        elif header and line.startswith('+++ '):
+        elif header and line.startswith(('--- ', '+++ ')):
+            # The header of a deleted file names it only on the `---` line.
             target = unquote_path(line[4:].rstrip('\t'))
-            path = None if target == '/dev/null' else target[2:] if target.startswith('b/') else target
-            if path:
+            if target != '/dev/null':
+                path = target[2:]
                 lines.setdefault(path, [])
-        elif not header and path and line.startswith('+'):
-            lines[path].append(line[1:].removesuffix('\r'))
+        elif not header and path and line.startswith(('+', '-')):
+            lines[path].append((line[0], line[1:].removesuffix('\r')))
     return lines
+
+
+def binary(root, path, lines):
+    """Whether a file is no text: it has no extension of code, and its first 8000 bytes hold a NUL byte, as git
+    decides it. Git is not asked, because the .gitattributes of the branch can call each file binary."""
+    if PurePosixPath(path).suffix.lower() in CODE_EXT:
+        return False
+    file = Path(root) / path
+    if file.is_file() and not file.is_symlink():
+        with file.open('rb') as content:
+            return b'\0' in content.read(8000)
+    return '\0' in '\n'.join(text for _, text in lines)[:8000]
+
+
+def added(changed, path):
+    return [text for sign, text in changed.get(path, []) if sign == '+']
+
+
+def only_moved(old, new, modes):
+    """Whether a rename with the same content keeps the regular file mode and the classes of the path."""
+    return (modes[0] == modes[1] and modes[0] in ('100644', '100755') and path_classes(old) == path_classes(new)
+            and docs_only(old) == docs_only(new))
+
+
+def changed_files(root, base):
+    """[{path, status}] for the files that differ from the merge base. A file that only moved is one entry with
+    the status R and its old path in `from`. Any other rename is a deleted and an added file."""
+    fields = iter(git(root, 'diff', '--merge-base', base, '--raw', '-M100%', '--no-abbrev', '-z').split('\0'))
+    files = []
+    for entry in fields:
+        if not entry:
+            continue
+        old_mode, new_mode, _, _, status = entry.removeprefix(':').split(' ')
+        path = next(fields)
+        if not status.startswith('R'):
+            files.append({'path': path, 'status': status[0]})
+            continue
+        target = next(fields)
+        if only_moved(path, target, (old_mode, new_mode)):
+            files.append({'path': target, 'status': 'R', 'from': path})
+        else:
+            files += [{'path': path, 'status': 'D'}, {'path': target, 'status': 'A'}]
+    return sorted(files, key=lambda f: f['path'])
 
 
 def pep723(root, path, text):
@@ -275,19 +359,37 @@ def pep723(root, path, text):
         return False
 
 
-def classify(root, changes, added):
-    files = []
-    for path, status in changes:
+def classify(root, files, changed):
+    """FILES with the classes of each one."""
+    classified = []
+    for f in files:
+        path = f['path']
         classes = path_classes(path)
-        lines = added.get(path, [])
+        lines = added(changed, path)
         # Only docs prose may quote a command; a README elsewhere can be read by a tool.
         if not quoted_prose(path) and any(SHELL_NETWORK.search(text) for text in lines):
             classes.add('shell-network')
         # uv runs a PEP 723 script whatever its extension.
         if (path.endswith('.py') or 'code' in classes) and any(pep723(root, path, text) for text in lines):
             classes.add('third-party')
-        files.append({'path': path, 'status': status, 'classes': sorted(classes)})
-    return files
+        classified.append(dict(f, classes=sorted(classes)))
+    return classified
+
+
+def settle_moves(files, changed):
+    """FILES, where a moved file with a sensitive class is a deleted and an added file. The lines of each other moved
+    file leave CHANGED, so no later rule reads them."""
+    settled = []
+    for f in files:
+        if f['status'] == 'R' and set(f['classes']) & set(FIRE):
+            settled += [{'path': f['from'], 'status': 'D', 'classes': sorted(path_classes(f['from']))},
+                        {'path': f['path'], 'status': 'A', 'classes': f['classes']}]
+            continue
+        if f['status'] == 'R':
+            changed.pop(f['path'], None)
+            changed.pop(f['from'], None)
+        settled.append(f)
+    return sorted(settled, key=lambda f: f['path'])
 
 
 def first(files, cls):
@@ -299,15 +401,30 @@ def secret_free(lines, pattern=SECRET_LINE):
     return [DROPPED if pattern.search(line) else line for line in lines]
 
 
-def judge_state(files, added):
-    """The text the judge reads, or None when it would pass the character limit."""
-    parts = ['Changed paths:', *(f'{f["status"]} {f["path"]}' for f in files), '', 'Added lines:']
+def judge_pieces(files, changed):
+    """The texts that the judge reads, one file in each, with the sign of each changed line. A file over the limit
+    gives several texts, and a line over the limit is cut. A secret-looking line is replaced before any cut."""
+    pieces = []
     for f in files:
-        kept = secret_free(added.get(f['path'], []))
-        if kept:
-            parts += [f'--- {f["path"]}', *kept]
-    state = '\n'.join(parts)
-    return state if len(state) <= JUDGE_STATE_CHARS else None
+        header = f'--- {f["path"]}\n'
+        room = JUDGE_STATE_CHARS - len(header)
+        lines = changed.get(f['path'], [])
+        kept = secret_free([text for _, text in lines])
+        body = '' if lines else f'status {f["status"]}, no changed text line\n'
+        for (sign, _), text in zip(lines, kept):
+            for start in range(0, len(text) or 1, room - 2):
+                part = f'{sign}{text[start:start + room - 2]}\n'
+                if len(body) + len(part) > room:
+                    pieces.append(header + body)
+                    body = ''
+                body += part
+        pieces.append(header + body)
+    return pieces
+
+
+def hidden_chars(files, changed):
+    """The characters of the changed lines that the marker hides from the judge."""
+    return sum(len(text) for f in files for _, text in changed.get(f['path'], []) if SECRET_LINE.search(text))
 
 
 class JudgeAnswer(dict):
@@ -372,7 +489,23 @@ def ask_judge(state, judge, kind='noul', question=JUDGE_QUESTION, labels=()):
     return answer
 
 
-def security_decision(files, added, forced, no_judge, judge=None):
+def ask_pieces(pieces, command):
+    """The answer that decides: the first one, in the order of the pieces, that failed or reached the threshold.
+    Otherwise the one with the highest probability."""
+    pool = ThreadPoolExecutor(JUDGE_CALLS)
+    highest = None
+    try:
+        for answer in pool.map(lambda piece: ask_judge(piece, command), pieces):
+            if not answer.ok or answer['probability'] >= JUDGE_THRESHOLD:
+                return answer
+            if highest is None or answer['probability'] > highest['probability']:
+                highest = answer
+    finally:
+        pool.shutdown(cancel_futures=True)
+    return highest
+
+
+def security_decision(files, changed, forced, no_judge, judge=None):
     """(runs, reason)."""
     if forced:
         return True, 'forced'
@@ -382,17 +515,23 @@ def security_decision(files, added, forced, no_judge, judge=None):
             return True, f'class {cls}: {path}'
     if not files:
         return False, 'skip (no changes)'
-    if all(f['classes'] == ['docs'] and docs_only(f['path']) for f in files):
+    code = [f for f in files if f['classes'] != ['docs'] or not skipped_document(f['path'])]
+    if not code:
         return False, 'skip (docs only)'
+    code = [f for f in code if f['status'] != 'R']
+    if not code:
+        return False, 'skip (docs and moved files only)'
     if no_judge:
         return True, 'judge off'
     command, missing = judge_command(judge)
     if command is None:
         return True, missing
-    state = judge_state(files, added)
-    if state is None:
-        return True, f'judge state over {JUDGE_STATE_CHARS} characters'
-    answer = ask_judge(state, command)
+    if hidden_chars(code, changed) > JUDGE_HIDDEN_CHARS:
+        return True, f'over {JUDGE_HIDDEN_CHARS} characters hidden from the judge'
+    pieces = judge_pieces(code, changed)
+    if len(pieces) > JUDGE_PIECES:
+        return True, f'judge text over {JUDGE_PIECES} pieces'
+    answer = ask_pieces(pieces, command)
     if not answer.ok:
         return True, f'judge unavailable ({answer.problem})'
     if answer['probability'] >= JUDGE_THRESHOLD:
@@ -400,23 +539,74 @@ def security_decision(files, added, forced, no_judge, judge=None):
     return False, f'skip (judge p={answer["probability"]:.2f})'
 
 
-def quality_picks(files, added):
+def line_count(texts):
+    """The number of lines, where a long line counts once for each LINE_CHARS characters that it starts."""
+    return sum(max(1, math.ceil(len(text) / LINE_CHARS)) for text in texts)
+
+
+def quality_picks(files, changed):
+    """(the reviewers with a reason for each, the number of changed code and test lines)."""
+    source = [f for f in files if {'code', 'test'} & set(f['classes']) and f['status'] != 'R']
+    # Files with a code extension sort first, and fixtures last, so the reason names a source or test file.
+    ranked = sorted(source, key=lambda f: (PurePosixPath(f['path']).suffix not in CODE_EXT,
+                                           'fixtures' in PurePosixPath(f['path']).parts))
+    lines = line_count(text for f in source for _, text in changed.get(f['path'], []))
     picks = []
     for cls, agents in QUALITY.items():
-        # Files with a code extension sort first, and fixtures last, so the reason names a source or test file.
-        ranked = sorted(files, key=lambda f: (PurePosixPath(f['path']).suffix not in CODE_EXT,
-                                              'fixtures' in PurePosixPath(f['path']).parts))
         path = first(ranked, cls)
+        if path and lines <= SMALL_LINES:
+            return [{'agent': agents[0], 'reason': f'small change ({lines} lines): {path}'}], lines
         if path:
             picks += [{'agent': agent, 'reason': f'class {cls}: {path}'} for agent in agents]
-    source = [f for f in files if {'code', 'test'} & set(f['classes'])]
-    typed = next((f['path'] for f in source if any(TYPE_LINE.search(t) for t in added.get(f['path'], []))), None)
+    typed = next((f['path'] for f in source if any(TYPE_LINE.search(t) for t in added(changed, f['path']))), None)
     if typed:
         picks.append({'agent': 'pr-review-toolkit:type-design-analyzer', 'reason': f'added type definitions: {typed}'})
-    comments = sum(1 for f in source for t in added.get(f['path'], []) if COMMENT_LINE.search(t))
+    comments = sum(1 for f in source for t in added(changed, f['path']) if COMMENT_LINE.search(t))
     if comments >= 10:
         picks.append({'agent': 'pr-review-toolkit:comment-analyzer', 'reason': f'{comments} added comment lines'})
-    return picks
+    return picks, lines
+
+
+def file_line(root, item):
+    """The line of the file that a lint item names, or '' when the file holds no such line."""
+    try:
+        lines = (Path(root) / item['path']).read_bytes().decode(errors='replace').split('\n')
+        return lines[item['line'] - 1]
+    except (OSError, IndexError):
+        return ''
+
+
+def lint_report(root, merge_base):
+    """The report of the lint lane from the output of review_lint.py, in the evidence-contract shape."""
+    result = subprocess.run([sys.executable, str(LINT), '--base', merge_base, '--root', str(root), '--json'],
+                            capture_output=True, text=True, errors='replace')
+    try:
+        found = json.loads(result.stdout)
+        gates, nominations = list(found['gates']), list(found['nominations'])
+    except (ValueError, KeyError, TypeError):
+        error = result.stderr.strip() or f'exit {result.returncode} with no JSON'
+        return {'status': 'BLOCKED', 'notes': f'review_lint.py failed: {error}', 'findings': [], 'nominations': []}
+    for item in gates + nominations:
+        # The excerpt is cut, and the reason can hold text of the line, so the whole line decides.
+        texts = [key for key in ('excerpt', 'reason', 'detail') if key in item]
+        if any(CREDENTIAL.search(text) for text in (file_line(root, item), *(str(item[key]) for key in texts))):
+            item.update(dict.fromkeys(texts, DROPPED))
+    findings = [{'id': f'LINT-{n}', 'severity': 'minor', 'confidence': 'CONFIRMED', 'path': item['path'],
+                 'line': item['line'], 'claim': f'{item["gate"]}: {item["reason"]}',
+                 'evidence': f'{item["path"]}:{item["line"]}: {item["excerpt"]}',
+                 'refute': f'The line does not break the house rule {item["rule"]}.'}
+                for n, item in enumerate(gates, 1)]
+    return {'status': 'DONE_WITH_CONCERNS' if findings or nominations else 'DONE',
+            'notes': f'The plan step ran review_lint.py against the merge base {merge_base}.',
+            'findings': findings, 'nominations': nominations}
+
+
+def estimate(lane):
+    """The estimated tokens of a lane, or None when it does not run or no agent of it has an estimate."""
+    agents = [pick['agent'] for pick in lane['reviewers']] if 'reviewers' in lane else [lane.get('agent', '')]
+    if not lane['runs'] or not all(agent is None or agent in ESTIMATE for agent in agents):
+        return None
+    return sum(ESTIMATE[agent] for agent in agents if agent)
 
 
 def worktree_state(root):
@@ -458,38 +648,43 @@ def branch_dir(state, repo, branch):
 
 
 def plan(root, base, state, forced=False, no_judge=False, second_reader=False, judge=None, now=None):
+    """(the plan, the state of the worktree, the report of the lint lane or None when its agent writes it)."""
     root = Path(git(root, 'rev-parse', '--show-toplevel').strip())
     mode = detect_mode(root)
     origin = subprocess.run(['git', '-C', str(root), 'remote', 'get-url', 'origin'], capture_output=True, text=True)
     repo = repo_id(origin.stdout) if origin.returncode == 0 else 'local/' + hashlib.sha256(str(root).encode()).hexdigest()[:12]
     branch = git(root, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
-    status = git(root, 'diff', '--merge-base', base, '--name-status', '--no-renames', '-z')
-    fields = [f for f in status.split('\0') if f]
-    changes = list(zip(fields[1::2], fields[0::2]))
-    diff = git(root, '-c', 'core.quotePath=false', 'diff', '--merge-base', base, '--unified=0', '--no-color',
-               '--no-ext-diff', '--no-renames')
-    added = added_lines(diff)
-    files = classify(root, changes, added)
+    files = changed_files(root, base)
+    changed = changed_lines(git(root, '-c', 'core.quotePath=false', 'diff', '--merge-base', base, '--unified=0',
+                                '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames',
+                                '--src-prefix=a/', '--dst-prefix=b/'))
+    changed = {path: [] if binary(root, path, lines) else lines for path, lines in changed.items()}
+    files = settle_moves(classify(root, files, changed), changed)
     code = first(files, 'code') or next((f['path'] for f in files if NON_DOCS & set(f['classes'])), None)
-    picks = quality_picks(files, added)
-    security, security_reason = security_decision(files, added, forced, no_judge, judge)
+    picks, lines = quality_picks(files, changed)
+    security, security_reason = security_decision(files, changed, forced, no_judge, judge)
+    lint = lint_report(root, git(root, 'merge-base', base, 'HEAD').strip())
+    score = bool(lint['nominations']) and not no_judge and judge_command(judge)[0] is not None
     lanes = [
-        {'lane': 'lint', 'runs': True, 'reason': 'always', 'agent': 'review-lint'},
+        {'lane': 'lint', 'runs': True, 'reason': 'always', 'agent': 'review-lint' if score else None},
         {'lane': 'scope', 'runs': True, 'reason': f'source of intent from the {mode} mode', 'agent': 'review-scope'},
         {'lane': 'impact', 'runs': bool(code), 'reason': f'changed: {code}' if code else 'no code changed',
          'agent': 'review-impact'},
         {'lane': 'quality', 'runs': bool(picks),
          'reason': '; '.join(dict.fromkeys(p['reason'] for p in picks)) or 'no code or test changed',
+         'small': bool(picks) and lines <= SMALL_LINES, 'lines': lines,
          'reviewers': picks, 'codex': f'codex review --base {base}'},
         {'lane': 'security', 'runs': security, 'reason': security_reason, 'agent': 'fable-security-reviewer'},
         {'lane': 'second-reader', 'runs': second_reader,
          'reason': 'asked (--second-reader)' if second_reader else 'not asked'},
     ]
+    for lane in lanes:
+        lane['estimate_tokens'] = estimate(lane)
     stamp = (now or datetime.now(timezone.utc)).strftime('%Y%m%dT%H%M%SZ')
     run = branch_dir(state, repo, branch) / 'runs' / stamp
     result = {'mode': mode, 'repo': repo, 'branch': branch, 'base': base, 'head': git(root, 'rev-parse', 'HEAD').strip(),
               'root': str(root), 'run': str(run), 'stamp': stamp, 'files': files, 'lanes': lanes}
-    return result, worktree_state(root)
+    return result, worktree_state(root), None if score else lint
 
 
 def gate_check(gate_script, path, agent=None):
@@ -559,6 +754,25 @@ def merge_lane(lane, run, root, gate_script):
     return dict(entry, status=status, defects=[]), kept
 
 
+def recorded_tokens(run):
+    """{lane: tokens} from tokens.json of the run. A value or a file that cannot be used is named on stderr."""
+    path = run / 'tokens.json'
+    if not path.exists():
+        return {}
+    try:
+        recorded = json.loads(path.read_text())
+        if not isinstance(recorded, dict):
+            raise ValueError('no JSON object')
+    except (OSError, ValueError, RecursionError) as error:
+        print(f'suite-review: tokens.json is not used: {error}', file=sys.stderr)
+        return {}
+    usable = {lane: value for lane, value in recorded.items() if lane in LANES and type(value) is int and value >= 0}
+    bad = sorted(set(recorded) - set(usable))
+    if bad:
+        print(f'suite-review: tokens.json holds no lane with a whole number for: {", ".join(bad)}', file=sys.stderr)
+    return usable
+
+
 def merge(run, gate_script=GATE):
     run = Path(run)
     try:
@@ -568,9 +782,12 @@ def merge(run, gate_script=GATE):
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise Failure(f'cannot read the plan in {run}: {error}')
     lanes, findings = [], []
+    tokens = recorded_tokens(run)
     for lane in planned_lanes:
         if lane['runs']:
             entry, kept = merge_lane(lane, run, root, gate_script)
+            # A plan with `agent: null` names a lane that the script did itself.
+            entry['tokens'] = 0 if lane.get('agent', '') is None else tokens.get(lane['lane'])
             lanes.append(entry)
             findings += kept
     findings.sort(key=lambda f: (SEVERITY_ORDER.index(f['severity']), LANES.index(f['lane']),
@@ -600,9 +817,10 @@ def render(report):
     lines = [f'# Suite review: {report["repo"]} `{report["branch"]}`', '',
              f'Base `{report["base"]}`, head `{report["head"][:12]}`, mode {report["mode"]}. '
              f'Overall: **{report["status"]}**.', '',
-             '| Lane | Status | Why it ran |', '|---|---|---|']
-    lines += [f'| {l["lane"]} | {l["status"]} | {l["reason"]} |' for l in report['lanes']]
-    lines += [f'| {s["lane"]} | not run | {s["reason"]} |' for s in report['skipped']]
+             '| Lane | Status | Why it ran | Tokens |', '|---|---|---|---|']
+    lines += [f'| {l["lane"]} | {l["status"]} | {l["reason"]} | '
+              f'{"not reported" if l["tokens"] is None else format(l["tokens"], ",")} |' for l in report['lanes']]
+    lines += [f'| {s["lane"]} | not run | {s["reason"]} | |' for s in report['skipped']]
     if report['worktree_changes']:
         lines += ['', '## The worktree changed during the review', '']
         lines += [f'- {change}' for change in report['worktree_changes']]
@@ -708,12 +926,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == 'plan':
-            result, worktree = plan('.', args.base, args.state_dir, args.security, args.no_judge, args.second_reader,
-                                    args.judge)
+            result, worktree, lint = plan('.', args.base, args.state_dir, args.security, args.no_judge, args.second_reader,
+                                          args.judge)
             run = Path(result['run'])
             run.mkdir(parents=True, exist_ok=True)
             (run / 'plan.json').write_text(json.dumps(result, indent=2) + '\n')
             (run / 'worktree.json').write_text(json.dumps(worktree) + '\n')
+            if lint:
+                (run / 'lint.txt').write_text(json.dumps(lint, indent=2) + '\n')
             print(json.dumps(result, indent=2))
         elif args.command == 'merge':
             print(json.dumps(merge(args.run, args.gate_script), indent=2))

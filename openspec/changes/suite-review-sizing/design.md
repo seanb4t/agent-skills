@@ -40,7 +40,7 @@ The other choice was a mark for a whole change, such as `mechanical: archive`. A
 
 `changed_lines(diff)` replaces `added_lines`. It returns the path with a list of pairs of the sign and the text. A deleted file takes its path from the `---` header. `classify` and the rules for types and comments use only the added lines, as today.
 
-The call of git has `--text`, `--no-textconv`, `--src-prefix=a/` and `--dst-prefix=b/`. Without them, a line such as `*.py -diff` in the `.gitattributes` of the branch hides the text of each module, and the setting `diff.mnemonicPrefix` of the operator gives headers that the reader does not know (https://git-scm.com/docs/diff-options). With `--text`, an image also gives lines. So `binary()` drops the lines of a file that hold a NUL byte, unless the file has an extension of `CODE_EXT`.
+The call of git has `--text`, `--no-textconv`, `--src-prefix=a/` and `--dst-prefix=b/`. Without them, a line such as `*.py -diff` in the `.gitattributes` of the branch hides the text of each module, and the setting `diff.mnemonicPrefix` of the operator gives headers that the reader does not know (https://git-scm.com/docs/diff-options). With `--text`, an image also gives lines. So `binary()` drops the lines of a file with a NUL byte in its first 8,000 bytes, which is the rule of git itself. A file with an extension of `CODE_EXT` always keeps its lines.
 
 ### D4: The judge reads one file in each piece
 
@@ -127,7 +127,7 @@ The Markdown report gets the column `Tokens` in the table of the lanes.
 
 - A removed check between many edits of the same file. The judge can answer below 0.3 for it, so the lane does not start. The operator accepted this.
 - A removed check whose line looks like a secret, for example a check of a token. The judge sees only the marker, as today for an added line.
-- Code with a NUL byte in a file with no extension of code. The judge sees only its path, as today.
+- Code with an early NUL byte in a file with no extension of code. The judge sees only its path, as today.
 - The lint script with the attributes or the prefixes of D3. It reads its own diff, as it does when the agent starts it, so a gate can miss a line there.
 - What the moved code does in its new place. The impact lane reads the callers, and no security lane starts for the move.
 - A moved empty file. The plan can list it as a deleted and an added file, which only makes the review larger.
