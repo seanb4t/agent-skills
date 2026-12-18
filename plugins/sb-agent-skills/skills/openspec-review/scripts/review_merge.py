@@ -596,8 +596,9 @@ def names_path(cell_text: str, path: str) -> bool:
 
 
 def evidence_places(cell_text: str) -> str:
-    """An evidence cell without the quotes of evidence_text(), since a quoted line can mention any file."""
-    return re.sub(r' — ".*?"(?=$|; [^"]* — ")', '', cell_text)
+    """An evidence cell without the quotes of evidence_text(), since a quoted line can mention any file. A quote runs
+    from its separator to the last `"; ` before the next separator, and it holds no separator itself."""
+    return re.sub(r' — "(?:(?! — ").)*"(?=$|; )', '', cell_text)
 
 
 def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowScope:
@@ -1254,7 +1255,8 @@ def evidence_text(item: dict) -> str:
         where = f"{item['path']}:{item['line']}"
     else:
         where = f"{item.get('artifact')} > {item.get('heading')}"
-    return f'{where} — "{item.get("quote", "")[:120]}"'
+    quote = re.sub(r'\s—\s+(?="|$)', ' - ', item.get('quote', '')[:120])  # evidence_places() splits at the separator
+    return f'{where} — "{quote}"'
 
 
 def evidence_cell(row: dict) -> str:

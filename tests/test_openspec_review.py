@@ -6010,6 +6010,15 @@ class NarrowTests(VerifyBase):
     def test_evidence_places(self):
         cell = 'a.py:1 — "x = "q"; see b.py"; c.py:2 — "see d.py"'
         self.assertEqual(MERGE_MODULE.evidence_places(cell), 'a.py:1; c.py:2')
+        self.assertEqual(MERGE_MODULE.evidence_places('a.py:1 — "x"; spec.md > The "old" way — "y"; c.py:2 — "z"'),
+                         'a.py:1; spec.md > The "old" way; c.py:2')
+
+    def test_a_quote_that_holds_an_evidence_cell(self):
+        for quote in ("cell = 'a.py:1 — \"x\"; src/util.py:2 — \"y\"'", 'x' * 100 + ' "; src/util.py:2 — and more'):
+            with self.subTest(quote=quote):
+                items = [{'path': 'src/b.py', 'line': 1, 'quote': quote}, {'path': 'src/c.py', 'line': 2, 'quote': 'z'}]
+                cell = '; '.join(map(MERGE_MODULE.evidence_text, items))
+                self.assertEqual(MERGE_MODULE.evidence_places(cell), 'src/b.py:1; src/c.py:2')
 
     def test_a_cited_file_that_the_change_never_edited(self):
         git_run(self.repo, 'checkout', '-q', 'main')
