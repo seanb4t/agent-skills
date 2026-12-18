@@ -413,6 +413,9 @@ artifacts:
       grades each requirement with evidence. A retry after the fixes grades again
       only what failed; after two failed retries the review escalates, and the
       operator decides whether the spec, the code or the test is wrong.
+      After an approval, a commit that changes a reviewed file needs one more
+      round. It grades only the requirements that the changed files touch, or
+      it is a new pass.
     requires: [proposal, specs, design, tasks]
 
 apply:

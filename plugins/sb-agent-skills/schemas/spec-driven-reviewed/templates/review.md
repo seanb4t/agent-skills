@@ -59,8 +59,9 @@ They do not count. A resolved row opens again instead. -->
 ## Rounds
 
 <!-- One line per round: a round is its phase, head and artifact digest. kind: pass (the agents of the phase) | check
-(a later plan round: spec_check.py alone) | retry (a later implementation round: osr-verify on what failed); the
-`full` and `follow-up` rows of an older record read as past rounds. specs: the first 12 hex digits of the digest of
+(a later plan round: spec_check.py alone) | retry (a later implementation round: osr-verify on what failed) | narrow (a
+round after an approval: osr-verify on the requirements that the changed files touch; after two of them the next one is
+a pass); the `full` and `follow-up` rows of an older record read as past rounds. specs: the first 12 hex digits of the digest of
 the delta specs; a change starts a new pass. resolved: the count of fixed rows that the round no longer raised.
 decision: the --reason of a round that --full made a pass, an instructions gap, or the escalation. -->
 
@@ -77,7 +78,8 @@ the `judge` column of a row. It never changes a severity, a scope or the verdict
 <!-- Implementation phase only: each delta requirement with the grade of osr-verify (MET, PARTIAL, NOT MET, or `not
 graded` when osr-verify did not report ok), its evidence, the reason of a grade below MET and the round that graded
 it. A MET grade with no evidence reads as NOT MET. PARTIAL and NOT MET each give a ctl-requirement blocker. A retry
-grades only the rows below MET and keeps the rest, but no row of a retry that it replaces. -->
+grades only the rows below MET and keeps the rest, but no row of a retry that it replaces. A narrow round grades the
+rows that a changed file touches and the rows below MET, and keeps the rest. -->
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
@@ -94,8 +96,8 @@ of the current command of each proof task. -->
 
 ## Coverage matrix
 
-<!-- added: the round whose osr-verify graded the row. A retry replaces the rows of the scenarios it grades
-and keeps no row of a retry that it replaces. -->
+<!-- added: the round whose osr-verify graded the row. A retry or a narrow round replaces the rows of the
+scenarios it grades. A retry keeps no row of a retry that it replaces. -->
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
@@ -105,7 +107,7 @@ and keeps no row of a retry that it replaces. -->
 ## Verification runs
 
 <!-- One line per run: - exit <code>: `<command>` (round <n>). The round is the one that recorded the run, and a retry
-keeps it for a run that it carries. An older record names no round. -->
+keeps it for a run that it carries. A narrow round carries no run. An older record names no round. -->
 
 ## Dropped
 

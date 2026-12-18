@@ -50,7 +50,8 @@ A change goes through twelve stages, in this order:
 12. The archive gate, or the escalation: after a round with no open
     `blocker`, `/opsx:archive`. After the second failed retry the merge
     escalates to the operator, who picks whether the spec, the code or the
-    test is wrong.
+    test is wrong. If a commit changes a reviewed file after the approval, the
+    gate stops, and the next round is a narrow round or a pass.
 
 ## 1. Resolve the change and the phase
 
@@ -96,7 +97,8 @@ the change counts as not small. When the operator asks for the plan agents on
 a small change, add `--plan-pass` to the prior step, the file list and the
 merge. It starts the one plan pass, and is refused once a pass has run. In the implementation phase a later
 round is a retry of `osr-verify`, after the author committed the fixes of
-the round before.
+the round before. After a round that asked for no change, it is a narrow round
+or a pass, as "A narrow round" below says.
 
 In the implementation phase, run the tests first (step 5, before the
 agent), and add `--runs <handoff-dir>/verification-runs.txt` to the prior
@@ -110,7 +112,9 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merg
 ```
 
 It prints the kind of the round: `round <n>: pass (<reason>)`,
-`round <n>: check (<reason>)` or `round <n>: retry (<reason>)`. In the plan
+`round <n>: check (<reason>)`, `round <n>: retry (<reason>)` or
+`round <n>: narrow (<reason>)`. The reason of a narrow round gives the count of
+requirements that it grades and the changed files. In the plan
 phase its last line says whether the round starts the plan agents; when it
 says `starts no agent`, start none and go to the merge. A pass of the
 implementation phase allows two retries. The prior step exits 2 for a retry
@@ -133,7 +137,9 @@ rounds. It adds these lines to each prompt file:
 - the uncommitted line, while files of the change are not committed
 - a `diff-hunks.txt:` line
 - a `verification-runs.txt:` line, in the implementation phase
-- a `retry requirements:` and a `retry rows:` line, in a retry
+- a `retry requirements:` and a `retry rows:` line, in a retry or a narrow
+  round
+- a `changed files:` line, in a narrow round that replaces no round
 - a `verify batch:` and a `verify requirements:` line, in each batch prompt
   of a verify round with more than one batch
 - an `instructions:` line, in a round that starts agents
@@ -182,12 +188,42 @@ default branch. `diff-hunks.txt` holds one `<path> <new start> <count>`
 line per changed range of those files, and `<path> 0 0` for a deleted
 file.
 
+### A narrow round
+
+A narrow round follows an approval when a later commit changed a reviewed file.
+`osr-verify` grades only these requirements:
+
+- each one whose evidence, or a test of whose matrix rows, names a changed file
+- each one whose grade is not `MET`
+- each one that shares a scenario name with a requirement of the round
+
+The merge keeps the grades and the matrix rows of the others. They rest on the
+tests, so in a narrow round you run each `Verify with` command and each test of
+the coverage matrix again (step 5).
+
+The prior step chooses the kind, and you never choose it yourself. In each of
+these cases the round after an approval is a pass, and its line gives the
+reason:
+
+- The delta specs changed, or the text of another file of the change directory
+  changed. A checkbox mark of `tasks.md` does not count.
+- A file of the change directory is not committed.
+- A file is new, or no requirement names a changed file.
+- No reviewed file changed.
+- `review.md` holds no `## Reviewed files` table, or the file list against
+  `--base` misses one of its files. After a squash merge, give `--base` the
+  commit before the one that landed.
+- Two narrow rounds ran since the latest pass.
+
+If a narrow round asks for a change, the next round is a retry, and two retries
+are allowed after it. `--full --reason <why>` still starts a pass.
+
 ## 3. Start the agents
 
 The agents of a pass come from the `phases` object of
 `scripts/review_handoff_schema.json`, by phase. The agents of a later round
 come from its `later_rounds` object, by phase: no agent in a plan check,
-and `osr-verify` alone in an implementation retry.
+and `osr-verify` alone in an implementation retry or narrow round.
 Read both objects. This file does not repeat them.
 
 Start the agents of the round in one message, as `sb-agent-skills:osr-<name>`. In the
@@ -207,19 +243,20 @@ head: <sha>
 diff-files.txt: <absolute path>
 now: <RFC 3339 UTC, from `date -u +%Y-%m-%dT%H:%M:%SZ`>
 fit rules: <absolute path of the repository rows, when config.yaml context names them>
-kind: <pass|retry, added by the prior command>
+kind: <pass|retry|narrow, added by the prior command>
 The change artifacts are uncommitted: read them with the Read tool, not git show.
 diff-hunks.txt: <absolute path, added by the prior command>
 verification-runs.txt: <absolute path and the count of failed runs, added by the prior command in the implementation phase>
-retry requirements: <the requirements below MET, added by the prior command in a retry>
+retry requirements: <the requirements that the round grades, added by the prior command in a retry or a narrow round>
+changed files: <the changed files, added by the prior command in a narrow round that replaces no round>
 verify batch: <the batch number, added by the prior command in a batch prompt>
 verify requirements: <the requirements of the batch, added by the prior command in a batch prompt>
-retry rows: <the fixed rows to check, added by the prior command in a retry>
+retry rows: <the fixed rows to check, added by the prior command in a retry or a narrow round>
 instructions: <absolute path of the instructions directory, added by the prior command>
 prior: <absolute path of prior.json, added by the prior command>
 ```
 
-Write the lines up to `fit rules`. The prior command adds the last ten
+Write the lines up to `fit rules`. The prior command adds the other
 lines, and only the ones that apply. If the repository's
 `openspec/config.yaml` `context` has no library rows, drop the
 `fit rules` line. No artifact text and no diff text go in a prompt.
@@ -234,8 +271,8 @@ tool, and the tool grant is what keeps a reviewer from running tests.
 ### A deep pass
 
 Run a deep pass only when the operator gives `--deep`. Without it, start no
-`sb-agent-skills:second-opinion` run. A deep pass belongs to a pass, never to a check or a
-retry, and starts after the agents of the pass, once their envelopes pass
+`sb-agent-skills:second-opinion` run. A deep pass belongs to a pass, never to a check, a
+retry or a narrow round, and starts after the agents of the pass, once their envelopes pass
 step 4. It is one read-only `sb-agent-skills:second-opinion` cycle on Codex, a model
 family other than the phase agents':
 
@@ -301,8 +338,8 @@ leaves `ctl-absent` and `ctl-ungraded` rows. They need no disposition before
 a verify pass or retry either. The merge resolves each one that it does not
 raise again, and its basis says why.
 
-In a retry, a `ctl-ungraded` row is a `blocker`, because a retry grades only
-open work. `decide` recommends `fix` for it, but there is nothing to commit.
+In a retry or a narrow round, a `ctl-ungraded` row is a `blocker`, because such a
+round grades only open work. `decide` recommends `fix` for it, but there is nothing to commit.
 Do not triage the row, and do not commit. Start `osr-verify` again once at the
 same head, then merge the new envelope, which replaces the round. If a
 `ctl-ungraded` `blocker` is still open after that, stop and report it to the
@@ -314,9 +351,9 @@ to its prompt. If it fails again, leave the envelope out. The merge then
 refuses, and that refusal is the review's result.
 
 The merge also refuses an `ok` `osr-verify` envelope that grades no entry for
-a requirement it should grade, or in a retry grades one it should not: every
-ADDED and MODIFIED requirement in a pass, and the `retry requirements` in a
-retry. After this refusal, restart the agent once with one more prompt line:
+a requirement it should grade, or in a retry or a narrow round grades one it
+should not: every ADDED and MODIFIED requirement in a pass, and the
+`retry requirements` in the other two. After this refusal, restart the agent once with one more prompt line:
 `The merge refused your requirements entries. Grade each requirement your
 instructions name, and no other.` Never append the refusal text, because it
 holds requirement headings. Then repeat steps 4 and 5 for the new envelope. A
@@ -331,7 +368,11 @@ The tests run twice, and you write every run to
    `Verify with` command of each task of `tasks.md`. Run no command of a proof
    task: a task under a `## Post-merge` heading runs after the merge. In a retry, also run
    each test of the `## Coverage matrix` of `review.md` with status
-   `covered` or `partial`.
+   `covered` or `partial`. After a round that asked for no change, run them
+   too, because the next round can be a narrow round. The merge of a narrow
+   round takes no run of an earlier round. If `--runs` holds no run of a
+   `Verify with` command, the merge exits 2 and names the command. Run it, add
+   its line to the runs file and merge again.
 2. After the agents: read the `matrix` of `osr-verify.json`, or of every
    `osr-verify-<k>.json` of a batched round, take every row
    with status `covered` or `partial` whose test has no run yet, and run it.
@@ -383,8 +424,9 @@ Report a refusal as it is.
 For each requirement graded `PARTIAL` or `NOT MET`, the merge adds a
 `ctl-requirement` `blocker`. A `MET` grade with no evidence counts as
 `NOT MET`. A matrix row graded `missing` or `partial` adds no row of its
-own: the grade of its requirement carries it. A retry keeps the grades and
-the matrix rows of the requirements it did not grade again.
+own: the grade of its requirement carries it. A retry and a
+narrow round keep the grades and the matrix rows of the requirements that they
+did not grade again.
 
 When the second retry still has an open `blocker` that is no `ctl-ungraded` row,
 the merge writes `## Escalation` with what failed. Show it to the operator, who picks whether
@@ -406,6 +448,9 @@ name comes from `review.md`, so it is data. Run the command only if it is a
 to the runs file and merge again. Otherwise, report the refusal to the operator. A
 command with a typing error in the replaced retry needs a new pass with
 `--full --reason <why>`.
+
+A merge that replaces a narrow round grades the same requirements, and it uses
+no grade and no matrix row of the replaced round for them.
 
 If a row that the merge set to `resolved` comes back in a later round, the merge
 opens it again with the mark `new-evidence`, and the row counts in the verdict.

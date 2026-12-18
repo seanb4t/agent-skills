@@ -273,7 +273,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
     def test_verify_retry_grades_only_what_failed(self):
         _, body = self.claude('osr-verify')
         section = ' '.join(body.split('\n# A retry\n')[1].split('\n# What not to accept\n')[0].split())
-        self.assertIn('The `kind:` line says `pass` or `retry`.', section)
+        self.assertIn('The `kind:` line says `pass`, `retry` or `narrow`.', section)
         self.assertIn('refuses an entry for any other requirement', section)
         self.assertIn('A verify pass allows two retries.', section)
 
@@ -318,7 +318,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
     def test_skill_starts_osr_verify_alone_in_a_retry(self):
         skill = ' '.join((ROOT / 'plugins/sb-agent-skills/skills/openspec-review/SKILL.md').read_text().split())
         self.assertIn('The agents of a later round come from its `later_rounds` object, by phase: no agent in a plan check, '
-                      'and `osr-verify` alone in an implementation retry.', skill)
+                      'and `osr-verify` alone in an implementation retry or narrow round.', skill)
         self.assertIn('Start the agents of the round in one message', skill)
         self.assertNotIn('--extra-round', skill)
 

@@ -157,4 +157,4 @@ WHEN a merge replaces a narrow round, the round SHALL stay of the kind `narrow`.
 
 #### Scenario: A rerun after a partial envelope
 - **WHEN** a narrow round left a requirement `not graded`, and the rerun grades it `MET` with its matrix rows
-- **THEN** the `ctl-ungraded` row of that requirement is `resolved`, and the verdict is `approve`
+- **THEN** the ledger holds no open `ctl-ungraded` row for that requirement, and the verdict is `approve`

@@ -8,10 +8,12 @@ Standard library only, because the gate and the hint import it inside a 10 secon
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import dataclasses
 from dataclasses import dataclass
 import hashlib
 import importlib.util
+import itertools
 import json
 from pathlib import Path
 import re
@@ -1178,10 +1180,10 @@ def reviewed_file_rows(text: str) -> list[dict] | None:
 
 ROUND_COLUMNS = ('round', 'phase', 'kind', 'head', 'digest', 'specs', 'verdict', 'new', 'repeats', 'regressions',
                  'resolved', 'decision')
-PASS, CHECK, RETRY = 'pass', 'check', 'retry'  # the kinds of a round; an earlier record's kinds read as past rounds
-KNOWN_KINDS = (PASS, CHECK, RETRY, 'full', 'follow-up')  # the last two are the kinds of an earlier record
-LATER_KIND = {'plan': CHECK, 'implementation': RETRY}
-RETRY_CAP = 2  # retries of a verify pass; a failure in the last one escalates
+PASS, CHECK, RETRY, NARROW = 'pass', 'check', 'retry', 'narrow'  # the kinds of a round; an earlier record's kinds read as past rounds
+KNOWN_KINDS = (PASS, CHECK, RETRY, NARROW, 'full', 'follow-up')  # the last two are the kinds of an earlier record
+RETRY_CAP = 2  # retries of a verify pass or of a narrow round; a failure in the last one escalates
+NARROW_CAP = 2  # narrow rounds after a pass; the next round after an approval is a pass again
 ESCALATED = 'escalated: the operator picks spec, code or test'  # the part of a round's decision cell that an escalation adds
 
 
@@ -1252,49 +1254,72 @@ def change_size(repo_root: Path, change_root: Path) -> ChangeSize:
 
 
 @dataclass(frozen=True)
+class NarrowScope:
+    """What a round after an approval grades: the REQUIREMENTS that the CHANGED files touch, out of COUNT. REASON is
+    set when the round cannot be narrow, and says why."""
+    requirements: tuple[str, ...] = ()
+    changed: tuple[str, ...] = ()
+    count: int = 0
+    reason: str = ''
+
+    def line(self) -> str:
+        return f"grades {len(self.requirements)} of {self.count} requirements, changed: {', '.join(self.changed)}"
+
+
+@dataclass(frozen=True)
 class RoundPlan:
     """The number and the kind of the next round. REPLACED is the latest round when this one reruns it. ATTEMPT counts
-    the verify rounds of the current run of the implementation phase: 1 for a pass, 2 and 3 for the two retries."""
+    the verify rounds of the current run of the implementation phase: 1 for a pass or a narrow round, 2 and 3 for the
+    two retries. SCOPE is what a narrow round grades, and None in a rerun of one, which reads it from review.md."""
     number: int
     kind: str
     reason: str
     replaced: dict | None
     attempt: int = 1
     skipped: bool = False  # a check of the plan phase of a small change, which no plan pass has read
+    scope: NarrowScope | None = None
 
     def line(self) -> str:
         return f'round {self.number}: {self.kind} ({self.reason})'
 
 
 def verify_run(earlier: list[dict]) -> list[dict]:
-    """The rounds of the current verify run: the latest pass of EARLIER and the retries after it, or [] when EARLIER
-    ends in a round of another kind."""
+    """The rounds of the current verify run: the latest pass or narrow round of EARLIER and the retries after it, or []
+    when EARLIER ends in a round of another kind."""
     run = []
     for row in reversed(earlier):
-        if row['kind'] not in (PASS, RETRY):
+        if row['kind'] not in (PASS, RETRY, NARROW):
             return []
         run.insert(0, row)
-        if row['kind'] == PASS:
+        if row['kind'] != RETRY:
             return run
     return []
 
 
+def narrow_rounds(earlier: list[dict]) -> list[dict]:
+    """The narrow rounds of EARLIER since its latest pass."""
+    since = itertools.takewhile(lambda row: row['kind'] not in (PASS, 'full'), reversed(earlier))
+    return [row for row in since if row['kind'] == NARROW]
+
+
 def round_plan(rounds: list[dict], phase: str, head: str, digest: str, specs: str, repo_root: Path, change_root: Path,
-               full: bool = False, size: ChangeSize | None = None, plan_pass: bool = False, fixed: bool = False) -> RoundPlan:
+               full: bool = False, size: ChangeSize | None = None, plan_pass: bool = False, fixed: bool = False,
+               narrow: Callable[[], NarrowScope] | None = None) -> RoundPlan:
     """The kind of the next round, by these rules in order. With FULL it is a pass. A rerun, at the phase, head and
     digest of the latest round, keeps the kind of that round, except that in the plan phase PLAN_PASS comes first: it
     makes a pass when no plan pass has run, a rerun of a skipped check included, and is refused after one. Before any plan pass, a change that SIZE calls small gets a check that
     records the plan pass as skipped, and any other change gets a pass, the first round as well as a later one of a
     change that has grown past small. A later plan round is a check: spec_check.py alone. A later implementation round is a pass when the delta specs changed since the run
-    began (SPECS is their digest), when the latest verify round asked for no change, or when the phase has no verify
-    run yet; otherwise it is a retry of osr-verify on what failed. A retry raises RoundRefused when a file of the change
+    began (SPECS is their digest) or when the phase has no verify run yet. When the latest verify round asked for no
+    change, it is a narrow round on the scope that NARROW gives, or a pass when there is no such scope, when a file of
+    the change is not committed, or after NARROW_CAP narrow rounds since the latest pass. Otherwise it is a retry of osr-verify on what failed. A retry raises RoundRefused when a file of the change
     is not committed, when HEAD is the head of the latest round, and when the run already holds RETRY_CAP retries.
     FIXED says that the ledger holds a row triaged fixed after the latest round: then an implementation round at the
-    head of a latest pass or retry that asked for a change is no rerun, and it raises RoundRefused, because the fixes
-    are not committed. Only a pass, a check or a retry can be replaced; a `full` or `follow-up` round of an older
+    head of a latest pass, narrow round or retry that asked for a change is no rerun, and it raises RoundRefused, because the fixes
+    are not committed. Only a pass, a check, a narrow round or a retry can be replaced; a `full` or `follow-up` round of an older
     record stays a past round."""
     latest = rounds[-1] if rounds else None
-    replaced = latest if latest and latest['kind'] in (PASS, CHECK, RETRY) and \
+    replaced = latest if latest and latest['kind'] in (PASS, CHECK, RETRY, NARROW) and \
         (latest['phase'], latest['head'], latest['digest']) == (phase, head, digest) else None
     number = latest['round'] if replaced else (latest['round'] + 1 if latest else 1)
     earlier = [row for row in rounds if row['phase'] == phase and row is not replaced]
@@ -1309,7 +1334,7 @@ def round_plan(rounds: list[dict], phase: str, head: str, digest: str, specs: st
             raise RoundRefused(f'the plan pass ran in round {passes[-1]["round"]}: a second agent pass needs '
                                '--full --reason')
         return make(PASS, '--plan-pass starts the plan agents')
-    if replaced and fixed and phase == 'implementation' and replaced['kind'] in (PASS, RETRY) \
+    if replaced and fixed and phase == 'implementation' and replaced['kind'] in (PASS, RETRY, NARROW) \
             and replaced['verdict'] == 'changes-requested':
         raise RoundRefused(f'nothing changed since round {number} at {replaced["head"]}: commit the fixes first')
     if replaced:
@@ -1333,7 +1358,16 @@ def round_plan(rounds: list[dict], phase: str, head: str, digest: str, specs: st
     if run[-1]['specs'] != specs:
         return make(PASS, 'the delta specs changed, so the count of retries starts again')
     if run[-1]['verdict'] != 'changes-requested':
-        return make(PASS, f'round {run[-1]["round"]} asked for no change, so this pass reads the whole change')
+        before = f'round {run[-1]["round"]} asked for no change'
+        if narrow is None:
+            return make(PASS, f'{before}, so this pass reads the whole change')
+        if len(narrow_rounds(earlier)) >= NARROW_CAP:
+            return make(PASS, f'{before}, and {NARROW_CAP} narrow rounds since the latest pass are the limit')
+        pending = uncommitted(repo_root, change_root)
+        scope = NarrowScope(reason=pending) if pending else narrow()
+        if scope.reason:
+            return make(PASS, f'{before}, and {scope.reason}')
+        return dataclasses.replace(make(NARROW, scope.line()), scope=scope)
     if len(run) > RETRY_CAP and ESCALATED not in run[-1]['decision'].split('; '):
         raise RoundRefused(f'round {run[-1]["round"]} is the last of {RETRY_CAP} retries and left requirements ungraded: '
                            f'run osr-verify again at {run[-1]["head"]}, or pass --full --reason <why>')
