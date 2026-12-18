@@ -34,7 +34,7 @@ None.
 ## Impact
 
 - `openspec_review_lib.py` and `review_merge.py` in `plugins/sb-agent-skills/skills/openspec-review/scripts/`, and `SKILL.md` of that skill.
-- `agents/bodies/osr-verify.md`, for the rule about a narrow round, and the files that `mise run render` writes.
+- `agents/bodies/osr-verify.md` and `agents/bodies/osr-common.md`, for the rule about a narrow round, and the files that `mise run render` writes.
 - The template of `review.md` in `plugins/sb-agent-skills/schemas/spec-driven-reviewed/`.
 - `tests/test_openspec_review.py` and `tests/test_suite_agents.py`.
 - If `review.md` holds a narrow round, a plugin without this change refuses the next review round and names the kind. The archive gate of that plugin still works. An upgrade of the plugin fixes the refusal.

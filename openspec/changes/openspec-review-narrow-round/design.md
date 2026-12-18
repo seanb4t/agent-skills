@@ -22,7 +22,7 @@
 
 ### D1: `narrow` is a kind of its own
 
-`## Rounds` gets the kind `narrow`, and `KNOWN_KINDS` holds it. `verify_run` ends at a pass or at a narrow round, so the count of retries starts again at a narrow round. `round_agents` already gives each later implementation round `osr-verify` alone, so the handoff schema keeps its keys.
+`## Rounds` gets the kind `narrow`, and `KNOWN_KINDS` holds it. `verify_run` ends at a pass or at a narrow round, so the count of retries starts again at a narrow round. `round_plan` also treats `narrow` as it treats a pass in its two rules about a rerun: a merge at the same head replaces the round, and a fix that is recorded but not committed refuses the round. `round_agents` already gives each later implementation round `osr-verify` alone, so the handoff schema keeps its keys.
 
 The other choice was a form of `retry`. It uses up the retries of the next failure, and one word then means both "what failed" and "what changed".
 
@@ -47,9 +47,9 @@ After an approval with the same delta specs, the first rule that holds makes the
 5. A file is new.
 6. A file of the change directory changed. `tasks.md` compares as `comparable_tasks` gives it, so a checkbox mark is no change.
 7. No file changed.
-8. No requirement names a changed file.
+8. A changed file is named by no requirement. One such file is enough, whatever the other files are and whatever the grades are.
 
-If no rule holds, the round is narrow. Rules 4 to 8 compare committed content only. The reason goes into the line that the prior step, the file list and the merge already print, for example `round 4: narrow (grades 2 of 14 requirements, changed: tests/test_a.py)`.
+`--full` comes before all of these rules, as in each other round. If no rule holds, the round is narrow. Rules 4 to 8 compare committed content only. The reason goes into the line that the prior step, the file list and the merge already print, for example `round 4: narrow (grades 2 of 14 requirements, changed: tests/test_a.py)`.
 
 ### D4: What a narrow round grades
 
@@ -62,7 +62,7 @@ These requirements are in the round:
 
 The last rule repeats until it adds nothing. A matrix row names no requirement, so with this rule each old row belongs either to the round or to the rest, and the merge needs none of the matching that a retry does for a shared name.
 
-If the whole path of a file stands in a cell, the cell names the file. So `a/b.py` does not match in `x/a/b.py`. A cell that names a file by chance only adds a requirement to the round.
+If the whole path of a file stands in a cell, the cell names the file. So `a/b.py` does not match in `x/a/b.py`. A character before or after the path that can belong to a path stops the match, so `a/b.pyi` does not count, and `a/b.py:12` and `a/b.py: Class.test` do. The match must be exact, because a wrong match hides a file from rule 8. The table holds paths from the top of the git repository, and a cell holds paths from the repository root of the review. So the compare first takes the path from that root. A file outside that root has no such path, so no requirement names it.
 
 The plan carries the names, so the prior step, the join of the batches and the merge use one list. In a rerun, `review.md` already holds the content of the present head, so nothing looks changed. The list then comes from the `round` cell, as in a rerun of a retry: each requirement that the replaced round graded, and each one whose grade is not `MET`.
 
@@ -74,13 +74,13 @@ For a requirement of the round, the merge keeps neither the old grade nor the ol
 
 A retry carries the passed runs of earlier rounds. A narrow round must not, because the runs are what finds a requirement that the file map missed. So the merge takes only `--runs`. A kept matrix row with no new run becomes `not-run`, and the verdict cannot be `approve`.
 
-No row stands for a `Verify with` command. If `--runs` does not hold one, the merge refuses. It leaves out the commands of proof tasks, which run after the merge.
+No row stands for a `Verify with` command. If `--runs` does not hold one, the merge refuses. It leaves out the commands of proof tasks, which run after the merge. The reader of `--runs` hides a command that looks like a secret, so the compare puts each `Verify with` command through the same filter first.
 
 ### D7: The prompt says what to grade
 
-The prompt has the line `kind: narrow`. It names the requirements in the line `retry requirements:` and the fixed rows in `retry rows:`, as a retry does, because the batch prompts and the checks of the prompt already know both keys. A new line `changed files:` names the changed files. It is absent in a rerun, where the files are no longer known.
+The prompt has the line `kind: narrow`. It names the requirements in the line `retry requirements:` and the fixed rows in `retry rows:`, as a retry does, because the batch prompts and the checks of the prompt already know both keys. A new line `changed files:` names the changed files. It is absent in a rerun, where the files are no longer known. `PROMPT_KEYS` holds its key, so a second run of the prior step removes the old line.
 
-`osr-verify` grades each named requirement as a pass does. An approval can leave notes that the author then fixed, so the agent also checks the fixed rows. It raises a new finding only in a changed file or when the finding changes a grade.
+`osr-verify` grades each named requirement as a pass does. An approval can leave notes that the author then fixed, so the agent also checks the fixed rows. It raises a new finding only in a changed file or when the finding changes a grade. `agents/bodies/osr-common.md` lists the kinds of a round, so it changes too.
 
 ## Risks / Trade-offs
 
@@ -110,6 +110,7 @@ The change reads `review.md`, `tasks.md`, the handoff files and the local git re
 - The choice of the kind follows `round_plan` in `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
 - The compare of the content follows `content_changes` in `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py`, and uses `covered_files` and `content_id` of `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
 - The list of requirements, the batches and the prompt lines follow the retry in `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`.
+- A narrow round passes its list of requirements to `failed_requirements`, `graded_requirements`, `retry_matrix` and `join_verify`, which a retry uses. It differs from a retry in two points only: it drops the old results of the list (D5), and it skips `carried_runs` and `joined_runs` (D6). No second copy of these functions is written.
 - The tests follow `RoundKindTests` and `VerifyTests` in `tests/test_openspec_review.py`.
 
 ## Invariants
@@ -121,6 +122,7 @@ The change reads `review.md`, `tasks.md`, the handoff files and the local git re
 ## Not covered
 
 - A requirement that depends on a changed file that neither its evidence nor its matrix rows name, when another requirement names that file. The evidence is a sample. The test runs and the limit of two rounds bound the error.
+- A requirement that was `MET` before a retry, when the fix commit of that retry changed a file that it names. A retry keeps such a grade today, and the next pass reads it again. A narrow round after that retry sees no change in the file, so the grade stays until the pass after two narrow rounds.
 - A file that the archive gate exempts, such as a file under `docs/`. Its change alone makes no review stale. In a round that runs for another reason, it counts as each other file does, so it can give a pass where a narrow round was enough.
 - A reviewed file that changed only through a merge of the default branch. It counts as changed, so the round can grade more than the commit of the author touched.
 - An edit outside the change directory that is not committed. Each round reads the head, as today.

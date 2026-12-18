@@ -7,7 +7,7 @@ WHEN the latest implementation round asked for no change, and a commit then chan
 
 #### Scenario: One late test case
 - **WHEN** round 1 approved five requirements, and one commit then changes a test file that the matrix row of one requirement names
-- **THEN** the prior step prints `narrow` and names that requirement only, and `review.md` keeps the other four grades with the round 1
+- **THEN** the prior step prints `narrow`, the verify prompt names that requirement only, and `review.md` keeps the other four grades with the round 1
 
 #### Scenario: A file that two requirements name
 - **WHEN** one commit changes a file that the evidence of one requirement and the matrix row of another requirement name
@@ -25,16 +25,32 @@ WHEN the latest implementation round asked for no change, and a commit then chan
 - **WHEN** a changed file belongs to requirement A, and requirement B has a scenario with the same name as one of A
 - **THEN** the narrow round grades A and B
 
+#### Scenario: A chain of shared names
+- **WHEN** a changed file belongs to A, A shares a scenario name with B, and B shares another scenario name with C
+- **THEN** the narrow round grades A, B and C
+
 #### Scenario: The approval came from a retry
 - **WHEN** round 1 asked for a change, the retry in round 2 approved, and one commit then changes a file that one requirement names
 - **THEN** round 3 is a narrow round that grades that requirement
 
 ### Requirement: A round that cannot be narrow is a pass
-IF the changed files do not show which requirements to grade again, THEN the round after an approval SHALL be a pass over the whole change. The line of the prior step SHALL give the reason. If one file is the reason, the line SHALL name it.
+IF one changed file does not show which requirements to grade again, or the operator asks for `--full`, THEN the round after an approval SHALL be a pass over the whole change. The line of the prior step SHALL give the reason. If one file is the reason, the line SHALL name it.
 
 #### Scenario: A file that no requirement names
 - **WHEN** one commit changes a reviewed file that no evidence and no matrix row names
 - **THEN** the next round is a pass, and its line names that file
+
+#### Scenario: One named file and one other file
+- **WHEN** one commit changes a file that a requirement names and a file that no requirement names
+- **THEN** the next round is a pass, and its line names the second file
+
+#### Scenario: A path that ends like another path
+- **WHEN** one commit changes `a/b.py`, and the evidence and the matrix rows name only `x/a/b.py` and `a/b.pyi`
+- **THEN** the next round is a pass, and its line names `a/b.py`
+
+#### Scenario: The operator asks for a pass
+- **WHEN** round 1 approved, one commit changes a file that a requirement names, and the prior step runs with `--full --reason`
+- **THEN** the next round is a pass that grades each requirement
 
 #### Scenario: A new file
 - **WHEN** one commit adds a test file to the change
@@ -53,7 +69,7 @@ IF the changed files do not show which requirements to grade again, THEN the rou
 - **THEN** the next round is a pass that grades each requirement
 
 #### Scenario: A wrong base
-- **WHEN** the file list of the change against the base misses a file of `## Reviewed files` that is outside the change directory
+- **WHEN** the file list of the change against the base misses a file of `## Reviewed files` that is outside the change directory and is not `openspec/review.json`
 - **THEN** the next round is a pass, and its line says that the base misses a reviewed file
 
 #### Scenario: A record with no reviewed files
@@ -70,6 +86,10 @@ IF the changed files do not show which requirements to grade again, THEN the rou
 
 ### Requirement: Two narrow rounds lead to a pass
 WHEN the implementation phase holds two narrow rounds since its latest pass, the next round after an approval SHALL be a pass, and its line SHALL say that the limit is the reason.
+
+#### Scenario: A second late commit
+- **WHEN** round 1 is a pass, round 2 is narrow and approved, and one commit changes a file that one requirement names
+- **THEN** round 3 is a narrow round
 
 #### Scenario: A third late commit
 - **WHEN** round 1 is a pass, rounds 2 and 3 are narrow, each one approved, and one commit changes a file that one requirement names
@@ -118,18 +138,22 @@ The merge of a narrow round SHALL carry no run of an earlier round. IF `--runs` 
 - **THEN** the merge does not refuse
 
 ### Requirement: A narrow round starts a count of retries
-WHEN a narrow round asks for a change, the next round SHALL be a retry, and two retries SHALL be allowed after the narrow round. A retry before the narrow round SHALL not count.
+WHEN a narrow round asks for a change, the next round SHALL be a retry, and two retries SHALL be allowed after the narrow round. A retry before the narrow round SHALL not count. IF the author recorded a fix and the head did not move, THEN the next round SHALL be refused.
 
 #### Scenario: A failure after two earlier retries
 - **WHEN** round 1 is a pass, rounds 2 and 3 are its two retries, round 3 approved, round 4 is a narrow round that asks for a change, and the author commits a fix
 - **THEN** round 5 is retry 1 of 2
+
+#### Scenario: A fix that is not committed
+- **WHEN** a narrow round asked for a change, a row was triaged `fixed` after it, and the head is still the head of that round
+- **THEN** the round is refused, and the message says to commit the fixes first
 
 ### Requirement: A rerun of a narrow round grades the same requirements
 WHEN a merge replaces a narrow round, the round SHALL stay of the kind `narrow`. It SHALL grade each requirement that the replaced round graded and each requirement whose grade is not `MET`.
 
 #### Scenario: A second merge at the same head
 - **WHEN** a narrow round graded one of five requirements, and the prior step runs again at the same head
-- **THEN** the prior step prints `narrow` and names that requirement only, and the other four grades stay
+- **THEN** the prior step prints `narrow`, the verify prompt names that requirement only and holds no `changed files:` line, and the other four grades stay
 
 #### Scenario: A rerun after a partial envelope
 - **WHEN** a narrow round left a requirement `not graded`, and the rerun grades it `MET` with its matrix rows
