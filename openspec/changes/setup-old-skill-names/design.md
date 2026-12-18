@@ -80,7 +80,7 @@ The change reads and writes one local file. It needs no engram, codegraph or Git
 - A name with no `/` or `$` before it, such as `sb:openspec-review`. No agent runs it as a command.
 - A configuration in which only the old entry for the archive is left, or the old wording with the new name. `status` does not report it, because it names no moved skill by its old name. The setup skill still replaces it.
 - An old entry in any other YAML form than D4 names. Examples are a digit or a comment in the block header, an empty first line, the dash alone on its line, an anchor, a tag, and a list in brackets. Only the name changes, and the entry still runs the right skill.
-- The exact old wording as a bullet inside a block text. The command reads no YAML, so it takes the bullet for an entry and writes the current wording.
+- The exact old wording on a line with a dash inside a longer text of the repository. The text can be plain, in quotes or a block text. The command reads no YAML, so it takes that line for an entry and writes the current wording there. The rest of the text stays. The same holds for a block text that is only the old wording in quotes.
 - An old name in double quotes that a backslash at the end of a line cuts in two. YAML allows it, but no configuration is known to have it.
 - An old name in another file, such as `AGENTS.md` or an artifact of a change. The setup owns only the configuration.
 - A name in capital letters.
