@@ -1194,7 +1194,7 @@ This requirement covers the Claude Code CLI agent `sb-agent-skills:osr-verify`. 
 - **THEN** it prints a `deny` decision that names the file
 
 ### Requirement: An ungraded requirement adds one row
-IF a `partial` or `blocked` verify envelope leaves out a requirement of its batch, and the requirement is `not graded` after the merge, THEN the merge SHALL add one `ctl-ungraded` row for it. The row SHALL name the requirement and have no consequence. Its severity SHALL be `should-fix` in a pass and `blocker` in a retry. The merge SHALL add no `ctl-absent` row for a scenario of an ungraded requirement. A scenario of a graded requirement with no matrix row SHALL still get `ctl-absent`.
+IF a `partial` or `blocked` verify envelope leaves out a requirement of its batch, and the requirement is `not graded` after the merge, THEN the merge SHALL add one `ctl-ungraded` row for it. The row SHALL name the requirement and have no consequence. Its severity SHALL be `should-fix` in a pass and `blocker` in any other round. The merge SHALL add no `ctl-absent` row for a scenario of an ungraded requirement. A scenario of a graded requirement with no matrix row SHALL still get `ctl-absent`.
 
 #### Scenario: A partial batch
 - **WHEN** a `partial` batch of a verify pass holds 10 requirements with 40 scenarios, and grades 4 requirements with 16 matrix rows
@@ -1215,6 +1215,10 @@ IF a `partial` or `blocked` verify envelope leaves out a requirement of its batc
 #### Scenario: Decide on an ungraded row
 - **WHEN** the controller runs `decide` on a review with an open `ctl-ungraded` row of severity `should-fix`
 - **THEN** it recommends `log` for that row
+
+#### Scenario: A requirement that a narrow round leaves out
+- **WHEN** a `partial` envelope of a narrow round leaves out `The tool prints help`, which the round had to grade
+- **THEN** `## Findings` holds one `ctl-ungraded` `blocker` for it, and no `ctl-absent` row for its scenarios
 
 ### Requirement: Partial verify batches make one lens row
 WHEN one or more verify batches report `partial` or `blocked`, the merge SHALL add one `ctl-lens` row for the lens `verify`. Its claim SHALL hold the summed count of gaps. `## Incomplete lenses` SHALL name `verify`, the worst status, the summed gaps and the numbers of the incomplete batches.
