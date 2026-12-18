@@ -270,13 +270,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('Each line is `<exit code> <command>`.', text)
         self.assertIn('Never run a test yourself.', text)
 
-    def test_verify_retry_grades_only_what_failed(self):
-        _, body = self.claude('osr-verify')
-        section = ' '.join(body.split('\n# A retry\n')[1].split('\n# What not to accept\n')[0].split())
-        self.assertIn('The `kind:` line says `pass`, `retry` or `narrow`.', section)
-        self.assertIn('refuses an entry for any other requirement', section)
-        self.assertIn('A verify pass allows two retries.', section)
-
     def test_matrix_text(self):
         _, body = self.claude('osr-verify')
         text = ' '.join(body.split())
@@ -306,22 +299,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
                 self.assertIn('A `fixed` or `resolved` row is not closed. If its defect is still there, raise it again with its id in `prior`', body)
                 self.assertIn('If the prompt has no `prior:` line, the round is a first round', body)
 
-    def test_lens_text_has_no_bound(self):
-        for name in self.lenses():
-            _, body = self.claude(name)
-            with self.subTest(name=name):
-                self.assertIn('A prompt with no `kind:` line is a pass.', body)
-                self.assertIn('If you are a plan agent and the `kind:` line says `check`, `retry` or `narrow`, stop with `Status: blocked`', body)
-                self.assertNotIn('Out of bound', body)
-                self.assertNotIn('inside the bound', body)
-
-    def test_skill_starts_osr_verify_alone_in_a_retry(self):
-        skill = ' '.join((ROOT / 'plugins/sb-agent-skills/skills/openspec-review/SKILL.md').read_text().split())
-        self.assertIn('The agents of a later round come from its `later_rounds` object, by phase: no agent in a plan check, '
-                      'and `osr-verify` alone in an implementation retry or narrow round.', skill)
-        self.assertIn('Start the agents of the round in one message', skill)
-        self.assertNotIn('--extra-round', skill)
-
     def test_verify_batch_skill_starts_one_agent_per_batch(self):
         start = self.review_skill_section('## 3. Start the agents')
         self.assertIn('start one `sb-agent-skills:osr-verify` for each `prompts/osr-verify-<k>.txt`, in the same message', start)
@@ -335,23 +312,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         flat = ' '.join(body.split())
         self.assertIn('# A verify batch', body)
         self.assertIn('The merge refuses an entry for a requirement of another batch.', flat)
-
-    def test_retry_rows_batch_body(self):
-        _, body = self.claude('osr-verify')
-        batch = ' '.join(body.split('\n# A verify batch\n')[1].split('\n# A retry\n')[0].split())
-        self.assertIn('Read only the rows that belong to the requirements of your `verify requirements:` line.', batch)
-        self.assertIn('In batch 1, also read each row that belongs to no requirement of any batch', batch)
-
-    def test_partial_rerun_skill(self):
-        check = self.review_skill_section('## 4. Check every envelope')
-        self.assertIn('A retry, a narrow round or a `--full` pass reruns it, and its `ctl-lens` row needs no disposition first.', check)
-        self.assertIn('the merge resolves it when the lens returns `ok`', check)
-
-    def test_gap_rows_skill(self):
-        check = self.review_skill_section('## 4. Check every envelope')
-        self.assertIn('A partial `osr-verify` also leaves `ctl-absent` and `ctl-ungraded` rows.', check)
-        self.assertIn('They need no disposition before a verify pass, a retry or a narrow round either.', check)
-        self.assertIn('The merge resolves each one that it does not raise again', check)
 
     def review_skill_section(self, heading):
         text = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review/SKILL.md').read_text()

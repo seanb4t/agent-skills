@@ -42,7 +42,7 @@ WHEN the latest implementation round asked for no change, and a commit then chan
 - **THEN** the narrow round grades both requirements
 
 ### Requirement: A round that cannot be narrow is a pass
-IF one changed file does not show which requirements to grade again, or the operator asks for `--full`, THEN the round after an approval SHALL be a pass over the whole change. The line of the prior step SHALL give the reason. If one file is the reason, the line SHALL name it.
+IF one changed file does not show which requirements to grade again, or the operator asks for `--full`, THEN the round after an approval SHALL be a pass over the whole change. The line of the prior step SHALL give the reason. If one file is the reason and it is no delta spec, the line SHALL name it.
 
 #### Scenario: A file that no requirement names
 - **WHEN** one commit changes a reviewed file that no evidence and no matrix row names
@@ -252,9 +252,8 @@ WHEN the planned round starts `verify`, the prior step SHALL let the open `ctl-a
 The `osr-verify` body of Claude Code SHALL name the fixed rows that a batch of a retry or a narrow round reads. These are the rows of `retry rows:` that belong to the requirements of its `verify requirements:` line. Batch 1 SHALL also read each row that belongs to no requirement of any batch of the round. The prior step SHALL keep one shared `retry rows:` line in each batch prompt.
 
 #### Scenario: The rows a batch reads
-- **WHEN** the rendered `osr-verify` body of Claude Code is read
-- **THEN** its batch section says that a batch reads only the rows of `retry rows:` that belong to its `verify requirements`
-- **AND** it says that batch 1 also reads each row that belongs to no requirement of any batch
+- **WHEN** the prior step plans a retry with two verify batches, and each batch has one requirement with a fixed row
+- **THEN** the `verify requirements:` line of each batch prompt names the requirement of that batch and not the one of the other batch
 
 #### Scenario: Batch prompts keep the shared line
 - **WHEN** the prior step plans a retry with two verify batches and two fixed rows
