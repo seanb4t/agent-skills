@@ -15,10 +15,12 @@ A case that differs from another one in a single point names that case, and give
   LIKE    the other case. Its CHANGE, BASE, HEAD, RUNS, REPORT and FIX apply, and BASE and HEAD add to its files
   EDITS   the replacements in the files of HEAD, as {path: [(old text, new text)]}
 
-A retry also gives the round before it:
+A retry or a narrow round also gives the round before it:
 
   REPORT  the `requirements`, `matrix` and `findings` of the report on HEAD
   FIX     the files of the commit that fixes those findings. The agent reviews this commit
+
+When the round before approves the change, FIX is a commit after the approval, and the next round is a narrow round.
 
 The `review_merge.py` of the plugin writes the handoff directory, so the agent reads the same input as in a real review.
 A scaffold script must be Bash, so the `fixture.sh` of a case only starts this program. The `eval` task puts this
@@ -110,7 +112,8 @@ class Review:
         return names
 
     def first_round(self, report: dict, fix: dict) -> None:
-        """Merge REPORT as the first round, commit FIX, and record each row of the round as fixed by that commit."""
+        """Merge REPORT as the first round and commit FIX. Record each row of the round as fixed by that commit, unless the
+        round approved the change."""
         handoff = self.root / 'handoff'
         names = self.prepare(handoff)
         envelope = {'kind': 'review', 'agent': 'osr-verify', 'schema_version': 2, 'generated_at': NOW, 'change': self.change,
@@ -118,6 +121,11 @@ class Review:
         (handoff / 'osr-verify.json').write_text(json.dumps(envelope, indent=2))
         self.merge('merge', handoff, *names, '--runs', handoff / 'verification-runs.txt', '--no-judge')
         shutil.rmtree(handoff)
+        if re.search(r'^verdict: approve$', (self.change_root / 'review.md').read_text(), re.M):
+            commit('docs: record the review')
+            write(fix)
+            commit('fix: change the code after the review')
+            return
         write(fix)
         commit('fix: apply the findings of the review')
         rows = re.findall(r'^\| (R-\d+) \|', (self.change_root / 'review.md').read_text(), re.M)
