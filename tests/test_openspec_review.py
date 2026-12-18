@@ -562,6 +562,16 @@ class SetupQuestionTests(unittest.TestCase):
         self.assertIn('outside the repository', result.stderr)
         self.assertTrue(self.config.is_symlink())
 
+    def test_rename_skills_writes_through_no_link_that_the_repository_holds(self):
+        outside = self.tmp / 'outside'
+        outside.write_text('mine')
+        link = self.config.with_name('.config.yaml.new')
+        link.symlink_to(outside)
+        text = self.entries('- run /sb:wrap')
+        self.assertEqual(self.script('rename-skills').returncode, 0)
+        self.assertEqual((outside.read_text(), link.is_symlink()), ('mine', True))
+        self.assertEqual((self.config.read_text(), self.config.is_symlink()), (text.replace('/sb:', '/sb-agent-skills:'), False))
+
     def test_rename_skills_keeps_the_old_file_when_the_write_fails(self):
         text = self.entries('- run /sb:wrap')
         self.config.parent.chmod(0o555)

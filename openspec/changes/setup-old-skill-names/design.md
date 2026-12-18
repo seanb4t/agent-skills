@@ -33,7 +33,7 @@ The search covers the whole text of the file, with `context` and the comments, b
 
 The command `rename-skills` changes the text of the file, and the skill runs it. A test can then prove each form of an entry, and an agent does not have to find each name. The other edits of the skill stay edits by hand.
 
-The command works on the bytes of the file, and it does not parse and write YAML, because a YAML writer loses the comments and the line breaks of the repository. It writes a new file that takes the place of the old one, so a failed run leaves the old file. It refuses a link out of the repository, because the diff that the operator reads does not show a change there.
+The command works on the bytes of the file, and it does not parse and write YAML, because a YAML writer loses the comments and the line breaks of the repository. It writes a new file that takes the place of the old one, so a failed run leaves the old file. The new file has a random name and must not exist before, because a fixed name lets a repository plant a link to a file outside. It refuses a link out of the repository, because the diff that the operator reads does not show a change there.
 
 ### D4: An old entry counts only as a whole list item
 

@@ -33,6 +33,10 @@
 - **WHEN** `openspec/config.yaml` is a link to a file outside the repository that holds `/sb:wrap`
 - **THEN** the command changes neither the link nor the file, says so on stderr and exits 1
 
+#### Scenario: A planted link next to the configuration
+- **WHEN** the directory `openspec/` holds a link `.config.yaml.new` to a file outside the repository
+- **THEN** the command replaces the names in the configuration, and it changes neither the link nor the file outside
+
 #### Scenario: A write that fails
 - **WHEN** the new text cannot be written
 - **THEN** the file holds its old text, and the command says so on stderr and exits 1

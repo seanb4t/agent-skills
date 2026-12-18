@@ -41,6 +41,7 @@ import re
 import shlex
 import shutil
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -167,7 +168,8 @@ def whole_item(entry: str) -> re.Pattern:
 
 def rename_skills(root: Path) -> list[str]:
     """Replace the old entries and the old names in the configuration, and return the lines that say what was replaced. The
-    new text is complete before it takes the place of the old one, so a failed run leaves the old file."""
+    new text is complete before it takes the place of the old one, so a failed run leaves the old file. The repository can
+    belong to another person, so the new file has a random name and never opens a file or a link that exists."""
     config = (root / 'openspec/config.yaml').resolve()
     if not config.is_relative_to(root.resolve()):
         raise OSError('openspec/config.yaml is a link to a file outside the repository')
@@ -180,13 +182,14 @@ def rename_skills(root: Path) -> list[str]:
         text = OLD_NAME.sub(r'\1sb-agent-skills:\2', text)
         lines.append(f'replaced: the old name of {", ".join(names)}')
     if text != before:
-        fresh = config.with_name(f'.{config.name}.new')
+        descriptor, fresh = tempfile.mkstemp(dir=config.parent, prefix=f'.{config.name}.')
         try:
-            fresh.write_bytes(text.encode('utf-8'))
+            with open(descriptor, 'wb') as file:
+                file.write(text.encode('utf-8'))
             shutil.copymode(config, fresh)
-            fresh.replace(config)
+            os.replace(fresh, config)
         finally:
-            fresh.unlink(missing_ok=True)
+            Path(fresh).unlink(missing_ok=True)
     return lines or ['present: openspec/config.yaml has no old skill name']
 
 
