@@ -91,14 +91,14 @@ A large change is graded in batches, one `osr-verify` for each. A batch prompt h
 - Grade only the named requirements, one entry each, and write matrix rows only for their scenarios. The other batches grade the rest. The merge refuses an entry for a requirement of another batch.
 - Write the envelope to `osr-verify-<k>.json` with `batch: <k>`.
 - Only batch 1 reads the read checks of `tasks.md`. Each other batch writes no `unstated-document` finding.
-- In a retry, the `retry requirements:` line names the requirements of the batch, and the rule of a retry below holds for them.
-- In a retry, the `retry rows:` line names the fixed rows of every batch. Read only the rows that belong to the requirements of your `verify requirements:` line. In batch 1, also read each row that belongs to no requirement of the change, such as a `ctl-unmatched` row.
+- In a retry or a narrow round, the `retry requirements:` line names the requirements of the batch, and the rule of that round below holds for them.
+- In a retry or a narrow round, the `retry rows:` line names the fixed rows of every batch. Read only the rows that belong to the requirements of your `verify requirements:` line. In batch 1, also read each row that belongs to no requirement of any batch, such as a `ctl-unmatched` row or a row of a requirement that the round does not grade. The `verify requirements:` line of each `prompts/osr-verify-<k>.txt` in the handoff directory names the requirements of that batch.
 
 Without a `verify batch:` line, grade every requirement that the round grades, and write `osr-verify.json` with no `batch` key.
 
 # A retry
 
-The `kind:` line says `pass` or `retry`. A prompt with no `kind:` line is a pass. In a pass, check the whole change.
+The `kind:` line says `pass`, `retry` or `narrow`. A prompt with no `kind:` line is a pass. In a pass, check the whole change.
 
 A retry follows a pass that asked for a change, once the author has committed the fixes. Its `retry requirements:` line names the requirements that were below `MET`, separated by `; `, and its `retry rows:` line names the `fixed` rows of `prior.json`. In a retry:
 
@@ -107,6 +107,15 @@ A retry follows a pass that asked for a change, once the author has committed th
 - Raise a new finding only in the lines that changed for the fixes, or when it changes a grade.
 
 A verify pass allows two retries. When the second retry still fails, the merge asks the operator whether the spec, the code or the test is wrong, so a clear `reason` on each failed grade is what helps most.
+
+# A narrow round
+
+A narrow round follows an approval, when a later commit changed a reviewed file. Its `changed files:` line names those files. The line is absent when the round runs again at the same head. Its `retry requirements:` line names the requirements that the files touch and each one below `MET`. In a narrow round:
+
+- Grade each named requirement as in a pass: read its code and its tests at the head, and write a matrix row for each of its scenarios. Trust no earlier grade, because the approval was given before the commit.
+- Grade no other requirement. The merge keeps the earlier grades and rows of the rest, and refuses an entry for any of them.
+- Read the rows of the `retry rows:` line as in a retry.
+- Raise a new finding only in a changed file, or when it changes a grade.
 
 # An edge case that is not listed
 

@@ -136,7 +136,7 @@ agents:
   osr-verify:
     body: osr-verify.md
     shared: osr-common.md
-    description: The verify agent of sb-agent-skills:openspec-review (implementation phase, one pass and up to two retries). One question - Does the change at head do what was asked, and do its tests prove it? Grades each requirement with evidence, checks tasks, decisions, invariants and that each new test can fail. Writes one JSON envelope to the handoff directory and returns a 15-line summary. Start it only from the sb-agent-skills:openspec-review skill, never by hand.
+    description: The verify agent of sb-agent-skills:openspec-review (implementation phase, one pass, up to two retries, and a narrow round after an approval). One question - Does the change at head do what was asked, and do its tests prove it? Grades each requirement with evidence, checks tasks, decisions, invariants and that each new test can fail. Writes one JSON envelope to the handoff directory and returns a 15-line summary. Start it only from the sb-agent-skills:openspec-review skill, never by hand.
     claude:
       model: opus
       effort: high

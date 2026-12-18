@@ -1,2 +1,6 @@
 schema: spec-driven-reviewed
 created: 2026-12-16
+goal: >-
+  After an approved implementation review, one later test case in one reviewed file made the review stale.
+  The tool then offered only a full pass: eight verify batches and each task command again.
+  A smaller round can grade only the requirements whose covering files changed.

@@ -1331,7 +1331,7 @@ class VerifyBatchSplitTests(unittest.TestCase):
 
 
 class RoundKindTests(unittest.TestCase):
-    """round_plan() of the lib: the rules for the kind of a round (pass, check or retry), in their order."""
+    """round_plan() of the lib: the rules for the kind of a round (pass, check, retry or narrow), in their order."""
 
     def setUp(self):
         self.repo = Path(tempfile.mkdtemp()).resolve()
@@ -1415,8 +1415,8 @@ class RoundKindTests(unittest.TestCase):
             git_run(self.repo, 'clean', '-qfd', '--exclude=review.md')
             edit()
             with self.subTest(edit=edit):
-                with self.assertRaisesRegex(LIB.RoundRefused, 'round 2 is a retry, and files of the change are not committed: '
-                                                              'commit the change first'):
+                with self.assertRaisesRegex(LIB.RoundRefused, r'round 2 is a retry, and files of the change are not committed '
+                                                              r'\(.+\): commit the change first'):
                     self.plan(rounds, self.b)
                 self.assertEqual(self.plan(rounds, self.b, full=True).kind, 'pass')
 
@@ -1444,6 +1444,70 @@ class RoundKindTests(unittest.TestCase):
                   self.round(4, self.a), self.round(5, self.a, phase='plan', kind='check')]
         plan = self.plan(rounds, self.b)
         self.assertEqual((plan.kind, plan.number, plan.attempt), ('retry', 6, 2))
+
+    # ---- the round after an approval
+
+    SCOPE = LIB.NarrowScope(('A',), ('src/a.py',), 5)
+
+    def approved(self, *kinds):
+        """One approved round of the implementation phase for each of KINDS, at A."""
+        return [self.round(n, self.a, kind=kind, verdict='approve') for n, kind in enumerate(kinds, 1)]
+
+    def after(self, rounds, scope=SCOPE, **more):
+        return self.plan(rounds, self.b, narrow=lambda: scope, **more)
+
+    def test_narrow_after_an_approval(self):
+        plan = self.after(self.approved('pass'))
+        self.assertEqual((plan.kind, plan.attempt, plan.scope), ('narrow', 1, self.SCOPE))
+        self.assertEqual(plan.line(), 'round 2: narrow (grades 1 of 5 requirements, changed: src/a.py)')
+        self.assertEqual(self.after(self.approved('pass'), LIB.NarrowScope(reason='x.py is new')).line(),
+                         'round 2: pass (round 1 asked for no change, and x.py is new)')
+        self.assertEqual(self.after(self.approved('pass'), full=True).kind, 'pass')
+        self.assertEqual(self.after(self.approved('pass'), specs='t').reason,
+                         'the delta specs changed, so the count of retries starts again')
+
+    def test_narrow_after_an_approved_retry(self):
+        rounds = [self.round(1, self.a), self.round(2, self.a, kind='retry', verdict='approve')]
+        plan = self.after(rounds)
+        self.assertEqual((plan.kind, plan.number), ('narrow', 3))
+
+    def test_narrow_a_second_late_commit(self):
+        self.assertEqual(self.after(self.approved('pass', 'narrow')).kind, 'narrow')
+
+    def test_narrow_a_third_late_commit(self):
+        plan = self.after(self.approved('pass', 'narrow', 'narrow'))
+        self.assertEqual((plan.kind, plan.reason),
+                         ('pass', 'round 3 asked for no change, and 2 narrow rounds since the latest pass are the limit'))
+
+    def test_narrow_the_limit_counts_across_a_retry(self):
+        rounds = self.approved('pass', 'narrow', 'retry', 'narrow')
+        rounds[1]['verdict'] = 'changes-requested'
+        self.assertEqual(self.after(rounds).kind, 'pass')
+
+    def test_narrow_after_the_new_pass(self):
+        self.assertEqual(self.after(self.approved('pass', 'narrow', 'narrow', 'pass')).kind, 'narrow')
+
+    def test_narrow_starts_a_count_of_retries(self):
+        rounds = self.approved('pass', 'retry', 'retry', 'narrow')
+        rounds[-1]['verdict'] = 'changes-requested'
+        plan = self.after(rounds)
+        self.assertEqual((plan.kind, plan.attempt, plan.reason),
+                         ('retry', 2, 'retry 1 of 2: osr-verify grades what failed in round 4'))
+
+    def test_narrow_rerun_and_a_fix_that_is_not_committed(self):
+        rounds = [*self.approved('pass'), self.round(2, self.b, kind='narrow', digest='e')]
+        plan = self.after(rounds)
+        self.assertEqual((plan.kind, plan.reason, plan.number, plan.replaced, plan.scope),
+                         ('narrow', 'a rerun of round 2', 2, rounds[1], None))
+        with self.assertRaisesRegex(LIB.RoundRefused, f'nothing changed since round 2 at {self.b}: commit the fixes first'):
+            self.after(rounds, fixed=True)
+
+    def test_narrow_needs_a_committed_change(self):
+        (self.change / 'design.md').write_text('edited\n')
+        plan = self.after(self.approved('pass'))
+        self.assertEqual((plan.kind, plan.reason),
+                         ('pass', 'round 1 asked for no change, and files of the change are not committed '
+                                  f"({(self.change / 'design.md').relative_to(self.repo)})"))
 
 
 CHECK = SCRIPTS / 'handoff_check.py'
@@ -4124,26 +4188,10 @@ class RoundsTests(RoundsBase):
         self.refused(self.prior(), ident)
         self.assertFalse((self.handoff / 'prior.json').exists())
 
-@unittest.skipUnless(shutil.which('uv'), 'uv is required')
-class VerifyTests(RoundsBase):
-    """The implementation phase: the tests run first, one osr-verify grades each requirement with evidence, a retry
-    grades only what failed, and the second failed retry escalates."""
+class VerifyBase(RoundsBase):
+    """Helpers that run a round of the implementation phase."""
 
     RUNS = ('0 check 1.1 1.2',)
-
-    def setUp(self):
-        super().setUp()
-        (self.repo / 'tool/version.py').write_text(''.join(f'line {n}\n' for n in range(1, 61)))
-        self.a = self.commit()
-
-    def code(self, line, text='changed'):
-        """Set LINE of tool/version.py to TEXT and commit."""
-        file = self.repo / 'tool/version.py'
-        lines = file.read_text().split('\n')
-        lines += [''] * (line - len(lines))
-        lines[line - 1] = text
-        file.write_text('\n'.join(lines))
-        return git_commit(self.repo, f'line {line}')
 
     def runs_file(self, runs=RUNS):
         path = self.tmp / 'verification-runs.txt'
@@ -4165,6 +4213,31 @@ class VerifyTests(RoundsBase):
         self.write(data)
         return self.cli(*self.merge_args('implementation', list(runs), head=head, extra=extra))
 
+    def requirements(self):
+        return {row['requirement']: row for row in self.table('Requirements')}
+
+
+@unittest.skipUnless(shutil.which('uv'), 'uv is required')
+class VerifyTests(VerifyBase):
+    """The implementation phase: the tests run first, one osr-verify grades each requirement with evidence, a retry
+    grades only what failed, and the second failed retry escalates."""
+
+    RUNS = VerifyBase.RUNS
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / 'tool/version.py').write_text(''.join(f'line {n}\n' for n in range(1, 61)))
+        self.a = self.commit()
+
+    def code(self, line, text='changed'):
+        """Set LINE of tool/version.py to TEXT and commit."""
+        file = self.repo / 'tool/version.py'
+        lines = file.read_text().split('\n')
+        lines += [''] * (line - len(lines))
+        lines[line - 1] = text
+        file.write_text('\n'.join(lines))
+        return git_commit(self.repo, f'line {line}')
+
     def failed_pass(self):
         """Round 1 at A grades the requirement NOT MET; its ctl-requirement row is fixed by a commit B. Returns B and
         the row's id."""
@@ -4173,9 +4246,6 @@ class VerifyTests(RoundsBase):
         b = self.code(20)
         self.ok(self.triage(ident, 'fixed', '--evidence', b))
         return b, ident
-
-    def requirements(self):
-        return {row['requirement']: row for row in self.table('Requirements')}
 
     # ---- proof tasks of a post-merge group
 
@@ -4383,6 +4453,8 @@ class VerifyTests(RoundsBase):
         rows = self.prompt_lines('retry rows')
         self.assertEqual(rows[0], rows[1])
         self.assertTrue(all(ident in rows[0][0] for ident in idents), rows)
+        self.assertEqual(self.prompt_lines('verify requirements')[:2],
+                         [[f'verify requirements: {HONEST_REQUIREMENT}'], [f'verify requirements: {help_}']])
 
     def test_small_retry_one_prompt(self):
         help_ = 'The tool prints help'
@@ -5904,6 +5976,519 @@ JUDGE = 8  # the judge column of a Findings row
 
 
 @unittest.skipUnless(shutil.which('uv'), 'uv is required')
+class NarrowTests(VerifyBase):
+    """The round after an approval, on a real repository: a branch whose change has the requirements A to E, each with
+    its own code file, test and scenario."""
+
+    LETTERS = 'abcde'
+    ALL = '0 check all'
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / 'old.py').write_text('old = 1\n')
+        self.commit()
+        git_run(self.repo, 'checkout', '-q', '-b', 'work')
+        (self.repo / 'old.py').write_text('old = 2\n')
+        for folder in ('src', 'tests'):
+            (self.repo / folder).mkdir()
+        for letter in self.LETTERS:
+            (self.repo / f'src/{letter}.py').write_text(f'{letter} = 1\n')
+            (self.repo / f'tests/test_{letter}.py').write_text(
+                f'class {letter.upper()}Tests:\n    def test_{letter}(self):\n        assert True\n')
+        self.spec, = (self.change / 'specs').rglob('spec.md')
+        self.write_spec({letter: [f'Does {letter.upper()}'] for letter in self.LETTERS})
+        (self.change / 'tasks.md').write_text('# Tasks\n\n## 1. Work\n\n- [ ] 1.1 Do it. Verify with `check all`. Covers: none\n')
+        self.a = self.commit()
+
+    # ---- helpers
+
+    def write_spec(self, scenarios):
+        """The delta spec: one requirement for each letter of SCENARIOS, in order, with the named scenarios."""
+        text = '# Spec Delta\n\n## ADDED Requirements\n'
+        for letter, names in scenarios.items():
+            text += f'\n### Requirement: {self.name(letter)}\nThe tool SHALL do {letter.upper()}.\n'
+            text += ''.join(f'\n#### Scenario: {name}\n- **WHEN** it runs\n- **THEN** it does {letter.upper()}\n' for name in names)
+        self.spec.write_text(text)
+        self.scenarios = scenarios
+
+    def name(self, letter):
+        return f'The tool does {letter.upper()}'
+
+    def grade(self, letter, word='MET', path=None, **more):
+        path = path or f'src/{letter}.py'
+        quote = (self.repo / path).read_text().splitlines()[0]
+        return grade(self.name(letter), word, [{'path': path, 'line': 1, 'quote': quote}], **more)
+
+    def grades(self, letters=LETTERS):
+        return [self.grade(letter) for letter in letters]
+
+    def matrix(self, letters, **tests):
+        """One covered row for each scenario of LETTERS. TESTS gives the test of a letter that is not its own."""
+        return [{'scenario': name, 'covered_by': tests.get(letter, f'tests/test_{letter}.py: {letter.upper()}Tests.test_{letter}'),
+                 'status': 'covered'} for letter in letters for name in self.scenarios[letter]]
+
+    def runs(self, letters=LETTERS, code=0):
+        return tuple(f'{code} run tests/test_{letter}.py::{letter.upper()}Tests::test_{letter}' for letter in letters)
+
+    def merge_at(self, head, letters=LETTERS, *findings, runs=None, grades=None, matrix=None, extra_args=(), **more):
+        """One merge at HEAD whose envelope grades LETTERS."""
+        return self.round_at(head, *findings, grades=self.grades(letters) if grades is None else grades,
+                             matrix=self.matrix(letters) if matrix is None else matrix, extra=('--base', 'main', *extra_args),
+                             runs=(self.ALL, *self.runs()) if runs is None else runs, **more)
+
+    def approve(self, head=None, *args, **more):
+        """A merge at HEAD that approves, with its review.md committed."""
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(head or self.a, *args, **more)).stdout)
+        self.commit()
+
+    def late(self, *paths):
+        """One commit that adds a comment line to the end of each file of PATHS."""
+        for path in paths:
+            with (self.repo / path).open('a') as handle:
+                handle.write('# late\n')
+        return self.commit()
+
+    def plan(self, head, *extra, base='main'):
+        """The first line of the prior step at HEAD, which is the line of the round."""
+        self.prompts('osr-verify')
+        return self.ok(self.verify_prior(head, '--base', base, *extra, runs=(self.ALL,))).stdout.splitlines()[0]
+
+    def named(self):
+        """The letters of the requirements that the verify prompts name."""
+        lines = [line for found in self.prompt_lines('retry requirements') for line in found]
+        return ''.join(name[-1].lower() for line in lines for name in line.split(': ', 1)[1].split('; '))
+
+    def assert_narrow(self, head, letters, *changed, number=2):
+        self.assertEqual(self.plan(head), f'round {number}: narrow (grades {len(letters)} of {len(self.scenarios)} requirements, '
+                                          f"changed: {', '.join(changed)})")
+        self.assertEqual(self.named(), letters)
+        self.assertEqual(self.prompt_lines('changed files'), [[f"changed files: {', '.join(changed)}"]])
+
+    def assert_pass(self, head, reason, *extra, **more):
+        line = self.plan(head, *extra, **more)
+        self.assertTrue(line.startswith('round 2: pass ('), line)
+        self.assertIn(reason, line)
+        self.assertEqual(self.prompt_lines('retry requirements'), [[]])
+        self.assertEqual(self.prompt_lines('changed files'), [[]])
+
+    def graded_in(self):
+        """The round of the grade of each requirement, by letter."""
+        return {name[-1].lower(): row['round'] for name, row in self.requirements().items()}
+
+    def scenario(self, name):
+        row, = [row for row in self.table('Coverage matrix') if row['scenario'] == name]
+        return row
+
+    # ---- what a narrow round grades
+
+    def test_one_late_test_case(self):
+        self.approve()
+        head = self.late('tests/test_b.py')
+        self.assert_narrow(head, 'b', 'tests/test_b.py')
+        self.assertEqual(self.prompt_lines('kind'), [['kind: narrow']])
+        self.assertEqual(self.prompt_lines('retry rows'), [['retry rows: none']])
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(head, 'b')).stdout)
+        self.assertEqual(self.graded_in(), {'a': '1', 'b': '2', 'c': '1', 'd': '1', 'e': '1'})
+        self.assertEqual({row['scenario']: (row['verified'], row['added']) for row in self.table('Coverage matrix')},
+                         {f'Does {letter.upper()}': ('pass', '2' if letter == 'b' else '1') for letter in self.LETTERS})
+        self.assertEqual(self.table('Rounds')[-1]['kind'], 'narrow')
+
+    def test_a_file_that_two_requirements_name(self):
+        # the second item of the cell of A names the file that the evidence of B cites
+        matrix = [*self.matrix('a', a='tests/test_a.py: ATests.test_a; src/b.py: check_b'), *self.matrix('bcde')]
+        self.approve(matrix=matrix, runs=(self.ALL, *self.runs(), '0 src/b.py: check_b'))
+        self.assert_narrow(self.late('src/b.py'), 'ab', 'src/b.py')
+
+    def test_a_deleted_file(self):
+        self.approve(grades=[self.grade('a', path='old.py'), *self.grades('bcde')])
+        (self.repo / 'old.py').unlink()  # main holds it, so the list against the base still does
+        self.assert_narrow(self.commit(), 'a', 'old.py')
+
+    def test_a_requirement_with_no_grade(self):
+        result = self.ok(self.merge_at(self.a, 'abcd', status='partial', gaps=['E is not read']))
+        self.assertIn('verdict: approve-with-notes\n', result.stdout)
+        self.assert_narrow(self.late('src/a.py'), 'ae', 'src/a.py')
+
+    def test_a_shared_scenario_name(self):
+        self.write_spec({'a': ['Both', 'Only A'], 'b': ['Both'], 'c': ['Only C']})
+        self.approve(self.commit(), 'abc')
+        self.assert_narrow(self.late('src/a.py'), 'ab', 'src/a.py')
+
+    def test_a_chain_of_shared_names(self):
+        self.write_spec({'c': ['B and C'], 'b': ['A and B', 'B and C'], 'a': ['A and B'], 'd': ['Only D']})
+        self.approve(self.commit(), 'cbad')
+        self.assert_narrow(self.late('src/a.py'), 'cba', 'src/a.py')
+
+    def test_the_approval_came_from_a_retry(self):
+        self.ok(self.merge_at(self.a, grades=[self.grade('a', 'NOT MET', reason='it does nothing'), *self.grades('bcde')]))
+        fixed = self.late('src/a.py')
+        ident, = [row[0] for row in self.rows() if 'is NOT MET' in row[4]]
+        self.ok(self.triage(ident, 'fixed', '--evidence', fixed))
+        self.approve(fixed, 'a')
+        self.assertEqual(self.table('Rounds')[-1]['kind'], 'retry')
+        self.assert_narrow(self.late('src/b.py'), 'b', 'src/b.py', number=3)
+
+    def test_a_fixed_row_is_read_again(self):
+        note = finding('ver-1', 'verify', 'should-fix', path='src/a.py', line=1, quote='a = 1')
+        self.ok(self.merge_at(self.a, self.LETTERS, note))
+        fixed = self.late('src/a.py')
+        self.ok(self.triage('R-1', 'fixed', '--evidence', fixed))
+        self.plan(fixed)
+        self.assertEqual(self.prompt_lines('retry rows'), [['retry rows: R-1']])
+        self.approve(fixed, 'a')
+        self.assertEqual(self.ledger()['R-1']['disposition'], 'resolved')
+
+    def test_two_batches_name_their_requirements(self):
+        letters = 'abcdefghijklmnopqrstuvwxyz'
+        self.write_spec({letter: [f'Does {letter.upper()}'] for letter in letters})
+        head = self.commit()
+        self.ok(self.merge_at(head, '', status='partial', gaps=['nothing is read'], matrix=[]))
+        text = self.review()  # a grade of each requirement that cites one file
+        for letter in letters:
+            text = re.sub(rf'^\| {self.name(letter)} \|.*$', f'| {self.name(letter)} | MET | src/a.py:1 — "a = 1" |  | 1 |', text, flags=re.M)
+        (self.change / 'review.md').write_text(text)
+        self.plan(self.late('src/a.py'))
+        prompts = self.prompt_lines('retry requirements')
+        self.assertEqual(len(prompts), 3)
+        self.assertEqual(self.named(), letters)
+        self.assertEqual(self.prompt_lines('changed files'), [['changed files: src/a.py']] * 3)
+
+    # ---- how a cell names a file
+
+    def test_names_path(self):
+        for text in ('a/b.py:12 — "x"', 'x/y.py: T.test_x; a/b.py: Class.test', 'a/b.py', 'see a/b.py.', 'a/b.py::T::test', './a/b.py:3'):
+            with self.subTest(text=text):
+                self.assertTrue(MERGE_MODULE.names_path(text, 'a/b.py'))
+        for text in ('x/a/b.py:12', 'a/b.pyi:1', 'a/b.py/c', 'lib:a/b.py:12', 'a/bxpy', 'a/b.py.bak', ''):
+            with self.subTest(text=text):
+                self.assertFalse(MERGE_MODULE.names_path(text, 'a/b.py'))
+
+    def test_a_path_that_ends_like_another_path(self):
+        (self.repo / 'a.py').write_text('top = 1\n')
+        self.approve(self.commit())
+        self.assert_pass(self.late('a.py'), 'no requirement names the changed file a.py')
+
+    def test_a_repository_root_in_a_subdirectory(self):
+        outer = self.tmp / 'outer'
+        outer.mkdir()
+        shutil.rmtree(self.repo / '.git')
+        shutil.move(self.repo, outer / 'sub')
+        self.repo, self.change = outer / 'sub', outer / 'sub/openspec/changes/honest-change'
+        git_run(outer, 'init', '-q', '-b', 'main')
+        git_run(outer, 'commit', '-q', '--allow-empty', '-m', 'base')
+        git_run(outer, 'checkout', '-q', '-b', 'work')
+        (outer / 'src').mkdir()
+        (outer / 'src/b.py').write_text('top = 1\n')  # the path that a cell cites, but outside the root
+        self.ok(self.merge_at(git_commit(outer, 'work')))
+        with (self.repo / 'src/b.py').open('a') as handle:
+            handle.write('# late\n')
+        self.assert_narrow(git_commit(outer, 'late'), 'b', 'sub/src/b.py')
+        (outer / 'src/b.py').write_text('top = 2\n')
+        self.assert_pass(git_commit(outer, 'late'), 'no requirement names the changed file src/b.py')
+
+    def test_a_quote_that_mentions_a_file(self):
+        (self.repo / 'src/b.py').write_text('x = "q"; y = "src/util.py"; z = 1\n')
+        self.approve(self.unnamed_file())
+        self.assertIn('y = "src/util.py"', self.requirements()['The tool does B']['evidence'])
+        self.assert_pass(self.late('src/util.py'), 'no requirement names the changed file src/util.py')
+
+    def test_evidence_places(self):
+        cell = 'a.py:1 — "x = "q"; see b.py"; c.py:2 — "see d.py"'
+        self.assertEqual(MERGE_MODULE.evidence_places(cell), 'a.py:1; c.py:2')
+        self.assertEqual(MERGE_MODULE.evidence_places('a.py:1 — "x"; spec.md > The "old" way — "y"; c.py:2 — "z"'),
+                         'a.py:1; spec.md > The "old" way; c.py:2')
+
+    def test_a_quote_that_holds_an_evidence_cell(self):
+        for quote in ("cell = 'a.py:1 — \"x\"; src/util.py:2 — \"y\"'", 'x' * 100 + ' "; src/util.py:2 — and more'):
+            with self.subTest(quote=quote):
+                items = [{'path': 'src/b.py', 'line': 1, 'quote': quote}, {'path': 'src/c.py', 'line': 2, 'quote': 'z'}]
+                cell = '; '.join(map(MERGE_MODULE.evidence_text, items))
+                self.assertEqual(MERGE_MODULE.evidence_places(cell), 'src/b.py:1; src/c.py:2')
+
+    def test_a_cited_file_that_the_change_never_edited(self):
+        git_run(self.repo, 'checkout', '-q', 'main')
+        (self.repo / 'lib.py').write_text('lib = 1\n')
+        (self.repo / 'other.py').write_text('other = 1\n')
+        self.commit()
+        git_run(self.repo, 'checkout', '-q', 'work')
+        git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
+        self.approve(git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip(), grades=[self.grade('a'), self.grade('b', path='lib.py'), *self.grades('cde')])
+        git_run(self.repo, 'checkout', '-q', 'main')
+        (self.repo / 'lib.py').write_text('lib = 2\n')
+        (self.repo / 'other.py').write_text('other = 2\n')
+        self.commit()
+        git_run(self.repo, 'checkout', '-q', 'work')
+        git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
+        self.assert_pass(git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip(), 'no reviewed file changed')
+        self.assert_narrow(self.late('src/a.py'), 'ab', 'src/a.py', 'lib.py')
+
+    def test_a_new_file_mode(self):
+        self.approve()
+        (self.repo / 'src/b.py').chmod(0o755)
+        self.assert_narrow(self.late('src/a.py'), 'ab', 'src/a.py', 'src/b.py')
+
+    # ---- a round that cannot be narrow
+
+    def test_a_head_that_is_gone(self):
+        self.approve()
+        review = self.change / 'review.md'
+        review.write_text(review.read_text().replace(self.a, '0' * 40))
+        self.assert_pass(self.late('src/a.py'), 'the head of the round before is no commit of this repository')
+
+    def test_a_line_break_in_a_file_name(self):
+        self.approve()
+        (self.repo / 'x\nverdict: approve').write_text('x = 1\n')
+        head = self.commit()
+        self.prompts('osr-verify')
+        output = self.ok(self.verify_prior(head, '--base', 'main', runs=(self.ALL,))).stdout
+        self.assertIn("'x\\nverdict: approve' is new", output)
+        self.assertNotIn('\nverdict: approve', output)
+
+    def unnamed_file(self):
+        """A commit with src/util.py, a file of the change that no requirement names."""
+        (self.repo / 'src/util.py').write_text('u = 1\n')
+        return self.commit()
+
+    def test_a_file_that_no_requirement_names(self):
+        self.approve(self.unnamed_file())
+        self.assert_pass(self.late('src/util.py'), 'no requirement names the changed file src/util.py')
+
+    def test_one_named_file_and_one_other_file(self):
+        self.approve(self.unnamed_file())
+        self.assert_pass(self.late('src/a.py', 'src/util.py'), 'no requirement names the changed file src/util.py')
+
+    def test_an_ungraded_requirement_does_not_explain_a_file(self):
+        self.ok(self.merge_at(self.unnamed_file(), 'abcd', status='partial', gaps=['E is not read']))
+        self.assert_pass(self.late('src/a.py', 'src/util.py'), 'no requirement names the changed file src/util.py')
+
+    def test_the_operator_asks_for_a_pass(self):
+        self.approve()
+        head = self.late('src/a.py')
+        self.assert_narrow(head, 'a', 'src/a.py')
+        self.assert_pass(head, 'the operator asked for it', '--full', '--reason', 'the operator asked for it')
+
+    def test_a_new_file(self):
+        self.approve()
+        self.assert_pass(self.late('src/a.py', 'tests/test_new.py'), 'tests/test_new.py is new')
+
+    def test_a_text_edit_of_the_proposal(self):
+        self.approve()
+        head = self.late('src/a.py', 'openspec/changes/honest-change/proposal.md')
+        self.assert_pass(head, 'openspec/changes/honest-change/proposal.md of the change directory changed')
+
+    def test_a_checkbox_mark(self):
+        self.approve()
+        tasks = self.change / 'tasks.md'
+        tasks.write_text(tasks.read_text().replace('- [ ]', '- [x]'))
+        self.commit()
+        self.assert_narrow(self.late('src/a.py'), 'a', 'src/a.py')
+
+    def test_the_delta_specs_changed(self):
+        self.approve()
+        self.spec.write_text(self.spec.read_text().replace('SHALL do A', 'SHALL do A twice'))
+        self.assert_pass(self.late('src/a.py'), 'the delta specs changed')
+
+    def test_a_wrong_base(self):
+        self.approve()
+        head = self.late('src/a.py')
+        self.assert_pass(head, f'the file list against the base {head} misses the reviewed file old.py', base=head)
+        self.assert_pass(head, 'git cannot list the files of the change', base='no-such-branch')
+
+    def test_a_record_with_no_reviewed_files(self):
+        self.approve()
+        review = self.change / 'review.md'
+        review.write_text(review.read_text().replace('## Reviewed files', '## Other files'))
+        self.assert_pass(self.late('src/a.py'), 'review.md holds no record of the reviewed files')
+
+    def test_a_record_that_does_not_parse(self):
+        self.approve()
+        review = self.change / 'review.md'
+        review.write_text(review.read_text().replace('| src/a.py | ', '| src/a.py | x | y | z | ', 1))
+        self.assert_pass(self.late('src/a.py'), 'review.md does not parse')
+
+    def test_a_change_that_is_not_committed(self):
+        self.approve()
+        head = self.late('src/a.py')
+        (self.change / 'design.md').write_text('edited\n')
+        self.assert_pass(head, f'files of the change are not committed ({self.change.relative_to(self.repo)}/design.md)')
+        (self.change / 'notes.md').write_text('new\n')
+        self.assert_pass(head, 'design.md and 1 more)')
+
+    def test_no_changed_file(self):
+        self.approve()
+        self.assert_pass(self.commit(), 'no reviewed file changed')
+
+    # ---- no old result of what the round grades
+
+    def test_a_requirement_that_the_agent_leaves_out(self):
+        self.approve()
+        result = self.ok(self.merge_at(self.late('src/a.py'), '', status='partial', gaps=['A is not read']))
+        self.assertIn('verdict: changes-requested\n', result.stdout)
+        self.assertEqual([row['grade'] for row in self.requirements().values()], ['not graded', 'MET', 'MET', 'MET', 'MET'])
+        row, = [row for row in self.ledger().values() if 'ungraded' in row['claim']]
+        self.assertEqual((row['severity'], row['disposition']), ('blocker', ''))
+        self.assertFalse([row for row in self.rows() if 'delta scenario' in row[4]])
+        self.assertEqual(len(self.table('Coverage matrix')), 4)
+
+    def test_a_test_that_the_late_commit_removed(self):
+        self.approve()
+        head = self.late('tests/test_a.py')
+        self.ok(self.merge_at(head, grades=[self.grade('a', 'PARTIAL', reason='no test')],
+                              matrix=[{'scenario': 'Does A', 'covered_by': '', 'status': 'missing'}]))
+        row = self.scenario('Does A')
+        self.assertEqual((row['status'], row['covered by'], row['added']), ('missing', '', '2'))
+
+    def test_a_matrix_row_outside_the_round(self):
+        self.approve()
+        extra = self.matrix('a', a='tests/test_b.py: BTests.test_b')
+        result = self.ok(self.merge_at(self.late('src/b.py'), 'b', matrix=[*self.matrix('b'), *extra]))
+        self.assertIn("ignored: the matrix row of 'Does A', because no requirement of this narrow round has that scenario", result.stdout)
+        row = self.scenario('Does A')
+        self.assertEqual((row['covered by'], row['added']), ('tests/test_a.py: ATests.test_a', '1'))
+
+    def test_a_grade_outside_the_round_is_refused(self):
+        self.approve()
+        before = self.review()
+        head = self.late('src/b.py')
+        self.refused(self.merge_at(head, 'ab'), "the requirement 'The tool does A' is not one that this narrow round grades")
+        self.refused(self.merge_at(head, ''), "the requirement 'The tool does B' has no grade")
+        self.assertEqual(self.review(), before)
+
+    def lens_row(self):
+        row, = [row for row in self.ledger().values() if 'lens verify reported' in row['claim']]
+        return row
+
+    def test_a_gap_of_the_pass_stays_open(self):
+        self.assertIn('verdict: approve-with-notes\n',
+                      self.ok(self.merge_at(self.a, status='partial', gaps=['the tests of B are not read'])).stdout)
+        head = self.late('src/a.py')
+        self.assertIn('verdict: approve-with-notes\n', self.ok(self.merge_at(head, 'a')).stdout)
+        row = self.lens_row()
+        self.assertEqual((row['disposition'], row['first'], row['last']), ('', 1, 2))
+        self.ok(self.merge_at(head, 'a'))  # a rerun
+        self.assertEqual(self.lens_row()['disposition'], '')
+        self.commit()
+        failed = self.late('src/a.py')
+        self.ok(self.merge_at(failed, grades=[self.grade('a', 'NOT MET', reason='it does nothing')], matrix=self.matrix('a')))
+        fixed = self.late('src/a.py')
+        ident, = [row[0] for row in self.rows() if 'is NOT MET' in row[4]]
+        self.ok(self.triage(ident, 'fixed', '--evidence', fixed))
+        self.assertIn('verdict: approve-with-notes\n', self.ok(self.merge_at(fixed, 'a')).stdout)
+        self.assertEqual((self.table('Rounds')[-1]['kind'], self.lens_row()['disposition']), ('retry', ''))
+        self.ok(self.merge_at(self.late('src/a.py'), extra_args=('--full', '--reason', 'read the gap again')))
+        self.assertEqual(self.lens_row()['disposition'], 'resolved')
+
+    def plan_round(self, head, envelopes=()):
+        for stale in self.handoff.glob('osr-*.json'):
+            stale.unlink()
+        self.write(*envelopes)
+        self.ok(self.cli(*self.merge_args('plan', head=head)))
+
+    def test_a_plan_check_before_a_retry(self):
+        plans = self.full('plan', head=self.a)
+        approach, = [plan for plan in plans if 'intent' in plan]
+        approach['intent'] = [dict(item, requirements=[self.name('a')]) for item in approach['intent']]
+        self.plan_round(self.a, plans)
+        failed = self.commit()
+        self.ok(self.merge_at(failed, grades=[*self.grades('bcde'), self.grade('a', 'NOT MET', reason='it does nothing')]))
+        fixed = self.late('src/a.py')
+        ident, = [row[0] for row in self.rows() if 'is NOT MET' in row[4]]
+        self.ok(self.triage(ident, 'fixed', '--evidence', fixed))
+        self.plan_round(fixed)
+        # a plan round keeps no grade, so the retry grades nothing and cannot approve
+        self.assertIn('verdict: changes-requested\n', self.ok(self.merge_at(fixed, '')).stdout)
+        self.assertEqual([row['kind'] for row in self.table('Rounds')], ['pass', 'pass', 'check', 'retry'])
+
+    def test_a_gap_of_the_narrow_round_closes_in_a_rerun(self):
+        self.approve()
+        head = self.late('src/a.py')
+        self.assertIn('verdict: approve-with-notes\n', self.ok(self.merge_at(head, 'a', status='partial', gaps=['one test'])).stdout)
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(head, 'a')).stdout)
+
+    # ---- new test runs
+
+    def test_a_kept_requirement_whose_test_now_fails(self):
+        self.approve()
+        result = self.ok(self.merge_at(self.late('src/a.py'), 'a', runs=(self.ALL, *self.runs('acde'), *self.runs('b', 1))))
+        self.assertIn('verdict: changes-requested\n', result.stdout)
+        row = self.scenario('Does B')
+        self.assertEqual((row['verified'], row['added']), ('fail', '1'))
+        found, = [row for row in self.ledger().values() if 'failed its verification run' in row['claim']]
+        self.assertEqual((found['severity'], found['disposition']), ('blocker', ''))
+
+    def test_a_kept_requirement_whose_test_did_not_run(self):
+        self.approve()
+        result = self.ok(self.merge_at(self.late('src/a.py'), 'a', runs=(self.ALL, *self.runs('acde'))))
+        self.assertIn('verdict: approve-with-notes\n', result.stdout)
+        self.assertEqual(self.scenario('Does B')['verified'], 'not-run')
+
+    def test_a_task_command_that_did_not_run(self):
+        self.approve()
+        before = self.review()
+        self.refused(self.merge_at(self.late('src/a.py'), 'a', runs=self.runs()), 'each Verify with command must run again', '\n  check all')
+        self.assertEqual(self.review(), before)
+
+    def test_the_command_of_a_proof_task(self):
+        with (self.change / 'tasks.md').open('a') as handle:
+            handle.write('\n## 2. Post-merge\n\n- [ ] 2.1 Prove it. Verify with `live --check`. Covers: The tool does E\n')
+        self.approve(self.commit())
+        self.ok(self.merge_at(self.late('src/a.py'), 'a'))
+
+    def test_a_task_command_that_the_secret_filter_hides(self):
+        value = 'abcdefgh' + '12345678'
+        command = f'API_TOKEN={value} check secret'
+        tasks = self.change / 'tasks.md'
+        tasks.write_text(tasks.read_text().replace('`check all`', f'`check all` and `{command}`'))
+        runs = (self.ALL, f'0 {command}', *self.runs())
+        self.approve(self.commit(), runs=runs)
+        head = self.late('src/a.py')
+        result = self.refused(self.merge_at(head, 'a'), 'each Verify with command must run again')
+        self.assertNotIn(value, result.stderr)
+        self.ok(self.merge_at(head, 'a', runs=runs))
+
+    def test_two_task_commands_that_the_secret_filter_hides(self):
+        one, two = (f"API_TOKEN={'abcdefgh' + '12345678'} check {name}" for name in ('one', 'two'))
+        tasks = self.change / 'tasks.md'
+        tasks.write_text(tasks.read_text().replace('`check all`', f'`check all`, `{one}` and `{two}`'))
+        runs = (self.ALL, f'0 {one}', *self.runs())
+        self.approve(self.commit(), runs=runs)
+        head = self.late('src/a.py')
+        self.refused(self.merge_at(head, 'a', runs=runs), 'each Verify with command must run again')
+        self.ok(self.merge_at(head, 'a', runs=(*runs, f'0 {two}')))
+
+    def test_a_task_that_names_the_phrase(self):
+        with (self.change / 'tasks.md').open('a') as handle:
+            handle.write('- [ ] 1.2 Refuse for a `Verify with` command with no run. Add tests to `T`. Verify with `check two`. Covers: none\n')
+        runs = (self.ALL, '0 check two', *self.runs())
+        self.approve(self.commit(), runs=runs)
+        head = self.late('src/a.py')
+        self.refused(self.merge_at(head, 'a'), '\n  check two (task 1.2)')
+        self.ok(self.merge_at(head, 'a', runs=runs))
+
+    # ---- a rerun
+
+    def test_a_second_merge_at_the_same_head(self):
+        self.approve()
+        head = self.late('src/a.py')
+        self.assert_narrow(head, 'a', 'src/a.py')
+        self.ok(self.merge_at(head, 'a'))
+        self.assertEqual(self.ok(self.verify_prior(head, '--base', 'main', runs=(self.ALL,))).stdout.splitlines()[0],
+                         'round 2: narrow (a rerun of round 2)')  # the same prompt file as the first run
+        self.assertEqual(self.named(), 'a')
+        self.assertEqual(self.prompt_lines('changed files'), [[]])
+        self.assertIn('round 2 (replaced)', self.ok(self.merge_at(head, 'a')).stdout)
+        self.assertEqual(self.graded_in(), {'a': '2', 'b': '1', 'c': '1', 'd': '1', 'e': '1'})
+        self.assertEqual(len(self.table('Coverage matrix')), 5)
+
+    def test_a_rerun_after_a_partial_envelope(self):
+        self.approve()
+        head = self.late('src/a.py')
+        self.ok(self.merge_at(head, '', status='partial', gaps=['A is not read']))
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(head, 'a')).stdout)
+        self.assertFalse([row for row in self.ledger().values() if 'ungraded' in row['claim']])  # the replaced round raised it
+
+
+@unittest.skipUnless(shutil.which('uv'), 'uv is required')
 class DefaultBranchTests(unittest.TestCase):
     """default_branch() of the lib: origin/HEAD, else origin/main, else main."""
 
@@ -6616,6 +7201,13 @@ class GateTests(unittest.TestCase):
         self.PROOF_TASKS = self.PROOF_TASKS.replace('2.1 prove.', '2.1 Check the `Covers:` names.')
         self.tasks_after_review('`live --check`', '`live --check --wait`')
         self.assertIsNone(self.stale())
+
+    def test_a_proof_task_that_names_the_phrase(self):
+        self.PROOF_TASKS = self.PROOF_TASKS.replace('2.1 prove.', '2.1 Name the `Verify with` line of `one`.')
+        for old, new, stale in (('`live --check`', '`live --check --wait`', False), ('line of `one`', 'line of `two`', True)):
+            with self.subTest(new=new):
+                first, second = (LIB.comparable_tasks(text) for text in (self.PROOF_TASKS, self.PROOF_TASKS.replace(old, new)))
+                self.assertEqual(first != second, stale)
 
     def test_a_span_after_covers_is_reviewed_content(self):
         self.PROOF_TASKS = self.PROOF_TASKS.replace('`live --check`. Covers: One', 'the run. Covers: `One`')
