@@ -681,11 +681,11 @@ Triage SHALL have two steps, Decide and Record. In Decide, the controller SHALL 
 - **THEN** its Record step runs `triage <id> fixed --evidence <commit>` only after the fix commit exists, and then `triage --defer-open` once
 
 ### Requirement: The skill states the review lifecycle
-`SKILL.md` SHALL state the lifecycle in this order: the clarify step, the spec check, the plan pass or its skip, Decide, the `blocker` fixes, Record, the implementation, the test runs, the verify pass, the verify retries, then the archive gate or the escalation.
+`SKILL.md` SHALL state the lifecycle in this order: the exploration, the clarify step, the spec check, the plan pass or its skip, Decide, the `blocker` fixes, Record, the implementation, the test runs, the verify pass, the verify retries, then the archive gate or the escalation.
 
 #### Scenario: Lifecycle in the skill
 - **WHEN** `SKILL.md` of `sb-agent-skills:openspec-review` is read
-- **THEN** a Lifecycle section names the eleven stages in that order
+- **THEN** a Lifecycle section names the twelve stages in that order
 
 ### Requirement: The gate compares reviewed content, not paths
 The covered files SHALL be the recorded files, the files of the change and the files under the change root. Exempt paths and the change's `review.md` SHALL not count. A file's reviewed content SHALL be its recorded content, else its content at the reviewed head. A difference at the current commit, task marks and proof commands of `tasks.md` cleared, SHALL make the review stale, unless a recorded patch still matches. A delta spec with an edit that is not committed SHALL stop the archive.

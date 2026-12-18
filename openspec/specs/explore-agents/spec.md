@@ -1,0 +1,172 @@
+# explore-agents Specification
+
+## Purpose
+
+Gives each agent that challenges an exploration one goal, a brief that holds no framing of the session, and an output form that a script can check.
+
+## Requirements
+
+### Requirement: A script writes the brief of each agent
+`explore_agents.py brief` SHALL write the brief of one role from the motion of a debate: the goal of the role, the question, the numbered constraints, the sides, the weighted criteria, the outputs that the role reads, and the output form. It SHALL add no other text. The session SHALL have no option that adds text to a brief.
+
+#### Scenario: The brief of an opening
+- **WHEN** `brief opening --side B` runs on a debate with two constraints and two criteria
+- **THEN** the brief holds the goal, the question, the repository root, `K1` and `K2`, both criteria with their weights, and the form of an opening
+
+#### Scenario: A motion with no question
+- **WHEN** the question of the motion is empty
+- **THEN** `debate` exits 1, names the question, and starts no debate
+
+### Requirement: Each output shows that the agent understood the task
+Each output SHALL be one JSON object with a `restated` object, which holds the question in the words of the agent and the ids of all constraints of the brief. `explore_agents.py check-output` SHALL refuse an output with an empty question, a missing constraint id or an id that the brief does not hold.
+
+#### Scenario: A missing constraint
+- **WHEN** the brief holds `K1` and `K2`, and the output restates only `K1`
+- **THEN** the command exits 1 and names `K2`
+
+#### Scenario: A JSON object with no fence
+- **WHEN** the final message of an agent is the JSON object with no code fence around it
+- **THEN** the command reads the object, for each of the three roles
+
+### Requirement: A malformed output goes back one time
+WHEN an output fails its check for the first time, `check-output` SHALL print `send back` after the defects. WHEN the output of the same run fails again, it SHALL print `dropped`, and the script SHALL refuse to use that output in a later step. `check-output` SHALL delete a message that failed, so that a second check of the same message counts nothing.
+
+#### Scenario: The second failure
+- **WHEN** the same run fails its check twice
+- **THEN** the last line of the second check is `dropped`, and its exit status is 1
+
+#### Scenario: A check that runs twice
+- **WHEN** `check-output` runs again after `send back`, and no new message is there
+- **THEN** it exits 2, and the next message of the run can still pass
+
+#### Scenario: A corrected output
+- **WHEN** the second output of the run passes
+- **THEN** the command exits 0 and a later step accepts the output
+
+### Requirement: A debate starts from a fixed motion
+`explore_agents.py debate` SHALL read a motion with a question, two sides `A` and `B`, numbered constraints, weighted criteria, a margin and the side that the session recommends, or `none`. Each weight SHALL be an integer of 1 or more, and the weights SHALL add up to 100. The margin SHALL be a decimal from 0.01 to 4.00 with at most two places. The command SHALL keep a hash of the motion, and each later step SHALL refuse a motion that changed after the first opening.
+
+#### Scenario: Wrong weights
+- **WHEN** the weights add up to 90
+- **THEN** the command exits 1 and names the sum
+
+#### Scenario: A weight that is no positive integer
+- **WHEN** the weights are 110 and -10, or one weight is 12.5, `true` or `NaN`
+- **THEN** the command exits 1 and names the criterion
+
+#### Scenario: A margin that decides nothing
+- **WHEN** the margin is 0, -0.25, 0.005 or 4.01
+- **THEN** the command exits 1 and names the margin, and 0.01 and 0.29 pass
+
+#### Scenario: A new motion after a brief
+- **WHEN** the brief of side `A` exists, and then `debate --debate 1` replaces the motion
+- **THEN** the command deletes the brief and the message of side `A`, and `check-output opening` exits 2 and asks for a new brief
+
+#### Scenario: A weight changes after the openings
+- **WHEN** the motion changes after the opening of side `A` passed its check
+- **THEN** the next step exits 1 and says that the motion changed
+
+### Requirement: An opening states its claims and its weak point
+The opening of a side SHALL hold one to five claims with the ids `A-<n>` or `B-<n>`, each with evidence and a source. It SHALL also hold the best point against its own side, and the evidence that would make it concede. The brief of an opening SHALL not hold the opening of the other side.
+
+#### Scenario: A wrong number of claims
+- **WHEN** an opening holds no claim or six claims
+- **THEN** `check-output opening` exits 1 and names the count
+
+#### Scenario: The other opening exists
+- **WHEN** the opening of side `A` is checked, and then the brief of side `B` is written
+- **THEN** the brief of `B` holds no text and no path of the opening of `A`
+
+### Requirement: A rebuttal answers each opposing claim
+A rebuttal SHALL answer each claim of the other side one time, with `concede`, `dispute` or `not-relevant`. `dispute` SHALL have evidence, and `not-relevant` SHALL have a reason. A rebuttal SHALL hold no new claim.
+
+#### Scenario: An answer is missing
+- **WHEN** side `B` made the claims `B-1` and `B-2`, and the rebuttal of `A` answers only `B-1`
+- **THEN** `check-output rebuttal` exits 1 and names `B-2`
+
+#### Scenario: A new claim
+- **WHEN** the rebuttal of `A` holds a claim `A-6`
+- **THEN** `check-output rebuttal` exits 1 and names `A-6`
+
+### Requirement: The session decides each disputed claim by evidence
+The session SHALL mark each disputed claim `upheld`, `struck` or `unresolved`, with evidence, before the brief of the arbiter is written. `brief arbiter` SHALL refuse a disputed claim with no mark. A conceded claim SHALL count as `upheld`.
+
+#### Scenario: A disputed claim with no mark
+- **WHEN** `A-2` is disputed, and the marks do not name it
+- **THEN** `brief arbiter` exits 1 and names `A-2`
+
+### Requirement: The arbiter does not learn the recommended side
+The brief of the arbiter SHALL hold the motion without the recommended side, the checked forms of both sides and the marks of the claims. The ruling that the operator sees SHALL name the recommended side.
+
+#### Scenario: The session recommends a side
+- **WHEN** the motion says that the session recommends `A`
+- **THEN** the brief of the arbiter does not hold the field, and the printed ruling says that the session recommended `A`
+
+### Requirement: A score cites the claims that support it
+The sheet of the arbiter SHALL give each side a low and a high score, as integers from 1 to 5, for each criterion, and SHALL cite at least one claim, or `none` with a reason, for each. A score SHALL cite no struck claim. The low and the high score SHALL be equal unless the score cites an `unresolved` claim.
+
+#### Scenario: A struck claim
+- **WHEN** a score cites `B-3`, and `B-3` is `struck`
+- **THEN** `check-output arbiter` exits 1 and names the criterion and `B-3`
+
+#### Scenario: A score that is out of range
+- **WHEN** a score is 0, 6, 3.5, `true` or `NaN`, or its low score is above its high score
+- **THEN** `check-output arbiter` exits 1 and names the criterion
+
+#### Scenario: A range with no open claim
+- **WHEN** a score is 2 to 4 and cites only upheld claims
+- **THEN** `check-output arbiter` exits 1 and names the criterion
+
+### Requirement: The script computes the ruling
+`explore_agents.py ruling` SHALL compute the weighted totals on a scale of 1 to 5. A side SHALL win when its low total exceeds the high total of the other side by the margin or more. IF no side wins so, and a side can still reach the margin within the ranges, THEN the ruling SHALL be `test-first` and name the unresolved claims. In each other case it SHALL be `tie`, and the operator decides.
+
+#### Scenario: A clear winner
+- **WHEN** the totals are 4.00 for `A` and 3.40 for `B`, with no range, and the margin is 0.25
+- **THEN** the ruling is `A`
+
+#### Scenario: The margin exactly
+- **WHEN** the totals are 3.75 and 3.50, with no range, and the margin is 0.25
+- **THEN** the ruling is `A`
+
+#### Scenario: An open claim can decide
+- **WHEN** the total of `A` is 3.00 to 4.00, the total of `B` is 3.40, and the margin is 0.25
+- **THEN** the ruling is `test-first` and names the unresolved claims that the scores cite
+
+#### Scenario: A margin that is no exact binary number
+- **WHEN** the totals are 3.29 and 3.00, with no range, and the margin is 0.29
+- **THEN** the ruling is `A`
+
+#### Scenario: A range that changes nothing
+- **WHEN** the total of `A` is 3.40 to 3.50, the total of `B` is 3.40, and the margin is 0.25
+- **THEN** the ruling is `tie`
+
+### Requirement: The judge orders the claims to recheck
+WHERE a judge is configured, `explore_agents.py claims` SHALL ask it for each disputed claim whether the quoted evidence supports the claim, and SHALL print the claims from the lowest probability to the highest. It SHALL print each disputed claim, with or without a judge, and the number of questions with the total cost. It SHALL send no claim that matches the secret pattern of the suite.
+
+#### Scenario: A weak quote
+- **WHEN** the judge answers 0.20 for `A-2` and 0.90 for `B-1`
+- **THEN** `A-2` comes before `B-1`, and both are in the list
+
+#### Scenario: No judge
+- **WHEN** no judge is configured
+- **THEN** the command prints each disputed claim in the order of its id, and exits 0
+
+#### Scenario: The judge fails
+- **WHEN** the judge exits 3 with `JUDGE_UNAVAILABLE (timeout)` after its first answer
+- **THEN** the command asks nothing more, prints the reason once and each disputed claim, and exits 0
+
+#### Scenario: A quote with a login
+- **WHEN** the evidence of a claim holds a link with a password
+- **THEN** the judge gets no question about the claim, and the command prints `-` as its probability and the number of claims that it left out
+
+#### Scenario: An answer that does not parse
+- **WHEN** the judge prints `{}` for a claim
+- **THEN** the command prints `-` as its probability, asks about the next claim and prints the number of malformed answers
+
+### Requirement: The agents can change nothing
+The two explore agents SHALL have no tool that writes a file, runs a shell command, starts an agent or reads engram. They SHALL start without the instruction files of the user and the project. The arbiter SHALL have the `Read` tool only.
+
+#### Scenario: The rendered agents
+- **WHEN** the tests read the two rendered Claude Code agent files
+- **THEN** each has a tool list, none holds `Write`, `Edit`, `NotebookEdit`, `Bash`, `Agent` or an engram tool, and each has `omitClaudeMd: true`
+- **AND** the tool list of `explore-arbiter` is `Read`
