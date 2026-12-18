@@ -2742,6 +2742,7 @@ def source_of(path, name):
 
 
 STUBS = ROOT / 'tests/fixtures/pr-triage/bin'  # gh and bd
+PLAN_AGENTS = ('osr-plan-approach', 'osr-plan-fit', 'osr-plan-edges')
 UNCOMMITTED = 'The change artifacts are uncommitted: read them with the Read tool, not git show.'
 
 
@@ -2817,7 +2818,8 @@ class RoundsBase(MergeBase):
     def prompts(self, *agents):
         (self.handoff / 'prompts').mkdir(exist_ok=True)
         for agent in agents:
-            (self.handoff / 'prompts' / f'{agent}.txt').write_text(f'agent: {agent}\nphase: plan\n')
+            (self.handoff / 'prompts' / f'{agent}.txt').write_text(
+                f'agent: {agent}\nphase: plan\nchange root: {self.change}\nhead: {HEAD}\n')
 
     def prompt_lines(self, key):
         """The lines of each prompt file that start with `key:`."""
@@ -3445,13 +3447,14 @@ class RoundsTests(RoundsBase):
 
     def test_a_note_needs_no_disposition(self):
         self.ok(self.merge_round(self.f(1)))
+        self.prompts(*PLAN_AGENTS)
         self.ok(self.prior())
 
     def test_prior_file(self):
         self.ok(self.merge_round(self.f(1), self.f(2, 'should-fix'), self.f(3, 'suggestion')))
         self.ok(self.triage(self.id_of('fit-2'), 'refuted', '--reason', 'the cited line is a test'))
         self.ok(self.triage(self.id_of('fit-3'), 'accepted', '--reason', 'true, no action', '--ticket', 'none'))
-        self.prompts('osr-fit', 'osr-approach')
+        self.prompts(*PLAN_AGENTS)
         self.ok(self.prior())
         path = (self.handoff / 'prior.json').resolve()
         entries = json.loads(path.read_text())
@@ -3461,23 +3464,23 @@ class RoundsTests(RoundsBase):
             self.assertEqual(prompt.read_text().splitlines()[-1], f'prior: {path}')
 
     def test_prior_first_round(self):
-        self.prompts('osr-fit')
+        self.prompts(*PLAN_AGENTS)
         self.ok(self.prior())
         self.assertEqual(json.loads((self.handoff / 'prior.json').read_text()), [])
 
     def test_prior_runs_twice(self):
-        self.prompts('osr-fit', 'osr-approach')
+        self.prompts(*PLAN_AGENTS)
         self.ok(self.prior())
         self.ok(self.prior())
         for prompt in (self.handoff / 'prompts').glob('*.txt'):
             self.assertEqual(sum(line.startswith('prior:') for line in prompt.read_text().splitlines()), 1)
 
     def test_a_refused_prior_leaves_no_prior_line(self):
-        self.prompts('osr-fit')
+        self.prompts(*PLAN_AGENTS)
         self.ok(self.prior())
         self.ok(self.merge_round(self.f(1, 'blocker')))
         self.refused(self.prior(), 'R-1')
-        self.assertNotIn('prior:', (self.handoff / 'prompts' / 'osr-fit.txt').read_text())
+        self.assertNotIn('prior:', (self.handoff / 'prompts' / 'osr-plan-fit.txt').read_text())
 
     # ---- closed rows are not re-reported
 
@@ -3939,7 +3942,7 @@ class RoundsTests(RoundsBase):
 
     def test_full_over_partial_lens(self):
         ident = self.partial_plan_round()
-        self.prompts('osr-plan-approach', 'osr-plan-fit', 'osr-plan-edges')
+        self.prompts(*PLAN_AGENTS)
         self.ok(self.prior('--full', '--reason', 'the plan-approach lens was partial'))
         entry, = [e for e in json.loads((self.handoff / 'prior.json').read_text()) if e['id'] == ident]
         self.assertEqual(entry['disposition'], '')
@@ -4153,6 +4156,16 @@ class VerifyTests(RoundsBase):
         self.ok(self.verify_prior(head))
         self.assertEqual(self.prompt_names(), ['osr-verify-1.txt', 'osr-verify-2.txt', 'osr-verify.base'])
         self.assertEqual([len(lines) for lines in self.prompt_lines('kind')], [1, 1])
+
+    def test_a_batched_verify_prompt_lacks_a_line(self):
+        head = self.add_capability('other', 'The tool prints help')
+        self.prompts('osr-verify')
+        self.ok(self.verify_prior(head))
+        base = self.handoff / 'prompts/osr-verify.base'
+        base.write_text(''.join(line for line in base.read_text().splitlines(True) if not line.startswith('head:')))
+        result = self.refused(self.verify_prior(head), 'osr-verify.base has no head line')
+        self.assertNotIn('found', result.stderr)
+        self.assertFalse((self.handoff / 'prior.json').exists())
 
     def test_verify_batch_rerun_one(self):
         head = self.add_capability('other', 'The tool prints help')
@@ -4570,14 +4583,15 @@ class VerifyTests(RoundsBase):
     def test_fresh_prompt_beats_base(self):
         head = self.batched()
         self.assertTrue((self.handoff / 'prompts/osr-verify.base').exists())
-        (self.handoff / 'prompts/osr-verify.txt').write_text('agent: osr-verify\nnow: 2026-11-28T18:00:00Z\n')
+        (self.handoff / 'prompts/osr-verify.txt').write_text(
+            f'agent: osr-verify\nphase: implementation\nchange root: {self.change}\nhead: {head}\nnow: 2026-11-28T18:00:00Z\n')
         self.ok(self.verify_prior(head))
         for number in (1, 2):
             self.assertIn('now: 2026-11-28T18:00:00Z', (self.handoff / f'prompts/osr-verify-{number}.txt').read_text())
 
     def test_prior_without_verify_prompt(self):
         (self.handoff / 'prompts').mkdir(exist_ok=True)
-        self.refused(self.verify_prior(self.a), 'osr-verify.txt is missing')
+        self.refused(self.verify_prior(self.a), 'osr-verify.txt is absent')
         self.assertFalse((self.handoff / 'prior.json').exists())
 
     def test_retry_batches_merge(self):
@@ -7469,6 +7483,75 @@ if __name__ == '__main__':
 
 
 @unittest.skipUnless(shutil.which('uv'), 'uv is required')
+class PromptFileTests(RoundsBase):
+    """The prior step refuses a round whose agents lack a prompt file that the hand-back gate can read."""
+
+    def prompt(self, name):
+        return self.handoff / 'prompts' / name
+
+    def drop_line(self, name, key, empty=False):
+        lines = self.prompt(name).read_text().splitlines()
+        kept = [f'{key}: ' if line.startswith(f'{key}:') else line for line in lines] if empty else [
+            line for line in lines if not line.startswith(f'{key}:')]
+        self.assertNotEqual(kept, lines)
+        self.prompt(name).write_text('\n'.join(kept) + '\n')
+
+    def verify_prior(self):
+        runs = self.tmp / 'verification-runs.txt'
+        runs.write_text('0 check 1.1 1.2\n')
+        return self.prior('--runs', str(runs), phase='implementation')
+
+    def refused_prior(self, result, *words):
+        self.refused(result, *words)
+        self.assertFalse((self.handoff / 'prior.json').exists())
+        self.assertFalse((self.handoff / 'spec-check.txt').exists())
+
+    def test_another_name_is_refused_until_the_session_corrects_it(self):
+        self.prompts(*PLAN_AGENTS)
+        self.prompt('osr-plan-approach.txt').rename(self.prompt('approach.txt'))
+        result = self.prior()
+        self.refused_prior(result, 'osr-plan-approach.txt is absent', 'found approach.txt')
+        self.assertNotIn('osr-plan-fit.txt', result.stderr)
+        self.prompt('approach.txt').rename(self.prompt('osr-plan-approach.txt'))
+        self.ok(self.prior())
+        self.assertTrue((self.handoff / 'prior.json').exists())
+
+    def test_a_line_that_the_gate_reads_is_absent_or_empty(self):
+        for key in ('phase', 'change root', 'head'):
+            for empty in (False, True):
+                with self.subTest(key=key, empty=empty):
+                    self.prompts(*PLAN_AGENTS)
+                    self.drop_line('osr-plan-fit.txt', key, empty)
+                    self.refused_prior(self.prior(), f'osr-plan-fit.txt has no {key} line')
+
+    def test_every_fault_is_named_in_one_refusal(self):
+        self.prompts('osr-plan-edges')
+        self.drop_line('osr-plan-edges.txt', 'head')
+        self.refused_prior(self.prior(), 'osr-plan-approach.txt is absent', 'osr-plan-fit.txt is absent',
+                           'osr-plan-edges.txt has no head line')
+
+    def test_the_verify_prompt_lacks_a_line(self):
+        self.prompts('osr-verify')
+        self.drop_line('osr-verify.txt', 'change root')
+        self.refused_prior(self.verify_prior(), 'osr-verify.txt has no change root line')
+
+    def test_the_verify_prompt_has_another_name(self):
+        self.prompts('verify')
+        self.refused_prior(self.verify_prior(), 'osr-verify.txt is absent', 'found verify.txt')
+
+    def test_a_failed_spec_check_needs_no_prompt_file(self):
+        self.spec_lines.write_text('covers tasks.md 1.1 the task has no Covers: line\n')
+        self.assertIn('start no agent', self.ok(self.prior()).stdout)
+        self.assertTrue((self.handoff / 'prior.json').exists())
+
+    def test_a_check_round_needs_no_prompt_file(self):
+        self.ok(self.merge_round(self.f(1)))
+        self.edit()
+        self.assertIn('starts no agent', self.ok(self.prior()).stdout)
+        self.assertTrue((self.handoff / 'prior.json').exists())
+
+
+@unittest.skipUnless(shutil.which('uv'), 'uv is required')
 class SpecCheckRoundTests(RoundsBase):
     """The plan phase runs spec_check.py in the prior step; the merge makes each failure a ctl-spec blocker."""
 
@@ -7522,7 +7605,7 @@ class SpecCheckRoundTests(RoundsBase):
         self.ok(self.triage(kept, 'fixed', '--evidence', commit))
         self.edit()
         self.spec_lines.write_text('')
-        self.prompts('osr-approach')
+        self.prompts(*PLAN_AGENTS)
         self.assertIn('spec check: clean', self.ok(self.prior(*FULL)).stdout)
         self.ok(self.merge_round(new=False, extra=FULL))
         self.assertEqual(self.ledger()[kept]['disposition'], 'resolved')
@@ -7530,13 +7613,13 @@ class SpecCheckRoundTests(RoundsBase):
 
     def test_spec_check_error(self):
         self.spec_stub.write_text('import sys\nsys.stderr.write("no proposal.md in the change\\n")\nsys.exit(2)\n')
-        self.prompts('osr-approach')
+        self.prompts(*PLAN_AGENTS)
         self.refused(self.prior(), 'spec_check.py exited 2', 'no proposal.md')
         self.assertFalse((self.handoff / 'spec-check.txt').exists())
         self.refused(self.merge(), 'spec-check.txt is missing', 'run the prior step')
 
     def test_spec_check_clean(self):
-        self.prompts('osr-approach')
+        self.prompts(*PLAN_AGENTS)
         result = self.ok(self.prior())
         self.assertIn('spec check: clean', result.stdout)
         self.assertEqual((self.handoff / 'spec-check.txt').read_text(), '')
@@ -7556,7 +7639,7 @@ class SpecCheckRoundTests(RoundsBase):
     def test_the_real_script_reads_the_change(self):
         """The default script is spec_check.py beside the merge: the fixture change lacks clarify.md and the design
         sections, so it fails."""
-        self.prompts('osr-approach')
+        self.prompts(*PLAN_AGENTS)
         result = self.cli('prior', '--change-root', str(self.change), '--handoff', str(self.handoff), '--phase', 'plan',
                           '--head', HEAD, '--repo-root', str(self.repo))
         self.ok(result)
@@ -7794,7 +7877,7 @@ class PlanPassTests(RoundsBase):
     def plan_prior(self, *extra, fail=''):
         env = {'PATH': f'{self.bin}:{STUBS}:{os.environ["PATH"]}', 'FAKE_OPENSPEC_LOG': str(self.openspec_log),
                'FAKE_OPENSPEC_FAIL': fail}
-        self.prompts('osr-plan-approach', 'osr-plan-fit', 'osr-plan-edges')
+        self.prompts(*PLAN_AGENTS)
         return self.cli('prior', '--change-root', str(self.change), '--handoff', str(self.handoff), '--phase', 'plan',
                         '--head', HEAD, '--repo-root', str(self.repo), '--spec-script', str(self.spec_stub), *extra, env=env)
 
@@ -7814,7 +7897,7 @@ class PlanPassTests(RoundsBase):
                 'FAKE_OPENSPEC_SHOW': operations}
 
     def sized_prior(self, env, *extra):
-        self.prompts('osr-plan-approach', 'osr-plan-fit', 'osr-plan-edges')
+        self.prompts(*PLAN_AGENTS)
         return self.cli('prior', '--change-root', str(self.change), '--handoff', str(self.handoff), '--phase', 'plan',
                         '--head', HEAD, '--repo-root', str(self.repo), '--spec-script', str(self.spec_stub), *extra, env=env)
 
@@ -8012,7 +8095,7 @@ class PlanPassTests(RoundsBase):
         files = sorted((self.handoff / 'prompts').glob('*.txt'))
         sentences = [part.strip() for part in (self.change / 'proposal.md').read_text().replace('\n', ' ').split('. ')
                      if len(part.strip()) > 40]
-        allowed = {'agent', 'phase', 'kind', 'diff-hunks.txt', 'instructions', 'prior', 'The change artifacts are uncommitted'}
+        allowed = {'agent', 'phase', 'change root', 'head', 'kind', 'diff-hunks.txt', 'instructions', 'prior', 'The change artifacts are uncommitted'}
         for file in files:
             with self.subTest(file.name):
                 text = file.read_text()

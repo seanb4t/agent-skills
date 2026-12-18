@@ -124,7 +124,16 @@ in four cases:
   `--full --reason <why>`.
 - The head of the round before is no commit.
 
-Commit first, then run the round. If the operator asks for a new pass, add
+Commit first, then run the round.
+
+In a round that starts agents, the prior step also exits 2 if
+`prompts/<agent>.txt` of one of them is absent or has no value for its
+`phase:`, `change root:` or `head:` line. The hand-back gate reads that file
+by its exact name, so it cannot test the envelope of such an agent. The
+message names each file to correct. Give the file its right name or write the
+line, then run the prior step again. Start no agent before it exits 0.
+
+If the operator asks for a new pass, add
 `--full --reason <why>` here, in the file list and in the merge. The prior
 step writes `<handoff-dir>/prior.json` with the ledger rows of earlier
 rounds. It adds these lines to each prompt file:
@@ -288,7 +297,7 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/handoff_che
 The hand-back gate of the plugin already ran the same checker on each
 envelope at hand-back. It sent an agent with a failing envelope back once.
 It reads the phase, the change root and the head from
-`prompts/<agent>.txt`, so write those files before you start the agents.
+`prompts/<agent>.txt`, which the prior step made sure of.
 This step still runs, because the gate passes what it cannot test.
 
 An agent that reached its turn limit left the last envelope it wrote, with
