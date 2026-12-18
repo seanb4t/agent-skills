@@ -22,7 +22,8 @@ The answers are advice. A caller never lets an answer decide alone.
   a file. If the path is `-`, it reads the state from stdin.
 
 A caller starts the judge with the directory of the judge file as the
-working directory.
+working directory. A caller can start several calls at the same time, at
+most 8.
 
 ## Answer
 

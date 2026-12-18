@@ -1,0 +1,8 @@
+schema: spec-driven-reviewed
+created: 2026-12-18
+goal: Size the lanes and reviewers of suite-review to the diff. The suite review
+  plan does not look at the size or the kind of a diff. A small or mechanical
+  change gets almost the same lanes and reviewers as a large one. Each agent has
+  a high fixed cost, so the review of a small change costs much more than it
+  finds. Proposals 1 to 5 and 8 of issue 32. A branch must not be able to lower
+  its own review, for example by looking mechanical.

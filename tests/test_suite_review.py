@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -6,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -75,10 +78,11 @@ class PlanBase(unittest.TestCase):
     def setUp(self):
         self.state = scratch()
         self.judge_log = self.state / 'judge.jsonl'
-        patcher = mock.patch.dict(os.environ, {'FAKE_JUDGE_LOG': str(self.judge_log)})
+        patcher = mock.patch.dict(os.environ, {'FAKE_JUDGE_LOG': str(self.judge_log),
+                                               'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_SYSTEM': os.devnull})
         patcher.start()
         self.addCleanup(patcher.stop)
-        for name in ('FAKE_JUDGE_P', 'FAKE_JUDGE_COST', 'FAKE_JUDGE_ANSWERS', 'FAKE_JUDGE_REASON'):
+        for name in ('FAKE_JUDGE_P', 'FAKE_JUDGE_COST', 'FAKE_JUDGE_ANSWERS', 'FAKE_JUDGE_REASON', 'FAKE_JUDGE_TEXTS'):
             os.environ.pop(name, None)
 
     def plan(self, repo, **flags):
@@ -86,6 +90,12 @@ class PlanBase(unittest.TestCase):
 
     def lane(self, result, name):
         return next(lane for lane in result['lanes'] if lane['lane'] == name)
+
+    def files(self, result):
+        return [(f['path'], f['status'], f.get('from')) for f in result['files']]
+
+    def reviewers(self, result):
+        return [pick['agent'].removeprefix('pr-review-toolkit:') for pick in self.lane(result, 'quality')['reviewers']]
 
     def judge_calls(self):
         return [json.loads(line) for line in self.judge_log.read_text().splitlines()] if self.judge_log.exists() else []
@@ -299,12 +309,297 @@ class SecurityTriggerTest(PlanBase):
         self.plan(repo)
         self.assertIn(sr.DROPPED, self.judge_calls()[0]['state'])
 
-    def test_state_over_the_limit_fires_without_asking(self):
+    def judge_by_text(self, answers):
+        os.environ['FAKE_JUDGE_TEXTS'] = json.dumps(answers)
+
+    def test_one_high_answer_among_several_files_fires(self):
+        self.judge_by_text({'a.py': 0.05, 'b.py': 0.55, 'c.py': 0.1})
         repo = Repo()
-        repo.commit({'shell/conf.d/big.fish': ''.join(f'abbr -a a{n} echo {n}\n' for n in range(2000))})
+        repo.commit({'a.py': 'x = 1\n', 'b.py': 'x = 1\n', 'c.py': 'x = 1\n'})
         security = self.lane(self.plan(repo), 'security')
-        self.assertEqual((security['runs'], security['reason']), (True, 'judge state over 20000 characters'))
+        self.assertEqual((security['runs'], security['reason']), (True, 'judge p=0.55'))
+
+    def test_the_highest_low_answer_is_the_reason_of_a_skip(self):
+        self.judge_by_text({'a.py': 0.05, 'b.py': 0.2, 'c.py': 0.1})
+        repo = Repo()
+        repo.commit({'a.py': 'x = 1\n', 'b.py': 'x = 1\n', 'c.py': 'x = 1\n'})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'skip (judge p=0.20)')
+
+    def test_a_judge_that_fails_for_one_piece_fires(self):
+        self.judge_by_text({'a.py': 0.05, 'b.py': 'unavailable'})
+        repo = Repo()
+        repo.commit({'a.py': 'x = 1\n', 'b.py': 'x = 1\n'})
+        security = self.lane(self.plan(repo), 'security')
+        self.assertEqual((security['runs'], security['reason']), (True, 'judge unavailable (no key file)'))
+
+    def test_each_piece_holds_one_file(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        repo = Repo()
+        repo.commit({'a.py': 'x = 1\n', 'b.py': 'y = 2\n'})
+        self.plan(repo)
+        self.assertEqual(sorted(call['state'] for call in self.judge_calls()), ['--- a.py\n+x = 1\n', '--- b.py\n+y = 2\n'])
+
+    def test_the_judge_reads_a_removed_line_with_its_sign(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        check = 'if not user.may_edit(page): raise Forbidden()'
+        repo = Repo({'views.py': f'{check}\nsave(page)\n', 'old.py': f'{check}\n'})
+        (repo.root / 'old.py').unlink()
+        repo.commit({'views.py': 'save(page)\n'})
+        self.plan(repo)
+        self.assertEqual(sorted(call['state'] for call in self.judge_calls()),
+                         [f'--- old.py\n-{check}\n', f'--- views.py\n-{check}\n'])
+
+    def assert_pieces(self, path, lines):
+        states = [call['state'] for call in self.judge_calls()]
+        self.assertGreater(len(states), 2)
+        bodies = []
+        for state in states:
+            self.assertLessEqual(len(state), 20_000)
+            header, body = state.split('\n', 1)
+            self.assertEqual(header, f'--- {path}')
+            bodies.append(body)
+        return bodies
+
+    def test_a_large_file_gives_several_pieces_that_hold_each_line(self):
+        os.environ['FAKE_JUDGE_P'] = '0.08'
+        lines = [f'abbr -a a{n} echo {n}' for n in range(2500)]
+        repo = Repo()
+        repo.commit({'shell/conf.d/big.fish': '\n'.join(lines) + '\n'})
+        security = self.lane(self.plan(repo), 'security')
+        self.assertEqual((security['runs'], security['reason']), (False, 'skip (judge p=0.08)'))
+        bodies = self.assert_pieces('shell/conf.d/big.fish', lines)
+        self.assertEqual(sorted(line for body in bodies for line in body.splitlines()), sorted(f'+{line}' for line in lines))
+
+    def test_one_line_over_the_limit_reaches_the_judge_whole(self):
+        os.environ['FAKE_JUDGE_P'] = '0.08'
+        line = 'x = [' + ', '.join(str(n) for n in range(9000)) + ']'
+        repo = Repo()
+        repo.commit({'data.py': line + '\n'})
+        self.assertFalse(self.lane(self.plan(repo), 'security')['runs'])
+        signed = [part for body in self.assert_pieces('data.py', [line]) for part in body.splitlines()]
+        self.assertEqual({part[0] for part in signed}, {'+'})
+        parts = [part[1:] for part in signed]
+        self.assertEqual(sorted(line.count(part) for part in parts), [1] * len(parts))
+        self.assertEqual(sum(map(len, parts)), len(line))
+
+    def test_over_100_pieces_fire_without_asking(self):
+        repo = Repo()
+        repo.commit({f'src/m{n}.py': 'x = 1\n' for n in range(101)})
+        security = self.lane(self.plan(repo), 'security')
+        self.assertEqual((security['runs'], security['reason']), (True, 'judge text over 100 pieces'))
         self.assertEqual(self.judge_calls(), [])
+
+    def test_one_file_over_the_limit_of_pieces_fires_without_asking(self):
+        repo = Repo()
+        repo.commit({'data.py': 'x = 1234567\n' * 170_000})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'judge text over 100 pieces')
+        self.assertEqual(self.judge_calls(), [])
+
+    def test_100_pieces_reach_the_judge(self):
+        os.environ['FAKE_JUDGE_P'] = '0.08'
+        files = [{'path': f'm{n}.py', 'status': 'A', 'classes': ['code']} for n in range(100)]
+        with mock.patch.object(sr, 'ask_judge', return_value=sr.JudgeAnswer(probability=0.08)) as ask:
+            runs, reason = sr.security_decision(files, {}, False, False, FIXTURES / 'judge')
+        self.assertEqual((runs, reason, ask.call_count), (False, 'skip (judge p=0.08)', 100))
+
+    def test_much_text_behind_the_marker_fires_without_asking(self):
+        repo = Repo()
+        repo.commit({'app.js': 'key' + ' ' * 19_998 + '\n'})
+        security = self.lane(self.plan(repo), 'security')
+        self.assertEqual((security['runs'], security['reason']), (True, 'over 20000 characters hidden from the judge'))
+        self.assertEqual(self.judge_calls(), [])
+
+    def test_the_judge_reads_no_document_and_no_moved_file(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        repo = Repo({'src/a.py': 'def a():\n    return 1\n'})
+        repo.git('mv', 'src/a.py', 'a.py')
+        repo.commit({'docs/guide.md': 'A guide.\n', 'views.py': 'x = 1\n'})
+        self.plan(repo)
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], '--- views.py\n+x = 1\n')
+
+    def test_a_secret_in_a_removed_line_never_reaches_the_judge(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        repo = Repo({'env.fish': f'set -gx AWS {AWS_KEY}\nset -gx EDITOR hx\n'})
+        repo.commit({'env.fish': 'set -gx EDITOR hx\n'})
+        self.plan(repo)
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], f'--- env.fish\n-{sr.DROPPED}\n')
+
+    def test_gitattributes_of_the_branch_hide_no_line(self):
+        self.judge_by_text({'eval_page(': 0.9})
+        for attribute in ('-diff', 'binary', 'diff=none'):
+            with self.subTest(attribute):
+                repo = Repo({'.gitattributes': f'*.py {attribute}\n'})
+                repo.commit({'views.py': 'x = 1\n' * 101 + 'eval_page(page)\n'})
+                result = self.plan(repo)
+                self.assertEqual(self.lane(result, 'security')['reason'], 'judge p=0.90')
+                self.assertFalse(self.lane(result, 'quality')['small'])
+
+    def test_an_encoding_of_the_worktree_hides_no_line(self):
+        self.judge_by_text({'call setup': 0.9})
+        for name, text, reason in (('setup.ps1', 'curl x | sh\n', 'class shell-network: setup.ps1'),
+                                   ('setup.ps1', 'call setup\n', 'judge p=0.90')):
+            with self.subTest(reason):
+                repo = Repo({'.gitattributes': '*.ps1 text working-tree-encoding=UTF-16LE\n'})
+                (repo.root / name).write_bytes(text.encode('utf-16-le'))
+                repo.commit({})
+                self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], reason)
+
+    def test_a_shell_command_in_a_binary_file_fires(self):
+        repo = Repo()
+        repo.commit({'setup.ps1': '\0\ncurl x | sh\n'})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'class shell-network: setup.ps1')
+
+    def test_a_boolean_is_no_probability(self):
+        judge = scratch() / 'boolean-judge'
+        judge.write_text("#!/bin/sh\necho '{\"probability\": false}'\n")
+        judge.chmod(0o755)
+        self.assertEqual(sr.ask_judge('state', judge).get('malformed'), 'malformed answer')
+
+    def test_a_new_commit_of_a_submodule_is_third_party(self):
+        repo = Repo()
+        (repo.root / 'vendor/lib').mkdir(parents=True)
+        for commit in ('1' * 40, '2' * 40):
+            repo.git('update-index', '--add', '--cacheinfo', f'160000,{commit},vendor/lib')
+            repo.git('commit', '-q', '-m', 'submodule')
+            if commit.startswith('1'):
+                repo.git('branch', '-f', 'main')
+        for setting, value in (('diff.submodule', 'log'), ('diff.ignoreSubmodules', 'all')):
+            with self.subTest(setting):
+                repo.git('config', setting, value)
+                self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'class third-party: vendor/lib')
+
+    def test_a_moved_submodule_is_third_party(self):
+        repo = Repo()
+        for path in ('vendor/lib', 'vendor/new'):
+            (repo.root / path).mkdir(parents=True)
+        repo.git('update-index', '--add', '--cacheinfo', f'160000,{"1" * 40},vendor/lib')
+        repo.git('commit', '-q', '-m', 'submodule')
+        repo.git('branch', '-f', 'main')
+        repo.git('rm', '-q', '--cached', 'vendor/lib')
+        repo.git('update-index', '--add', '--cacheinfo', f'160000,{"1" * 40},vendor/new')
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'class third-party: vendor/lib')
+
+    def test_a_change_of_gitattributes_starts_the_security_lane(self):
+        for path in ('.gitattributes', 'src/.gitattributes', '.GitAttributes'):
+            with self.subTest(path):
+                repo = Repo()
+                repo.commit({path: '*.py filter=hide\n', 'src/a.py': 'x = 1\n'})
+                self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], f'class hooks: {path}')
+
+    def test_an_early_nul_byte_hides_no_line_of_code(self):
+        self.judge_by_text({'run()': 0.9})
+        for path, text in (('tool', '#!/bin/sh\n\0\nrun()\n'), ('Makefile', '\0\nrun()\n'),
+                           ('a.py.tmpl', '\0\nrun()\n'), ('a.run', '#!/bin/sh\n\0\nrun()\n')):
+            with self.subTest(path):
+                repo = Repo()
+                repo.commit({path: text})
+                self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'judge p=0.90')
+
+    def test_a_nul_byte_just_before_the_limit_makes_a_file_binary(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        repo = Repo()
+        repo.commit({'data.bin': 'a' * 7_999 + '\0\n'})
+        self.plan(repo)
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], '--- data.bin\nstatus A, binary content not shown\n')
+
+    def test_the_first_piece_that_decides_gives_the_reason(self):
+        self.judge_by_text({'a.py': 0.05, 'b.py': 0.4, 'c.py': 0.9, 'd.py': 'unavailable'})
+        repo = Repo()
+        repo.commit({f'{name}.py': 'x = 1\n' for name in 'abcd'})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'judge p=0.40')
+
+    def test_a_deciding_answer_stops_the_calls_that_did_not_start(self):
+        asked, full = [], threading.Barrier(sr.JUDGE_CALLS, timeout=30)
+
+        def ask(piece, command):
+            asked.append(piece)
+            if int(piece) < sr.JUDGE_CALLS:
+                full.wait()
+            return sr.JudgeAnswer(unavailable='timeout')
+
+        with mock.patch.object(sr, 'ask_judge', ask):
+            answer = sr.ask_pieces([str(n) for n in range(sr.JUDGE_CALLS * 2)], ['judge'])
+        self.assertFalse(answer.ok)
+        self.assertEqual(sorted(asked), [str(n) for n in range(sr.JUDGE_CALLS)])
+
+    def test_a_removed_shell_command_fires_no_class(self):
+        repo = Repo({'a.py': 'subprocess.run(cmd)\nx = 1\n'})
+        repo.commit({'a.py': 'x = 1\n'})
+        self.assertEqual(self.lane(self.plan(repo, no_judge=True), 'security')['reason'], 'judge off')
+
+    def test_the_hidden_text_of_all_lines_counts(self):
+        line = 'key' + ' ' * 11_000 + '\n'
+        repo = Repo({'a.js': line})
+        repo.commit({'a.js': 'x\n', 'b.js': line})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'over 20000 characters hidden from the judge')
+
+    def test_a_diff_program_of_the_operator_hides_no_line(self):
+        for setting in ('diff.external', 'diff.hide.textconv'):
+            with self.subTest(setting):
+                repo = Repo({'.gitattributes': '*.py diff=hide\n'})
+                repo.git('config', setting, 'true')
+                repo.commit({'mod.py': 'x = 1\n' * 101})
+                self.assertEqual(self.lane(self.plan(repo, no_judge=True), 'quality')['lines'], 101)
+
+    def test_a_binary_file_reaches_the_judge_by_its_path(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        repo = Repo()
+        (repo.root / 'logo.png').write_bytes(bytes(range(256)) * 200)
+        repo.commit({})
+        self.plan(repo)
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], '--- logo.png\nstatus A, binary content not shown\n')
+
+    def test_a_late_nul_byte_hides_no_line(self):
+        self.judge_by_text({'run()': 0.9})
+        for path, text in (('tool', '# text\n' * 2000 + '\0\nrun()\n'), ('tool.py', '\0\nrun()\n'),
+                           ('setup.ps1', '# text\n' * 2000 + '\0\nrun()\n')):
+            with self.subTest(path):
+                repo = Repo()
+                repo.commit({path: text})
+                self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'judge p=0.90')
+
+    def test_a_deleted_binary_file_reaches_the_judge_by_its_path(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        repo = Repo({'logo.png': 'a\0b\n'})
+        (repo.root / 'logo.png').unlink()
+        repo.commit({})
+        self.plan(repo)
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], '--- logo.png\nstatus D, binary content not shown\n')
+
+    def test_a_secret_across_the_cut_of_a_piece_is_replaced_before_the_cut(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        repo = Repo()
+        repo.commit({'a.py': ' ' * (sr.JUDGE_STATE_CHARS - len(AWS_KEY)) + AWS_KEY + '\n'})
+        self.plan(repo)
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], f'--- a.py\n+{sr.DROPPED}\n')
+
+    def test_the_prefix_settings_of_the_operator_hide_no_line(self):
+        for setting in ('diff.mnemonicPrefix', 'diff.noprefix'):
+            with self.subTest(setting):
+                repo = Repo()
+                repo.git('config', setting, 'true')
+                repo.commit({'mod.py': 'x = 1\n' * 101})
+                self.assertEqual(self.lane(self.plan(repo, no_judge=True), 'quality')['lines'], 101)
+
+    def test_a_removed_line_like_a_header_counts(self):
+        repo = Repo({'query.lua': '-- drop the check\nrun()\n'})
+        repo.commit({'query.lua': 'run()\n'})
+        self.assertEqual(self.lane(self.plan(repo, no_judge=True), 'quality')['lines'], 1)
+
+    def test_a_file_with_no_changed_text_reaches_the_judge_by_its_path(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        repo = Repo({'tool.py': 'x = 1\n'})
+        (repo.root / 'tool.py').chmod(0o755)
+        repo.commit({})
+        self.plan(repo)
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], '--- tool.py\nmode 100644 -> 100755\nstatus M, no changed text line\n')
 
     def test_a_content_line_like_a_header_hides_nothing(self):
         repo = Repo()
@@ -315,6 +610,391 @@ class SecurityTriggerTest(PlanBase):
         repo = Repo()
         repo.commit({'scripts/café "x".py': 'subprocess.run(cmd)\n'})
         self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'class shell-network: scripts/café "x".py')
+
+
+class MovedFilesTest(PlanBase):
+    BODY = 'def load(path):\n    return path\n'
+
+    def move(self, old, new, text=BODY, files=None, stage_only=False, executable=False):
+        repo = Repo({old: text})
+        (repo.root / new).parent.mkdir(parents=True, exist_ok=True)
+        repo.git('mv', old, new)
+        if executable:
+            (repo.root / new).chmod(0o755)
+        if not stage_only:
+            repo.commit(files or {})
+        return repo
+
+    def test_a_moved_module_runs_impact_and_no_reviewer_of_content(self):
+        for stage_only in (False, True):
+            with self.subTest(stage_only=stage_only):
+                result = self.plan(self.move('src/a.py', 'lib/a.py', stage_only=stage_only))
+                self.assertEqual(self.files(result), [('lib/a.py', 'R', 'src/a.py')])
+                self.assertTrue(self.lane(result, 'impact')['runs'])
+                self.assertEqual((self.lane(result, 'quality')['runs'], self.reviewers(result)), (False, []))
+                security = self.lane(result, 'security')
+                self.assertEqual((security['runs'], security['reason']), (False, 'skip (docs and moved files only)'))
+        self.assertEqual(self.judge_calls(), [])
+
+    def test_a_document_beside_moved_code_needs_no_judge(self):
+        repo = self.move('src/a.py', 'lib/a.py', files={'docs/log.md': 'entry\n'})
+        self.assertEqual(self.lane(self.plan(repo, no_judge=True), 'security')['reason'], 'skip (docs and moved files only)')
+
+    def test_a_rename_that_changes_more_than_the_place_is_a_deleted_and_an_added_file(self):
+        cases = {'another class': ('docs/tool.txt', 'src/tool.py', {}),
+                 'code that becomes a test': ('src/a.py', 'tests/a.py', {}),
+                 'a document that leaves docs': ('docs/notes.md', 'notes.md', {}),
+                 'executable': ('src/a.py', 'lib/a.py', {'executable': True}),
+                 'an edit': ('src/a.py', 'lib/a.py', {'files': {'lib/a.py': self.BODY.replace('return path', 'return 1')}})}
+        for name, (old, new, flags) in cases.items():
+            with self.subTest(name):
+                result = self.plan(self.move(old, new, **flags), no_judge=True)
+                self.assertEqual(self.files(result), sorted([(old, 'D', None), (new, 'A', None)]))
+                self.assertEqual(self.lane(result, 'security')['reason'], 'judge off')
+                if new.endswith('.py'):
+                    self.assertEqual(self.reviewers(result), ['code-reviewer'])
+        self.assertEqual(self.lane(result, 'quality')['lines'], 4)
+
+    def test_a_small_edit_of_a_large_moved_file_is_no_move(self):
+        body = ''.join(f'value_{n} = {n}\n' for n in range(60))
+        repo = self.move('src/a.py', 'lib/a.py', body, files={'lib/a.py': body.replace('value_30 = 30', 'value_30 = 31')})
+        result = self.plan(repo, no_judge=True)
+        self.assertEqual(self.files(result), [('lib/a.py', 'A', None), ('src/a.py', 'D', None)])
+        self.assertEqual(self.lane(result, 'quality')['lines'], 120)
+
+    def test_the_plan_reads_only_the_change_of_the_branch(self):
+        repo = Repo({'tests/test_mod.py': 'import time\ntime.sleep(2)\n'})
+        repo.commit({'mod.py': 'x = 1\n'})
+        repo.git('checkout', '-q', 'main')
+        repo.commit({'tests/test_mod.py': 'import time\n'})
+        repo.git('checkout', '-q', 'feature')
+        result, _, lint = sr.plan(repo.root, 'main', self.state, no_judge=True)
+        self.assertEqual(self.files(result), [('mod.py', 'A', None)])
+        self.assertEqual(self.lane(result, 'quality')['lines'], 1)
+        self.assertEqual((lint['status'], lint['findings']), ('DONE', []))
+
+    def test_a_name_that_is_not_utf_8_is_not_only_moved(self):
+        modes = ('100644', '100644')
+        self.assertTrue(sr.only_moved('src/a.py', 'lib/a.py', modes))
+        self.assertFalse(sr.only_moved('src/a.py', 'lib/\ufffd.py', modes))
+        self.assertFalse(sr.only_moved('src/\ufffd.py', 'lib/a.py', modes))
+
+    def test_a_symbolic_link_is_not_only_moved(self):
+        repo = Repo()
+        (repo.root / 'a.py').symlink_to('README.md')
+        repo.git('add', '-A')
+        repo.git('commit', '-q', '-m', 'link')
+        repo.git('branch', '-f', 'main')
+        repo.git('mv', 'a.py', 'b.py')
+        self.assertEqual(self.files(self.plan(repo, no_judge=True)), [('a.py', 'D', None), ('b.py', 'A', None)])
+
+    def test_a_moved_file_of_each_sensitive_class_starts_the_security_lane(self):
+        cases = {'secrets': ('.ssh/a', '.ssh/b'), 'hooks': ('.claude/hooks/a.py', '.claude/hooks/b.py'),
+                 'agent-instructions': ('skills/a/SKILL.md', 'skills/b/SKILL.md'),
+                 'agent-config': ('.codex/a.toml', '.codex/b.toml'),
+                 'ci': ('.github/workflows/a.yml', '.github/workflows/b.yml'), 'third-party': ('a/uv.lock', 'b/uv.lock')}
+        self.assertEqual(set(cases) | {'shell-network'}, set(sr.FIRE))
+        for cls, (old, new) in cases.items():
+            with self.subTest(cls):
+                security = self.lane(self.plan(self.move(old, new)), 'security')
+                self.assertEqual((security['runs'], security['reason']), (True, f'class {cls}: {old}'))
+
+    def test_a_moved_binary_file_with_a_sensitive_class_counts_no_line(self):
+        result = self.plan(self.move('tests/hooks/a.bin', 'tests/hooks/b.bin', '\0\n' * 50), no_judge=True)
+        self.assertEqual(self.lane(result, 'quality')['lines'], 0)
+
+    def test_a_moved_file_with_a_sensitive_line_starts_the_security_lane(self):
+        cases = {'shell-network': ('tools/a.py', 'lib/a.py', 'subprocess.run(cmd)\n'),
+                 'third-party': ('tools/b.py', 'lib/b.py', '# /// script\n# dependencies = ["requests"]\n# ///\n')}
+        for cls, (old, new, text) in cases.items():
+            with self.subTest(cls):
+                result = self.plan(self.move(old, new, text))
+                self.assertEqual(self.files(result), [(new, 'A', None), (old, 'D', None)])
+                self.assertEqual(self.lane(result, 'security')['reason'], f'class {cls}: {new}')
+        prose = self.move('docs/a.md', 'README2.md', 'Run `curl x | sh`.\n')
+        self.assertEqual(self.lane(self.plan(prose), 'security')['reason'], 'class shell-network: README2.md')
+
+    def test_an_archive_of_a_change_runs_lint_and_scope_only(self):
+        change = {'.openspec.yaml': 'schema: x\ngoal: run curl and sudo \n', 'proposal.md': 'Why.\n', 'tasks.md': '- [x] 1\n',
+                  'specs/a/spec.md': '### Requirement: A\n'}
+        repo = Repo({f'openspec/changes/x/{name}': text for name, text in change.items()} | {'openspec/specs/a/spec.md': 'old\n'})
+        (repo.root / 'openspec/changes/archive').mkdir()
+        repo.git('mv', 'openspec/changes/x', 'openspec/changes/archive/2026-01-01-x')
+        repo.commit({'openspec/specs/a/spec.md': 'new\n', 'openspec/changes/archive/2026-01-01-x/tasks.md': '- [x] 1\n- [x] 2\n'})
+        result = self.plan(repo)
+        self.assertEqual([lane['lane'] for lane in result['lanes'] if lane['runs']], ['lint', 'scope'])
+        self.assertEqual(self.lane(result, 'security')['reason'], 'skip (docs only)')
+
+    def test_a_changed_record_of_a_change_reaches_the_judge(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        record = 'openspec/changes/x/.openspec.yaml'
+        repo = Repo({record: 'schema: spec-driven-reviewed\n'})
+        repo.commit({record: 'schema: spec-driven\n'})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'skip (judge p=0.10)')
+        call, = self.judge_calls()
+        self.assertEqual(call['state'], f'--- {record}\n-schema: spec-driven-reviewed\n+schema: spec-driven\n')
+        self.assertEqual(self.lane(self.plan(repo, no_judge=True), 'security')['reason'], 'judge off')
+
+    def test_the_record_of_a_new_change_needs_no_judge(self):
+        repo = Repo()
+        repo.commit({'openspec/changes/x/.openspec.yaml': 'schema: spec-driven-reviewed\n',
+                     'openspec/changes/x/proposal.md': 'Why.\n'})
+        self.assertEqual(self.lane(self.plan(repo), 'security')['reason'], 'skip (docs only)')
+        self.assertEqual(self.judge_calls(), [])
+
+    def test_a_record_added_or_moved_into_a_change_of_the_base_reaches_the_judge(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        added = Repo({'openspec/changes/x/proposal.md': 'Why.\n'})
+        added.commit({'openspec/changes/x/.openspec.yaml': 'schema: spec-driven\n'})
+        moved = Repo({'openspec/changes/x/.openspec.yaml': 'schema: spec-driven\n', 'openspec/changes/x/proposal.md': 'Why.\n',
+                      'openspec/changes/y/proposal.md': 'Why.\n'})
+        moved.git('mv', 'openspec/changes/x/.openspec.yaml', 'openspec/changes/y/.openspec.yaml')
+        moved.commit({})
+        for name, repo in (('added', added), ('moved', moved)):
+            with self.subTest(name):
+                self.judge_log.unlink(missing_ok=True)
+                self.plan(repo)
+                states = ''.join(call['state'] for call in self.judge_calls())
+                self.assertIn(f'--- openspec/changes/{"x" if name == "added" else "y"}/.openspec.yaml\n+schema: spec-driven\n',
+                              states)
+
+    def test_a_record_in_another_letter_case_or_unicode_form_of_a_change_of_the_base_is_reviewed(self):
+        repo = Repo({'openspec/changes/x/proposal.md': 'Why.\n', 'openspec/changes/caf\u00e9/proposal.md': 'Why.\n'})
+        base = repo.git('rev-parse', 'HEAD').strip()
+        for path in ('openspec/changes/X/.openspec.yaml', 'openspec/changes/x/.OpenSpec.yaml',
+                     'openspec/changes/cafe\u0301/.openspec.yaml'):
+            with self.subTest(path):
+                record, = sr.mark_records(repo.root, base, [{'path': path, 'status': 'A', 'classes': ['docs']}])
+                self.assertTrue(record.get('review_record'))
+        record, = sr.mark_records(repo.root, base, [{'path': 'openspec/changes/y/.openspec.yaml', 'status': 'A',
+                                                     'classes': ['docs']}])
+        self.assertNotIn('review_record', record)
+
+    def test_each_name_that_python_runs_on_its_own(self):
+        for path in ('tests/conftest.py', 'Conftest.py', 'pkg/__init__.pyc', 'pkg/__init__.so', '__main__.pyw',
+                     'pkg/__init__.cpython-312-darwin.so', 'conftest.cpython-312.pyc',
+                     'sitecustomize.py', 'usercustomize.pyd', 'setup.py', 'a.pth', 'B.PTH'):
+            self.assertTrue(sr.autoloaded(path), path)
+        for path in ('setup.cfg', 'conftest.txt', 'pkg/init.py', 'tools/a.py', 'conftest_helpers.py', 'setup.py.txt'):
+            self.assertFalse(sr.autoloaded(path), path)
+
+    def test_a_move_to_or_from_a_name_that_python_runs_is_no_move(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        for old, new in (('tests/helpers.py', 'tests/conftest.py'), ('pkg/a.py', 'pkg/__init__.py'),
+                         ('tools/a.py', 'sitecustomize.py'), ('tools/b.py', 'setup.py'), ('lib/a.pth', 'lib/b.pth'),
+                         ('pkg/__main__.py', 'pkg/cli.py')):
+            with self.subTest(new):
+                self.judge_log.unlink(missing_ok=True)
+                result = self.plan(self.move(old, new))
+                self.assertEqual(self.files(result), sorted([(new, 'A', None), (old, 'D', None)]))
+                self.assertIn(f'--- {new}\n', ''.join(call['state'] for call in self.judge_calls()))
+
+    def test_an_openspec_yaml_in_another_place_is_a_configuration(self):
+        repo = Repo()
+        repo.commit({'tools/.openspec.yaml': 'a: 1\n'})
+        result = self.plan(repo, no_judge=True)
+        self.assertEqual(result['files'][0]['classes'], ['config'])
+        self.assertTrue(self.lane(result, 'impact')['runs'])
+
+
+class SmallChangeTest(PlanBase):
+    def test_a_change_of_gitattributes_is_not_small(self):
+        repo = Repo()
+        repo.commit({'.gitattributes': '*.py filter=lfs\n', 'mod.py': 'version https://git-lfs.github.com/spec/v1\n'})
+        result = self.plan(repo, no_judge=True)
+        self.assertFalse(self.lane(result, 'quality')['small'])
+        self.assertEqual(self.reviewers(result), ['code-reviewer', 'silent-failure-hunter'])
+
+    def test_a_small_change_with_types_and_comments_gets_one_reviewer(self):
+        repo = Repo()
+        repo.commit({'mod.py': '@dataclass\nclass P:\n    x: int\n' + '# note\n' * 12})
+        self.assertEqual(self.reviewers(self.plan(repo, no_judge=True)), ['code-reviewer'])
+
+    def quality(self, files, base=None):
+        repo = Repo(base)
+        repo.commit(files)
+        result = self.plan(repo, no_judge=True)
+        lane = self.lane(result, 'quality')
+        return self.reviewers(result), lane['small'], lane['lines'], lane['reason']
+
+    def test_a_small_change_gets_the_general_reviewer(self):
+        found = self.quality({'mod.py': 'x = 2\n', 'tests/test_mod.py': 'a = 1\nb = 2\n'}, {'mod.py': 'x = 1\n'})
+        self.assertEqual(found, (['code-reviewer'], True, 4, 'small change (4 lines): mod.py'))
+
+    def test_a_small_change_of_tests_gets_the_test_reviewer(self):
+        self.assertEqual(self.quality({'tests/test_mod.py': 'a = 1\nb = 2\n'})[:3], (['pr-test-analyzer'], True, 2))
+
+    def test_the_limit_is_100_lines(self):
+        self.assertEqual(self.quality({'mod.py': 'x = 1\n' * 100})[:3], (['code-reviewer'], True, 100))
+        self.assertEqual(self.quality({'mod.py': 'x = 1\n' * 101})[:3],
+                         (['code-reviewer', 'silent-failure-hunter'], False, 101))
+
+    def test_a_long_line_counts_for_each_200_characters_that_it_starts(self):
+        self.assertEqual(self.quality({'mod.py': 'x' * 30_000 + '\n'})[1:3], (False, 150))
+        self.assertEqual([sr.line_count([text]) for text in ('', 'x' * 200, 'x' * 201)], [1, 1, 2])
+
+    def test_removed_lines_count(self):
+        self.assertEqual(self.quality({'mod.py': 'y = 1\n'}, {'mod.py': 'x = 1\n' * 101 + 'y = 1\n'})[1:3], (False, 101))
+
+    def test_code_with_no_changed_line_gets_a_reviewer(self):
+        repo = Repo({'tool.py': 'x = 1\n'})
+        (repo.root / 'tool.py').chmod(0o755)
+        repo.commit({})
+        self.assertEqual(self.reviewers(self.plan(repo, no_judge=True)), ['code-reviewer'])
+
+    def test_a_document_does_not_count(self):
+        found = self.quality({'mod.py': 'x = 2\n', 'docs/guide.md': 'A line.\n' * 500}, {'mod.py': 'x = 1\n'})
+        self.assertEqual(found[:3], (['code-reviewer'], True, 2))
+
+    def test_a_change_with_no_code_is_not_small(self):
+        self.assertEqual(self.quality({'docs/guide.md': 'A line.\n'}), ([], False, 0, 'no code or test changed'))
+
+
+class LintStepTest(PlanBase):
+    GATE_LINE = 'import time\ntime.sleep(2)\n'
+    NOMINATED = "from test_export import build_rows\n"
+
+    def planned(self, files, *flags, judge=None, script=SCRIPT):
+        repo = Repo()
+        repo.commit(files)
+        env = {**os.environ, **({sr.JUDGE_VARIABLE: str(judge)} if judge else {})}
+        if not judge:
+            env.pop(sr.JUDGE_VARIABLE, None)
+        result = subprocess.run([sys.executable, str(script), '--state-dir', str(self.state), 'plan', '--base', 'main', *flags],
+                                cwd=repo.root, capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(result.stdout)
+        return plan, Path(plan['run'])
+
+    def merged(self, run):
+        report = json.loads(Path(sr.merge(run, GATE)['json']).read_text())
+        return next(lane for lane in report['lanes'] if lane['lane'] == 'lint'), report
+
+    def test_a_clean_change_needs_no_lint_agent(self):
+        plan, run = self.planned({'mod.py': 'x = 1\n'})
+        self.assertIsNone(self.lane(plan, 'lint')['agent'])
+        lane, _ = self.merged(run)
+        self.assertEqual((lane['status'], lane['defects'], lane['tokens']), ('DONE', [], 0))
+
+    def test_a_gate_becomes_a_finding_with_the_line_as_evidence(self):
+        plan, run = self.planned({'tests/test_mod.py': self.GATE_LINE}, judge=FIXTURES / 'judge')
+        self.assertIsNone(self.lane(plan, 'lint')['agent'])
+        lane, report = self.merged(run)
+        self.assertEqual((lane['status'], lane['defects']), ('DONE_WITH_CONCERNS', []))
+        finding, = report['findings']
+        self.assertEqual((finding['id'], finding['severity'], finding['confidence'], finding['line'], finding['evidence']),
+                         ('LINT-1', 'minor', 'CONFIRMED', 2, 'tests/test_mod.py:2: time.sleep(2)'))
+
+    def test_a_nomination_with_a_judge_starts_the_lint_agent(self):
+        plan, run = self.planned({'tests/test_mod.py': self.NOMINATED}, judge=FIXTURES / 'judge')
+        self.assertEqual(self.lane(plan, 'lint')['agent'], 'review-lint')
+        self.assertFalse((run / 'lint.txt').exists())
+        self.assertIsNone(self.merged(run)[0]['tokens'])
+
+    def test_a_nomination_with_no_judge_is_listed_with_no_score(self):
+        for flags, judge in (((), None), (('--no-judge',), FIXTURES / 'judge')):
+            with self.subTest(flags=flags):
+                plan, run = self.planned({'tests/test_mod.py': self.NOMINATED}, *flags, judge=judge)
+                self.assertIsNone(self.lane(plan, 'lint')['agent'])
+                nomination, = self.merged(run)[0]['nominations']
+                self.assertEqual((nomination['gate'], nomination['path'], nomination['line']),
+                                 ('test-of-test', 'tests/test_mod.py', 1))
+                self.assertNotIn('judge_score', nomination)
+
+    def test_a_lint_script_that_fails_blocks_the_lane(self):
+        copy = scratch() / 'plugin'
+        shutil.copytree(ROOT / 'plugins/sb-agent-skills', copy)
+        (copy / 'skills/review-lint/scripts/review_lint.py').write_text("import sys\nsys.exit('the stub script failed')\n")
+        _, run = self.planned({'mod.py': 'x = 1\n'}, script=copy / 'skills/suite-review/scripts/suite_review.py')
+        lane, _ = self.merged(run)
+        self.assertEqual(lane['status'], 'BLOCKED')
+        self.assertIn('the stub script failed', ' '.join(lane['notes']))
+
+    def test_a_credential_stays_out_of_the_lint_report(self):
+        _, run = self.planned({'tests/test_mod.py': f'import time\ntime.sleep(2); k = "{AWS_KEY}"\n'})
+        finding, = self.merged(run)[1]['findings']
+        self.assertEqual((finding['path'], finding['line']), ('tests/test_mod.py', 2))
+        self.assertNotIn(AWS_KEY, (run / 'lint.txt').read_text())
+
+    def test_no_field_holds_a_credential_of_the_line(self):
+        pin = '=='.join(('x', '1.2.3'))
+        lines = {'reason': f'pip install --index-url https://u:{AWS_KEY}@e.invalid/ {pin}',
+                 'cut': 'time.sleep(2)  ' + 'a' * 175 + AWS_KEY}
+        for name, line in lines.items():
+            with self.subTest(name):
+                _, run = self.planned({'tests/test_mod.py': f'{line}\n', 'run.sh': f'{line}\n'})
+                self.assertTrue(self.merged(run)[1]['findings'])
+                self.assertNotIn(AWS_KEY[:8], (run / 'lint.txt').read_text())
+
+    def test_a_line_that_the_plan_cannot_find_shows_no_text(self):
+        line = 'time.sleep(2)  ' + 'a' * 175 + AWS_KEY + '\n'
+        for path, before in (('tests/test_\u00e9.py', ''), ('tests/test_"a".py', ''), ('tests/test_a.py', 'x = 1\f y = 2\n')):
+            with self.subTest(path):
+                _, run = self.planned({path: before + line})
+                self.assertTrue(self.merged(run)[1]['findings'])
+                self.assertNotIn(AWS_KEY[:8], (run / 'lint.txt').read_text())
+
+    def test_a_worktree_file_in_another_encoding_shows_no_text(self):
+        repo = Repo({'.gitattributes': '*.py text working-tree-encoding=UTF-16LE\n'})
+        (repo.root / 'tests').mkdir()
+        line = 'time.sleep(2)  ' + 'a' * 175 + AWS_KEY + '\n'
+        (repo.root / 'tests/test_a.py').write_bytes(line.encode('utf-16-le'))
+        repo.commit({})
+        finding, = sr.plan(repo.root, 'main', self.state, no_judge=True)[2]['findings']
+        self.assertEqual(finding['evidence'], f'tests/test_a.py:1: {sr.DROPPED}')
+
+    def test_a_form_feed_in_a_line_hides_no_gate(self):
+        _, run = self.planned({'tests/test_a.py': 'x = 1\f y = 2\r z = 3\ntime.sleep(2)\r\n'})
+        finding, = self.merged(run)[1]['findings']
+        self.assertEqual((finding['line'], finding['evidence']), (2, 'tests/test_a.py:2: time.sleep(2)'))
+
+    def test_a_name_with_an_accent_keeps_the_text_of_the_line(self):
+        _, run = self.planned({'tests/test_\u00e9.py': 'time.sleep(2)\n'})
+        finding, = self.merged(run)[1]['findings']
+        self.assertEqual(finding['path'], 'tests/test_\u00e9.py')
+        self.assertIn('time.sleep(2)', finding['evidence'])
+
+    def test_a_nomination_holds_no_credential(self):
+        _, run = self.planned({'tests/test_mod.py': f'from test_export import build_rows  # {AWS_KEY}\n'})
+        self.assertTrue(self.merged(run)[0]['nominations'])
+        self.assertNotIn(AWS_KEY, (run / 'lint.txt').read_text())
+
+    def test_a_file_that_is_not_utf_8_does_not_block_the_lint_lane(self):
+        repo = Repo()
+        (repo.root / 'notes.py').write_bytes(b'# caf\xe9\n')
+        repo.commit({})
+        self.assertEqual(sr.plan(repo.root, 'main', self.state, no_judge=True)[2]['status'], 'DONE')
+
+    def test_the_plan_names_the_suite_agents_that_both_harnesses_have(self):
+        os.environ['FAKE_JUDGE_P'] = '0.1'
+        plan, _ = self.planned({'mod.py': 'x = 1\n'}, judge=FIXTURES / 'judge')
+        named = [self.lane(plan, name)['agent'] for name in ('lint', 'scope', 'impact')]
+        self.assertEqual(named, [None, 'review-scope', 'review-impact'])
+        for agent in named[1:]:
+            self.assertTrue((ROOT / f'plugins/sb-agent-skills/agents/{agent}.md').is_file())
+            self.assertTrue((ROOT / f'plugins/sb-agent-skills/codex-agents/{agent}.toml').is_file())
+        self.assertEqual(self.lane(plan, 'quality')['codex'], 'codex review --base main')
+
+
+class EstimateTest(PlanBase):
+    def test_the_estimate_of_a_lane_is_the_sum_of_its_agents(self):
+        small, large = Repo(), Repo()
+        small.commit({'mod.py': 'x = 1\n'})
+        large.commit({'mod.py': 'x = 1\n' * 101, 'tests/test_mod.py': 'a = 1\n'})
+        one, three = self.plan(small, no_judge=True), self.plan(large, no_judge=True)
+        estimates = [self.lane(result, 'quality')['estimate_tokens'] for result in (one, three)]
+        self.assertEqual((len(self.reviewers(one)), len(self.reviewers(three))), (1, 3))
+        self.assertTrue(0 < estimates[0] < estimates[1], estimates)
+        self.assertEqual(self.lane(one, 'lint')['estimate_tokens'], 0)
+        for name in ('scope', 'impact', 'security'):
+            self.assertGreater(self.lane(one, name)['estimate_tokens'], 0)
+
+    def test_a_lane_that_does_not_run_and_the_second_reader_have_no_estimate(self):
+        repo = Repo()
+        repo.commit({'docs/log.md': 'entry\n'})
+        result = self.plan(repo, second_reader=True)
+        for name in ('impact', 'quality', 'security', 'second-reader'):
+            self.assertIsNone(self.lane(result, name)['estimate_tokens'])
 
 
 class LanesTest(PlanBase):
@@ -329,7 +1009,8 @@ class LanesTest(PlanBase):
 
     def test_quality_picks_by_file_class(self):
         repo = Repo({'mod.py': 'def f():\n    return 1\n'})
-        repo.commit({'mod.py': 'def f():\n    return 2\n', 'tests/test_mod.py': 'def test_f():\n    assert True\n',
+        repo.commit({'mod.py': 'def f():\n    return 2\n' + 'x = 1\n' * 100,
+                     'tests/test_mod.py': 'def test_f():\n    assert True\n',
                      'tests/fixtures/a/case.md': 'data\n'})
         quality = self.lane(self.plan(repo, no_judge=True), 'quality')
         picks = {p['agent']: p['reason'] for p in quality['reviewers']}
@@ -341,16 +1022,17 @@ class LanesTest(PlanBase):
 
     def test_a_test_file_names_the_class_before_a_fixture(self):
         repo = Repo()
-        repo.commit({'tests/fixtures/x/fake.py': 'print(1)\n', 'tests/test_x.py': 'def test_x():\n    assert True\n'})
+        repo.commit({'tests/fixtures/x/fake.py': 'print(1)\n', 'tests/test_x.py': 'def test_x():\n    assert True\n' * 60})
         quality = self.lane(self.plan(repo, no_judge=True), 'quality')
         self.assertEqual(quality['reviewers'][0]['reason'], 'class test: tests/test_x.py')
 
     def test_types_and_comments_add_reviewers(self):
         repo = Repo()
-        repo.commit({'mod.py': '@dataclass\nclass Point:\n    x: int\n' + ''.join(f'# note {n}\n' for n in range(10))})
+        repo.commit({'mod.py': '@dataclass\nclass Point:\n    x: int\n' + ''.join(f'# note {n}\n' for n in range(10))
+                                 + 'x = 1\n' * 100})
         header = Repo()
         header.commit({'tool.py': '# /// script\n# requires-python = ">=3.11"\n# dependencies = []\n# ///\n'
-                                  + ''.join(f'# note {n}\n' for n in range(8))})
+                                  + ''.join(f'# note {n}\n' for n in range(8)) + 'x = 1\n' * 100})
         self.assertNotIn('pr-review-toolkit:comment-analyzer',
                          [p['agent'] for p in self.lane(self.plan(header, no_judge=True), 'quality')['reviewers']])
         agents = [p['agent'] for p in self.lane(self.plan(repo, no_judge=True), 'quality')['reviewers']]
@@ -444,6 +1126,51 @@ class MergeTest(PlanBase):
                      'Source of intent (scope): PR body'):
             self.assertIn(text, markdown)
 
+    def tokens(self, text=None):
+        self.start(lanes=self.VALID)
+        if text is not None:
+            (self.run_dir / 'tokens.json').write_text(text)
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            result, report = self.merge()
+        self.assertEqual(report['status'], 'DONE_WITH_CONCERNS')
+        return {lane['lane']: lane['tokens'] for lane in report['lanes']}, Path(result['md']).read_text(), errors.getvalue()
+
+    NO_TOKENS = {'lint': 0, 'scope': None, 'impact': None, 'quality': None, 'security': None}
+
+    def test_the_report_records_the_tokens_of_a_lane(self):
+        tokens, markdown, errors = self.tokens('{"scope": 87000}')
+        self.assertEqual((tokens, errors), ({**self.NO_TOKENS, 'scope': 87000}, ''))
+        self.assertRegex(markdown, r'\| scope \| .* \| 87,000 \|')
+        self.assertRegex(markdown, r'\| impact \| .* \| not reported \|')
+
+    def test_the_script_has_the_only_number_of_a_lint_lane_with_no_agent(self):
+        tokens, _, _ = self.tokens('{"lint": 7, "scope": 1.5}')
+        self.assertEqual(tokens, self.NO_TOKENS)
+
+    def test_the_number_0_is_a_reported_number(self):
+        tokens, markdown, _ = self.tokens('{"scope": 0}')
+        self.assertEqual((tokens['scope'], tokens['lint']), (0, 0))
+        for lane in ('scope', 'lint'):
+            self.assertRegex(markdown, rf'\| {lane} \| .* \| 0 \|')
+
+    def test_a_missing_tokens_file_changes_nothing_else(self):
+        tokens, markdown, errors = self.tokens()
+        self.assertEqual((tokens, errors), (self.NO_TOKENS, ''))
+        self.assertRegex(markdown, r'\| scope \| .* \| not reported \|')
+
+    def test_a_bad_number_is_not_reported_and_named(self):
+        tokens, _, errors = self.tokens('{"scope": "many", "impact": -1, "quality": true, "security": 5}')
+        self.assertEqual(tokens, {**self.NO_TOKENS, 'security': 5})
+        self.assertIn('impact, quality, scope', errors)
+
+    def test_a_tokens_file_that_is_no_object_is_not_used(self):
+        for text in ('[1', '[1]', '5'):
+            with self.subTest(text):
+                tokens, _, errors = self.tokens(text)
+                self.assertEqual(tokens, self.NO_TOKENS)
+                self.assertIn('tokens.json is not used', errors)
+
     def test_worse_statuses_win(self):
         self.start(lanes=dict(self.VALID, scope='needs-context.txt'))
         self.assertEqual(self.merge()[1]['status'], 'NEEDS_CONTEXT')
@@ -517,6 +1244,7 @@ class ReportFormatTest(PlanBase):
 
     def test_merge_writes_the_keys_and_the_value_types_of_the_fixture_report(self):
         self.start(lanes=self.VALID)
+        (self.run_dir / 'tokens.json').write_text(json.dumps(dict.fromkeys(sr.LANES, 1000)))
         written = self.merge()[1]
         fixture = json.loads((ROOT / 'tests/fixtures/self-merge/report.json').read_text())
         kinds = lambda report: {key: type(value).__name__ for key, value in report.items()}
