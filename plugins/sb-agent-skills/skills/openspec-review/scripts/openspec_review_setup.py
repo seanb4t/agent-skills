@@ -134,9 +134,11 @@ def install_schema(home: Path, source: Path = PLUGIN_SCHEMA) -> str:
 
 def find_openspec(root: Path, env: dict) -> tuple[str | None, str]:
     """The path of the `openspec` that the check may run, or None, and the PATH for its call. Only absolute entries of the
-    PATH outside ROOT count, because a relative entry resolves in the working directory, which is ROOT. The first `openspec`
-    found decides: if it is in ROOT, the check runs none."""
-    inside = root.resolve()
+    PATH outside the repository count, because a relative entry resolves in the working directory, which is ROOT. The
+    repository is the nearest directory above ROOT that holds `.git`, so a ROOT in a subdirectory protects the whole
+    repository. The first `openspec` found decides: if it is in the repository, the check runs none."""
+    resolved = root.resolve()
+    inside = next((path for path in (resolved, *resolved.parents) if (path / '.git').exists()), resolved)
     entries = [entry for entry in env.get('PATH', '').split(os.pathsep)
                if entry and os.path.isabs(entry) and not Path(entry).resolve().is_relative_to(inside)]
     for entry in env.get('PATH', '').split(os.pathsep):

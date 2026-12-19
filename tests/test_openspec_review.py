@@ -373,10 +373,10 @@ class SetupQuestionTests(unittest.TestCase):
         return {**os.environ, 'PATH': f'{SETUP_BIN}:{os.environ["PATH"]}', 'FAKE_OPENSPEC_LOG': str(self.openspec_log),
                 'XDG_DATA_HOME': str(self.data), 'OPENSPEC_REVIEW_HINT': '', **env}
 
-    def script(self, *args, event=None, **env):
+    def script(self, *args, event=None, cwd=None, **env):
         raw = event if isinstance(event, str) else json.dumps(event)
         return subprocess.run([sys.executable, str(SETUP), '--state-dir', str(self.state), *args], input=raw, capture_output=True,
-                              text=True, cwd=self.repo, timeout=30, env=self.env(**env))
+                              text=True, cwd=cwd or self.repo, timeout=30, env=self.env(**env))
 
     def openspec_calls(self):
         return [json.loads(line) for line in self.openspec_log.read_text().splitlines()] if self.openspec_log.exists() else []
@@ -515,8 +515,9 @@ class SetupQuestionTests(unittest.TestCase):
     def test_openspec_runs_offline_in_the_root(self):
         self.generated('  version: "1.0"')
         (self.repo / 'sub').mkdir()
+        # The hook runs from the plugin root, so the call gets the root of OpenSpec only from the check itself.
         self.script('hint', '--harness', 'claude', event={'source': 'startup', 'cwd': str(self.repo / 'sub'), 'session_id': 'abc123'},
-                    OPENSPEC_TELEMETRY='1', DO_NOT_TRACK='0', OPENSPEC_NO_UPDATE_CHECK='', MISE_NOT_FOUND_AUTO_INSTALL='1')
+                    cwd=self.tmp, PWD=str(self.tmp), OPENSPEC_TELEMETRY='1', DO_NOT_TRACK='0', OPENSPEC_NO_UPDATE_CHECK='', MISE_NOT_FOUND_AUTO_INSTALL='1')
         calls = self.openspec_calls()
         self.assertEqual(len(calls), 2)
         for call in calls:
@@ -546,6 +547,17 @@ class SetupQuestionTests(unittest.TestCase):
                 else:
                     self.assertIn('openspec was not found outside the repository', result[0])
                     self.assertEqual(self.openspec_calls(), [])
+
+    def test_an_openspec_elsewhere_in_the_repository_never_runs(self):
+        setup = load('openspec_review_setup_boundary', SETUP)
+        (self.repo / 'tools').mkdir()
+        stub = self.repo / 'tools' / 'openspec'
+        stub.write_text('#!/bin/sh\n')
+        stub.chmod(0o755)
+        (self.repo / 'sub').mkdir()
+        command, path = setup.find_openspec(self.repo / 'sub', {'PATH': f'{self.repo / "tools"}:{SETUP_BIN}'})
+        self.assertIsNone(command)
+        self.assertEqual(path, str(SETUP_BIN))
 
     def test_only_files_with_a_readable_version(self):
         self.generated('  generatedBy: "2.4.1"')
