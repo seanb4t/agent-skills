@@ -18,7 +18,10 @@ Commands:
                           with OPENSPEC_REVIEW_HINT=off. Writes no file and always exits 0.
   status [--session ID]   print one line for each outdated part of the setup of this repository: the files that
                           OpenSpec generated before 2.3.0, the user copy of the schema, the two lifecycle
-                          actions, and the skill names from before the move out of the plugin sb. Prints nothing
+                          actions, and the skill names from before the move out of the plugin sb. OpenSpec 2.1.0
+                          and later write no version into the files, so for a file with no readable version the
+                          installed `openspec` decides: its version and `openspec update --dry-run --json`, offline
+                          and within 5 seconds. With no answer, the file counts as outdated. Prints nothing
                           when each part is up to date, when the operator declined in the session ID, and with
                           OPENSPEC_REVIEW_HINT=off. Exit 0 in each case.
   rename-skills           replace the guidance entries that an older setup wrote in the openspec/config.yaml of
@@ -40,6 +43,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -51,6 +55,9 @@ PLUGIN = Path(__file__).resolve().parents[3]
 PLUGIN_SCHEMA = PLUGIN / 'schemas' / SCHEMA_NAME
 NEEDED = (2, 3, 0)  # the first OpenSpec whose propose command handles the create actions
 GENERATED_BY = re.compile(r'''^\s*generatedBy:\s*["']?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?!\d)''', re.M)
+CLI_VERSION = re.compile(r'(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?!\d)')
+OPENSPEC_SECONDS = 5.0  # for both calls together, so the hook keeps half of its timeout of 10 seconds
+OFFLINE = {'OPENSPEC_TELEMETRY': '0', 'DO_NOT_TRACK': '1', 'OPENSPEC_NO_UPDATE_CHECK': '1'}
 ACTIONS = ('explore-before-create', 'explore-adopt')
 # The skills that moved from the plugin sb to this plugin. The plugin sb still owns other skills, so the prefix alone is no
 # old name.
@@ -122,6 +129,38 @@ def install_schema(home: Path, source: Path = PLUGIN_SCHEMA) -> str:
     return f'{"replaced" if replaced else "installed"}: {target}'
 
 
+def openspec_answer(root: Path) -> tuple[str, int | tuple[int, int, int]] | None:
+    """What the installed `openspec` says about the files of ROOT: ('old', its version) when it is older than NEEDED,
+    ('changes', n) with the number of files that `openspec update` changes, or None when it gives no answer. Each call runs
+    offline, and both together stop after OPENSPEC_SECONDS. Only integers leave this function, because the command can be
+    one that the repository put on the PATH."""
+    deadline = time.monotonic() + OPENSPEC_SECONDS
+
+    def call(*args: str) -> str | None:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return None
+        try:
+            done = subprocess.run(['openspec', *args], cwd=root, env={**os.environ, **OFFLINE}, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, errors='replace', timeout=left)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+        return done.stdout if done.returncode == 0 else None
+
+    found = CLI_VERSION.match((call('--version') or '').strip())
+    if found is None:
+        return None
+    if (version := tuple(map(int, found.groups()))) < NEEDED:
+        return 'old', version
+    try:
+        plan = json.loads(call('update', '--dry-run', '--json') or '')
+    except ValueError:
+        return None
+    if not isinstance(plan, dict) or not isinstance(plan.get('changes'), list) or plan.get('failures') != []:
+        return None
+    return 'changes', len(plan['changes'])
+
+
 def old_files(root: Path) -> list[str]:
     """What is outdated in the skills that OpenSpec generated. The text of a file never reaches the message, because the
     repository can belong to another person."""
@@ -140,7 +179,15 @@ def old_files(root: Path) -> list[str]:
     needed = '.'.join(map(str, NEEDED))
     parts = [f'OpenSpec {", ".join(".".join(map(str, version)) for version in sorted(versions))} generated its files, and the '
              f'exploration needs {needed}'] if versions else []
-    return parts + ([f'no version can be read in {", ".join(unread)}, and the exploration needs {needed}'] if unread else [])
+    answer = openspec_answer(root) if unread else None
+    if unread and answer is None:
+        parts.append(f'no version can be read in {", ".join(unread)}, and the exploration needs {needed}')
+    elif answer and answer[0] == 'old':
+        parts.append(f'OpenSpec {".".join(map(str, answer[1]))} is installed, and the exploration needs {needed}')
+    elif answer and answer[1]:
+        parts.append(f'openspec update has {answer[1]} file{"s" if answer[1] != 1 else ""} to change, and the exploration '
+                     f'needs {needed}')
+    return parts
 
 
 def has_actions(root: Path) -> bool:
