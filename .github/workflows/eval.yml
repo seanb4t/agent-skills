@@ -90,9 +90,9 @@ jobs:
 
       # The action installs the tools of mise.toml at the versions of mise.lock. Claude Code is one
       # of them.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.6
+          version: 2026.12.10
           cache: false
 
       # A run starts each shell command in the OS sandbox. On Linux the sandbox needs bubblewrap and
