@@ -1,0 +1,7 @@
+schema: spec-driven-reviewed
+created: 2026-12-19
+goal: |
+  bug: The OpenSpec setup in this repository is out of date. The six openspec-* skill files under both .claude/skills/
+  and .agents/skills/ (apply-change, archive-change, explore, propose, sync-specs, update-change) carry no version, and
+  the exploration step needs 2.3.0. Update the setup now with /sb-agent-skills:openspec-review-setup? → Update now
+  fix it
