@@ -18,7 +18,11 @@ Commands:
                           with OPENSPEC_REVIEW_HINT=off. Writes no file and always exits 0.
   status [--session ID]   print one line for each outdated part of the setup of this repository: the files that
                           OpenSpec generated before 2.3.0, the user copy of the schema, the two lifecycle
-                          actions, and the skill names from before the move out of the plugin sb. Prints nothing
+                          actions, and the skill names from before the move out of the plugin sb. OpenSpec 2.1.0
+                          and later write no version into the files, so for a file with no readable version the
+                          installed `openspec` decides: its version and `openspec update --dry-run --json`, offline
+                          and within 5 seconds. Only an `openspec` in an absolute PATH entry outside the repository
+                          runs. With no answer, the file counts as outdated, and the line says why. Prints nothing
                           when each part is up to date, when the operator declined in the session ID, and with
                           OPENSPEC_REVIEW_HINT=off. Exit 0 in each case.
   rename-skills           replace the guidance entries that an older setup wrote in the openspec/config.yaml of
@@ -40,6 +44,8 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -51,6 +57,10 @@ PLUGIN = Path(__file__).resolve().parents[3]
 PLUGIN_SCHEMA = PLUGIN / 'schemas' / SCHEMA_NAME
 NEEDED = (2, 3, 0)  # the first OpenSpec whose propose command handles the create actions
 GENERATED_BY = re.compile(r'''^\s*generatedBy:\s*["']?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?!\d)''', re.M)
+CLI_VERSION = re.compile(r'(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?!\d)')
+OPENSPEC_SECONDS = 5.0  # for both calls together, so the hook keeps half of its timeout of 10 seconds
+# Telemetry, the update check of OpenSpec, and the install of a missing tool by a mise shim each use the network.
+OFFLINE = {'OPENSPEC_TELEMETRY': '0', 'DO_NOT_TRACK': '1', 'OPENSPEC_NO_UPDATE_CHECK': '1', 'MISE_NOT_FOUND_AUTO_INSTALL': '0'}
 ACTIONS = ('explore-before-create', 'explore-adopt')
 # The skills that moved from the plugin sb to this plugin. The plugin sb still owns other skills, so the prefix alone is no
 # old name.
@@ -122,7 +132,79 @@ def install_schema(home: Path, source: Path = PLUGIN_SCHEMA) -> str:
     return f'{"replaced" if replaced else "installed"}: {target}'
 
 
-def old_files(root: Path) -> list[str]:
+def find_openspec(root: Path, env: dict) -> tuple[str | None, str]:
+    """The path of the `openspec` that the check may run, or None, and the PATH for its call. Only absolute entries of the
+    PATH outside the repository count, because a relative entry resolves in the working directory, which is ROOT. The
+    repository is the nearest directory above ROOT that holds `.git`, so a ROOT in a subdirectory protects the whole
+    repository. The first `openspec` found decides: if it is in the repository, the check runs none."""
+    resolved = root.resolve()
+    inside = next((path for path in (resolved, *resolved.parents) if (path / '.git').exists()), resolved)
+    entries = [entry for entry in env.get('PATH', '').split(os.pathsep)
+               if entry and os.path.isabs(entry) and not Path(entry).resolve().is_relative_to(inside)]
+    for entry in env.get('PATH', '').split(os.pathsep):
+        candidate = Path(entry) / 'openspec'
+        if not (entry and os.path.isabs(entry) and candidate.is_file() and os.access(candidate, os.X_OK)):
+            continue
+        if entry not in entries or candidate.resolve().is_relative_to(inside):
+            return None, os.pathsep.join(entries)
+        return str(candidate), os.pathsep.join(entries)
+    return None, os.pathsep.join(entries)
+
+
+def openspec_answer(root: Path, env: dict) -> tuple[str, int | tuple[int, int, int] | str]:
+    """What the installed `openspec` says about the files of ROOT: ('old', its version) when it is older than NEEDED,
+    ('changes', n) with the number of files that `openspec update` changes, or ('none', a reason from a fixed set). Each
+    call runs offline in its own process group, and both together stop after OPENSPEC_SECONDS. Only integers and the fixed
+    reasons leave this function, because the command can be one that the repository controls."""
+    command, path = find_openspec(root, env)
+    if command is None:
+        return 'none', 'openspec was not found outside the repository'
+    deadline = time.monotonic() + OPENSPEC_SECONDS
+
+    def call(*args: str) -> tuple[str | None, str]:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return None, f'openspec did not answer in {OPENSPEC_SECONDS:g} seconds'
+        try:
+            process = subprocess.Popen([command, *args], cwd=root, env={**env, 'PATH': path, **OFFLINE}, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors='replace',
+                                       start_new_session=True)
+        except (OSError, ValueError):
+            return None, 'openspec could not start'
+        try:
+            out, _ = process.communicate(timeout=left)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (AttributeError, OSError):
+                process.kill()
+            process.wait()
+            return None, f'openspec did not answer in {OPENSPEC_SECONDS:g} seconds'
+        return (out, '') if process.returncode == 0 else (None, 'openspec failed')
+
+    unreadable = 'none', 'openspec printed an answer that the check cannot read'
+    out, reason = call('--version')
+    if out is None:
+        return 'none', reason
+    if (found := CLI_VERSION.match(out.strip())) is None:
+        return unreadable
+    if (version := tuple(map(int, found.groups()))) < NEEDED:
+        return 'old', version
+    out, reason = call('update', '--dry-run', '--json')
+    if out is None:
+        return 'none', reason
+    try:
+        plan = json.loads(out)
+    except (ValueError, RecursionError):
+        return unreadable
+    if not isinstance(plan, dict) or not isinstance(plan.get('changes'), list) or not isinstance(plan.get('failures'), list):
+        return unreadable
+    if plan['failures']:
+        return 'none', 'openspec update reports a failure'
+    return 'changes', len(plan['changes'])
+
+
+def old_files(root: Path, env: dict) -> list[str]:
     """What is outdated in the skills that OpenSpec generated. The text of a file never reaches the message, because the
     repository can belong to another person."""
     versions, unread = set(), []
@@ -140,7 +222,15 @@ def old_files(root: Path) -> list[str]:
     needed = '.'.join(map(str, NEEDED))
     parts = [f'OpenSpec {", ".join(".".join(map(str, version)) for version in sorted(versions))} generated its files, and the '
              f'exploration needs {needed}'] if versions else []
-    return parts + ([f'no version can be read in {", ".join(unread)}, and the exploration needs {needed}'] if unread else [])
+    answer = openspec_answer(root, env) if unread else None
+    if answer and answer[0] == 'none':
+        parts.append(f'no version can be read in {", ".join(unread)} ({answer[1]}), and the exploration needs {needed}')
+    elif answer and answer[0] == 'old':
+        parts.append(f'OpenSpec {".".join(map(str, answer[1]))} is installed, and the exploration needs {needed}')
+    elif answer and answer[1]:
+        parts.append(f'openspec update has {answer[1]} file{"s" if answer[1] != 1 else ""} to change, and the exploration '
+                     f'needs {needed}')
+    return parts
 
 
 def has_actions(root: Path) -> bool:
@@ -195,9 +285,9 @@ def rename_skills(root: Path) -> list[str]:
     return lines or ['present: openspec/config.yaml has no old skill name']
 
 
-def outdated(root: Path, home: Path) -> list[str]:
+def outdated(root: Path, home: Path, env: dict) -> list[str]:
     """One text for each outdated part of the setup of a repository on the reviewed schema."""
-    parts = old_files(root)
+    parts = old_files(root, env)
     copy = home / 'openspec/schemas' / SCHEMA_NAME
     if not (root / 'openspec/schemas' / SCHEMA_NAME).is_dir() and not (copy.is_dir() and same_tree(PLUGIN_SCHEMA, copy)):
         parts.append(f'the user copy of the schema {SCHEMA_NAME} is not the one of the plugin')
@@ -220,7 +310,7 @@ def setup_parts(root: Path | None, session, state: Path, env: dict) -> list[str]
     """The outdated parts that the session can ask about."""
     if env.get('OPENSPEC_REVIEW_HINT', '').lower() == 'off' or root is None or config_schema(root) != SCHEMA_NAME:
         return []
-    return [] if declined(state, session) else outdated(root, data_home(env))
+    return [] if declined(state, session) else outdated(root, data_home(env), env)
 
 
 def decline(state: Path, session: str) -> int:
