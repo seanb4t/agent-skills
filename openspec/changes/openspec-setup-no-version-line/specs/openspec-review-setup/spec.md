@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: The installed OpenSpec decides on files with no version
-If a generated `openspec-*` skill has no readable version, `status` and the hook SHALL ask the installed `openspec` command. Each call SHALL turn off the telemetry and the update check of OpenSpec, and the check SHALL wait no more than 5 seconds for both calls together. If `openspec --version` is 2.3.0 or later and `openspec update --dry-run --json` lists no change and no failure, the files SHALL count as current. In each other case, they SHALL NOT.
+If a generated `openspec-*` skill has no readable version, `status` and the hook SHALL ask the installed `openspec`, but only one from an absolute PATH entry outside the repository. Each call SHALL run offline, and the check SHALL wait no more than 5 seconds for both calls together. If `openspec --version` is 2.3.0 or later and `openspec update --dry-run --json` lists no change and no failure, the files SHALL count as current. In each other case, they SHALL NOT.
 
 #### Scenario: Current files with no version
 - **WHEN** `.claude/skills/openspec-propose/SKILL.md` has no `generatedBy` line, `openspec --version` prints `2.4.1`, the dry run prints an empty `changes` list and an empty `failures` list, and the other parts are up to date
@@ -20,11 +20,22 @@ If a generated `openspec-*` skill has no readable version, `status` and the hook
 
 #### Scenario: No answer from OpenSpec
 - **WHEN** a generated file has no `generatedBy` line, and `openspec` is not on the `PATH`, exits with a code other than 0, prints a version or JSON that the check cannot read, lists a failure, or does not answer within the 5 seconds
-- **THEN** the line of the hook names the file and says that no version can be read in it
+- **THEN** the line of the hook names the file, says that no version can be read in it, and gives the reason from a fixed set of texts
+- **AND** `status` exits 0
 
 #### Scenario: OpenSpec runs offline
 - **WHEN** the check calls `openspec`
-- **THEN** each call gets `OPENSPEC_TELEMETRY=0`, `DO_NOT_TRACK=1` and `OPENSPEC_NO_UPDATE_CHECK=1`, and runs in the repository root
+- **THEN** each call gets `OPENSPEC_TELEMETRY=0`, `DO_NOT_TRACK=1`, `OPENSPEC_NO_UPDATE_CHECK=1` and `MISE_NOT_FOUND_AUTO_INSTALL=0`, also when the session sets other values, and runs in the repository root
+
+#### Scenario: An openspec of the repository
+- **WHEN** the PATH holds a relative entry, such as `node_modules/.bin`, or an absolute entry inside the repository, and that entry holds an `openspec`
+- **THEN** the check never runs that file
+- **AND** the PATH of each call that runs holds no entry that is relative or inside the repository
+- **AND** if the first `openspec` on the PATH is inside the repository, the line says that `openspec` was not found outside the repository
+
+#### Scenario: A limit for both calls
+- **WHEN** `openspec --version` uses all of the 5 seconds
+- **THEN** the dry run does not start, and the line says that `openspec` did not answer in 5 seconds
 
 #### Scenario: Only files with a readable version
 - **WHEN** each generated file has a readable `generatedBy` line
