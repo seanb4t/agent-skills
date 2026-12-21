@@ -72,6 +72,9 @@ BRIEF = HERE.parent / 'assets/brief.md'
 STATE = Path.home() / '.local/state/agent-suite'
 # Codex item types that act on nothing outside the read-only sandbox. Any other item type fails the audit.
 CODEX_SAFE_ITEMS = {'agent_message', 'reasoning', 'command_execution', 'todo_list', 'error'}
+# The tools of a Codex `tool_call` item that act on nothing themselves: the script tool and the read of its output.
+# Any other tool fails the audit.
+CODEX_SAFE_TOOLS = {'exec', 'wait'}
 EXIT_FOR_STATUS = {'DONE': OK, 'DONE_WITH_CONCERNS': OK, 'NEEDS_CONTEXT': NEEDS_CONTEXT, 'BLOCKED': BLOCKED}
 # Marks the reader as a headless suite run, so session hooks such as the resume line stay silent.
 READER_ENV = {'AGENT_SUITE_HEADLESS': '1'}
@@ -371,7 +374,7 @@ def parse_report(text):
 def parse_codex_events(text):
     """Sum the reported usage, collect tool calls and item types, and keep the last agent message."""
     usage = {'input_tokens': 0, 'cached_input_tokens': 0, 'output_tokens': 0, 'reasoning_output_tokens': 0}
-    calls, items, messages, unparsed, turns = {}, set(), [], 0, 0
+    calls, items, tools, messages, unparsed, turns = {}, set(), set(), [], 0, 0
     diagnostics = {}
     for line in text.splitlines():
         if not line.strip():
@@ -390,6 +393,9 @@ def parse_codex_events(text):
             items.add(item['type'])
             if item['type'] == 'mcp_tool_call':
                 calls[item.get('id') or len(calls)] = (item.get('server'), item.get('tool'))
+            if item['type'] == 'tool_call':
+                tool = item.get('tool')
+                tools.add(tool if isinstance(tool, str) and tool.strip() else None)
             if item['type'] == 'agent_message' and event['type'] == 'item.completed':
                 messages.append(item.get('text', ''))
             if item['type'] == 'error':
@@ -397,7 +403,7 @@ def parse_codex_events(text):
                 if not isinstance(message, str) or not message.strip():
                     message = 'error item has no message'
                 diagnostics[item.get('id'), message] = message
-    return {'usage': usage, 'calls': list(calls.values()), 'items': items, 'turns': turns,
+    return {'usage': usage, 'calls': list(calls.values()), 'items': items, 'tools': tools, 'turns': turns,
             'last_message': messages[-1] if messages else '', 'unparsed': unparsed,
             'diagnostics': list(diagnostics.values())}
 
@@ -406,7 +412,11 @@ def audit_codex(events, web=False):
     """Name every tool call or item outside the allowlist. An event that cannot be read fails closed."""
     violations = [f'mcp call {server}/{tool}' for server, tool in events['calls']
                   if tool not in allowlist(web).get(server, ())]
-    violations += [f'item type {kind}' for kind in sorted(events['items'] - CODEX_SAFE_ITEMS - {'mcp_tool_call'})]
+    violations += [f'tool call {tool}' for tool in sorted(events['tools'] - CODEX_SAFE_TOOLS - {None})]
+    if None in events['tools']:
+        violations.append('tool call with no tool name')
+    known = CODEX_SAFE_ITEMS | {'mcp_tool_call', 'tool_call'}
+    violations += [f'item type {kind}' for kind in sorted(events['items'] - known)]
     if events['unparsed']:
         violations.append(f'{events["unparsed"]} event lines could not be read')
     if not events['turns']:

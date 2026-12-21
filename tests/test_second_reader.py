@@ -34,6 +34,21 @@ def codex_diagnostic(message=CODEX_WARNING, item_id='warning_0', event_type='ite
     return json.dumps({'type': event_type, 'item': {'id': item_id, 'type': 'error', 'message': message}}) + '\n'
 
 
+def codex_tool(*tool, item_id='tool_0', event_type='item.completed'):
+    """One event of a Codex `tool_call` item. With no argument, the item has no `tool` field."""
+    item = {'id': item_id, 'type': 'tool_call', **({'tool': tool[0]} if tool else {})}
+    return json.dumps({'type': event_type, 'item': item}) + '\n'
+
+
+def codex_script(command="/bin/zsh -lc 'nl -ba x.py'"):
+    """The events of one `exec` item of Codex around one command, as Codex CLI writes them."""
+    run = {'id': 'item_run', 'type': 'command_execution', 'command': command}
+    return (codex_tool('exec', event_type='item.started')
+            + json.dumps({'type': 'item.started', 'item': run}) + '\n'
+            + json.dumps({'type': 'item.completed', 'item': dict(run, exit_code=0, status='completed')}) + '\n'
+            + codex_tool('exec'))
+
+
 def rendered_agent():
     """The agent file of the plugin, which scripts/render_agents.py writes."""
     return AGENT_FILE.read_text()
@@ -644,6 +659,57 @@ class AuditTest(unittest.TestCase):
         self.assertIn('item type file_change', violations)
         self.assertIn('1 event lines could not be read', violations)
 
+    def test_script_tool_items_pass_the_audit(self):
+        for name, stream in (('exec', codex_script()), ('wait', codex_tool('wait'))):
+            with self.subTest(tool=name):
+                events = sr.parse_codex_events(stream + EVENTS)
+                self.assertEqual(sr.audit_codex(events), [])
+                self.assertEqual(json.loads(events['last_message']), REPORT)
+
+    def test_a_script_tool_item_hides_no_other_violation(self):
+        extra = json.dumps({'type': 'item.completed', 'item': {'id': 'x', 'type': 'file_change'}})
+        stream = codex_script() + EVENTS.replace('search_memory', 'store_memory') + extra + '\nnot json\n'
+        self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream)),
+                         ['mcp call engram/store_memory', 'item type file_change',
+                          '1 event lines could not be read'])
+        self.assertTrue(any('no turn.completed event' in v
+                            for v in sr.audit_codex(sr.parse_codex_events(codex_script()))))
+
+    def test_another_tool_item_fails_the_audit(self):
+        for name in ('image_generation', 'Exec', 'exec ', 'fs.exec', 'wait_agent'):
+            with self.subTest(tool=name):
+                events = sr.parse_codex_events(codex_script() + codex_tool(name) + EVENTS)
+                self.assertEqual(sr.audit_codex(events), [f'tool call {name}'])
+
+    def test_a_refused_tool_seen_only_on_start_fails_the_audit(self):
+        for stream, violation in ((codex_tool('sleep', event_type='item.started'), 'tool call sleep'),
+                                  (codex_tool(event_type='item.started'), 'tool call with no tool name')):
+            with self.subTest(violation=violation):
+                self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream + EVENTS)), [violation])
+
+    def test_an_item_with_two_names_fails_for_the_refused_one(self):
+        stream = codex_tool('sleep', event_type='item.started') + codex_tool('exec')
+        self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream + EVENTS)), ['tool call sleep'])
+
+    def test_a_refused_tool_is_named_beside_another_violation(self):
+        stream = codex_tool('sleep') + codex_tool(item_id='tool_1') + EVENTS.replace('search_memory', 'store_memory')
+        self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream)),
+                         ['mcp call engram/store_memory', 'tool call sleep', 'tool call with no tool name'])
+
+    def test_a_tool_item_with_no_name_fails_the_audit(self):
+        for stream in (codex_tool(), codex_tool(''), codex_tool('  '), codex_tool(None), codex_tool(42),
+                       codex_tool(['exec'])):
+            with self.subTest(event=stream):
+                self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream + EVENTS)),
+                                 ['tool call with no tool name'])
+
+    def test_a_refused_tool_is_named_one_time(self):
+        stream = (codex_tool('sleep', event_type='item.started') + codex_tool('sleep')
+                  + codex_tool('sleep', item_id='tool_1') + codex_tool('image_generation', item_id='tool_2')
+                  + codex_tool(item_id='tool_3') + codex_tool(item_id='tool_4'))
+        self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream + EVENTS)),
+                         ['tool call image_generation', 'tool call sleep', 'tool call with no tool name'])
+
 
 class WrapperHarness(unittest.TestCase):
     """Runs the wrapper end to end against the fake codex and claude in tests/fixtures/second-reader/bin."""
@@ -728,6 +794,35 @@ class CodexRunTest(WrapperHarness):
         self.assertEqual(code, sr.BLOCKED, out)
         self.assertIn('audit failed: mcp call engram/store_memory', out)
         self.assertEqual((self.directory / 'ledger.json').read_bytes(), ledger)
+
+    def test_script_tool_items_keep_the_status_and_the_ledger(self):
+        for status in ('DONE', 'DONE_WITH_CONCERNS'):
+            with self.subTest(status=status):
+                code, out = self.run_wrapper(report=dict(REPORT, status=status),
+                                             events=codex_script() + codex_tool('wait', item_id='tool_1') + EVENTS)
+                self.assertEqual(code, sr.OK, out)
+                self.assertNotIn('audit failed', out)
+                self.assertEqual(json.loads((self.directory / 'cycle-1.json').read_text())['status'], status)
+                ledger = json.loads((self.directory / 'ledger.json').read_text())
+                self.assertEqual([c['cycle'] for c in ledger['cycles']], [1])
+                self.assertEqual(list(ledger['findings']), ['SR-1'])
+
+    def test_another_tool_item_blocks_the_review_and_keeps_the_ledger(self):
+        cases = (('another tool', codex_script() + codex_tool('image_generation') + EVENTS,
+                  'audit failed: tool call image_generation'),
+                 ('a write call beside the script tool', codex_script() + EVENTS.replace('search_memory', 'store_memory'),
+                  'audit failed: mcp call engram/store_memory'))
+        for name, stream, reason in cases:
+            with self.subTest(case=name):
+                self.run_wrapper()
+                self.cli('triage', 'SR-1', 'accepted', '--evidence', 'intentional')
+                ledger = (self.directory / 'ledger.json').read_bytes()
+                Path(self.env['FAKE_CODEX_EVENTS']).write_text(stream)
+                code, out = self.cli('run', '--reader', 'codex', '--base', 'base')
+                self.assertEqual(code, sr.BLOCKED, out)
+                self.assertIn(reason, out)
+                self.assertEqual(json.loads((self.directory / 'cycle-2.json').read_text())['status'], 'BLOCKED')
+                self.assertEqual((self.directory / 'ledger.json').read_bytes(), ledger)
 
     def test_warnings_preserve_unfinished_status_and_allow_retry(self):
         for status, expected_exit in (('BLOCKED', sr.BLOCKED), ('NEEDS_CONTEXT', sr.NEEDS_CONTEXT)):
