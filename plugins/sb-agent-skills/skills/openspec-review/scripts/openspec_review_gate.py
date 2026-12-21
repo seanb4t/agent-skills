@@ -4,7 +4,7 @@
 # ///
 """PreToolUse gate on Bash: refuse an OpenSpec archive without an approving implementation review.
 
-    openspec_review_gate.py --harness claude
+    openspec_review_gate.py --harness claude|codex
 
 Reads the hook input on stdin. An archive stage runs `openspec archive` (any wrapper before it), or
 `mv` from a change directory under openspec/changes/ into openspec/changes/archive/, with both
@@ -60,6 +60,9 @@ except Exception as error:  # a broken lib or schema beside this file denies ins
 
 RG_HOOKLIB = HERE.parents[1] / 'grepping' / 'hooks' / 'rg_hooklib.py'
 ESCAPE = 'OPENSPEC_REVIEW_GATE=off'
+REVIEW_COMMAND = '/sb-agent-skills:openspec-review'
+# Codex has no review agents, so a reason that names the review command says there where the review runs.
+CODEX_NOTE = ' The review runs in Claude Code only.'
 COMMIT_REF = re.compile(r'[0-9a-fA-F]{7,64}')
 ARCHIVE_WORD = re.compile(r'(?i)\b(?:archive|mv)\b')
 GIT_VALUE_FLAGS = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'}  # as git-merge-guard's GIT_OPTS_WITH_VALUE
@@ -344,7 +347,7 @@ def stale_reason(root: Path, change: str, review: Path, recorded: object, phase:
     content_changes(). A file's reviewed content is its recorded content, else its content at the recorded `head`.
     Without CHECK, patch_changes() then drops each file that a recorded patch keeps current.
     The change's tasks.md compares as comparable_tasks() of the lib gives it. PHASE is the phase that the reason says to run again."""
-    again = f'Run /sb-agent-skills:openspec-review {change} {phase} again.'
+    again = f'Run {REVIEW_COMMAND} {change} {phase} again.'
     if not isinstance(recorded, str) or not COMMIT_REF.fullmatch(recorded):
         return f'{review} records no usable head ({recorded!r}). {again}'
     current = git(root, 'rev-parse', '--verify', 'HEAD')
@@ -510,8 +513,8 @@ def review_reason(root: Path, change: str, check: bool = False) -> str | None:
     severities = set(spec['$defs']['severity']['enum'])
     if not review.is_file():
         if check:
-            return f'{review} is missing: run /sb-agent-skills:openspec-review {change} plan first.'
-        return f'{review} is missing: run /sb-agent-skills:openspec-review <change> implementation first.'
+            return f'{review} is missing: run {REVIEW_COMMAND} {change} plan first.'
+        return f'{review} is missing: run {REVIEW_COMMAND} <change> implementation first.'
     text = review.read_text()
     front = read_frontmatter(text)
     phase = front.get('phase')
@@ -559,8 +562,8 @@ def review_reason(root: Path, change: str, check: bool = False) -> str | None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--harness', choices=('claude',), required=True)  # the Codex gate is a later change
-    parser.parse_args(argv)
+    parser.add_argument('--harness', choices=('claude', 'codex'), required=True)
+    args = parser.parse_args(argv)
     try:
         if os.environ.get('OPENSPEC_REVIEW_GATE', '').lower() == 'off':
             return 0  # the escape in the environment works before anything else can fail
@@ -575,6 +578,8 @@ def main(argv=None) -> int:
             return 0
         cwd = str(event.get('cwd') or os.getcwd())
         reason = decide(command, cwd, dict(os.environ))
+        if reason and args.harness == 'codex' and REVIEW_COMMAND in reason:
+            reason += CODEX_NOTE
     except Exception as error:  # fail closed: an error inside the decision denies
         reason = f'openspec review gate failed closed: {type(error).__name__}: {error}. Set {ESCAPE} to bypass the gate on purpose.'
     if reason:

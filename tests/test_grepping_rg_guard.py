@@ -88,6 +88,26 @@ class RgGuardTest(HookTestCase):
                 self.assertIsNone(deny_reason(result))
                 self.assertIn(expected, context(result) or "")
 
+    def test_each_answer_holds_only_the_keys_that_both_read(self) -> None:
+        for command, keys in (
+            ("rg -rn needle", {"permissionDecision", "permissionDecisionReason"}),
+            ("grep -rn needle .", {"additionalContext"}),
+        ):
+            with self.subTest(command=command):
+                answer = payload(run_hook("rg-guard", command, env=self.env))
+                self.assertEqual(set(answer), {"hookSpecificOutput"})
+                output = answer["hookSpecificOutput"]
+                self.assertEqual(set(output), {"hookEventName"} | keys)
+                self.assertEqual(output["hookEventName"], "PreToolUse")
+                self.assertEqual(output.get("permissionDecision", "deny"), "deny")
+                self.assertTrue(all(output[key].strip() for key in keys))
+
+    def test_a_command_with_nothing_to_say_prints_nothing(self) -> None:
+        for command in ("rg -n needle", "git status"):
+            with self.subTest(command=command):
+                result = run_hook("rg-guard", command, env=self.env)
+                self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+
     def test_grep_nudge_remains_available(self) -> None:
         result = run_hook("rg-guard", "cd src && grep -rn needle .", env=self.env)
         self.assertIn("Prefer rg", context(result) or "")
