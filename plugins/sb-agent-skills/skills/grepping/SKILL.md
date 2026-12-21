@@ -24,7 +24,7 @@ structural matches. This skill covers `rg` and `sg`.
 **Stance:** `rg` and `ast-grep` are the tools this plugin pushes; `grep`/`egrep`/`fgrep`/`ugrep`
 are a fallback (a box without rg, or a ugrep-only feature like fuzzy/archive search).
 Two hooks guard this skill. In Codex, a hook of a plugin runs only while the operator trusts it, and
-an update of the plugin ends that trust:
+an update of the plugin ends that trust. Codex runs no hook for text that it sends to an open shell:
 
 - **PreToolUse** (`rg-guard`), in Claude Code and in Codex: denies deterministic, always-wrong rg
   invocations and includes a corrected command. It still gives an advisory-only routing nudge when a

@@ -61,7 +61,8 @@ except Exception as error:  # a broken lib or schema beside this file denies ins
 RG_HOOKLIB = HERE.parents[1] / 'grepping' / 'hooks' / 'rg_hooklib.py'
 ESCAPE = 'OPENSPEC_REVIEW_GATE=off'
 REVIEW_COMMAND = '/sb-agent-skills:openspec-review'
-# Codex has no review agents, so a reason that names the review command says there where the review runs.
+# The agents of openspec-review have no Codex version, so in Codex a reason that names the review command also says
+# where the review runs.
 CODEX_NOTE = ' The review runs in Claude Code only.'
 COMMIT_REF = re.compile(r'[0-9a-fA-F]{7,64}')
 ARCHIVE_WORD = re.compile(r'(?i)\b(?:archive|mv)\b')

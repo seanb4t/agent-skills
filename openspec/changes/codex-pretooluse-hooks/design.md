@@ -8,7 +8,7 @@ Both scripts read `tool_name` and `tool_input.command` from the hook input on st
 
 The facts about Codex CLI come from its source at the tag `rust-v0.179.0` of the repository `openai/codex`:
 
-- Before a shell command, a hook gets `tool_name: "Bash"` and `tool_input: {"command": <one string>}` (`codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:423-424`). `exec_command` is the only shell tool of that version (`codex-rs/core/src/tools/handlers/shell_spec.rs:32`).
+- Before a shell command, a hook gets `tool_name: "Bash"` and `tool_input: {"command": <one string>}` (`codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:423-424`). `exec_command` is the only tool of that version that starts a shell command (`codex-rs/core/src/tools/handlers/shell_spec.rs:32`). The tool `write_stdin` sends text to a command that already runs, and Codex runs no hook for it (`codex-rs/core/src/tools/handlers/unified_exec/write_stdin.rs:150-155`).
 - The answer struct for this event names the keys `hookEventName`, `permissionDecision`, `permissionDecisionReason`, `updatedInput` and `additionalContext`, and it refuses each other key (`codex-rs/hooks/src/schema.rs:245-256`). The model reads a denial as `Command blocked by PreToolUse hook: {reason}` (`codex-rs/core/src/hook_runtime.rs:297`).
 - A matcher of only letters, digits, `_` and `|` is an exact compare. Each other matcher is a regular expression that is not anchored (`codex-rs/hooks/src/engine/matcher.rs:13-38`).
 - In the command of a plugin hook, Codex replaces `${CLAUDE_PLUGIN_ROOT}` with the root of the plugin (`codex-rs/hooks/src/engine/discovery.rs:332-339` and `:779-780`). The unit of `timeout` is the second (`codex-rs/hooks/src/engine/command_runner.rs:235`).
@@ -96,5 +96,7 @@ None for the repository. After the operator updates the plugin, Codex asks for t
 - What Codex does with an answer. The tests of this repository do not run Codex.
 - A Codex session where the operator does not trust the hooks of the plugin. No hook runs there.
 - A later Codex CLI that gives the shell tool another hook name, or that refuses a key that the two scripts write. The hook then does not run or fails, and the command runs.
-- A shell tool of Codex other than `exec_command`. Codex CLI 0.179.0 has no other one.
+- Text that Codex sends with `write_stdin` to a shell that already runs. Codex gives no hook event for it, so neither script sees a command in that text.
+- A command in the syntax of a shell other than bash. Both scripts read each command as bash, as they do in Claude Code.
+- A change to how the gate reads a repository. The gate runs the same code as in Claude Code, with the same limits.
 - The hint hook `nudge-rg-failure` in Codex.

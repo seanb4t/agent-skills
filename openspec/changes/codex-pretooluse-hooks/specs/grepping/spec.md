@@ -5,7 +5,7 @@ The `grepping` skill steers a session to `rg` and `ast-grep`. Its hooks stop an 
 ## ADDED Requirements
 
 ### Requirement: The rg guard runs before each shell command in Claude Code and in Codex
-The plugin's Claude Code hooks and its Codex hooks SHALL each run `rg-guard` as a `PreToolUse` hook on `Bash`, before the archive gate and with the same command line. The guard SHALL write one answer format that both read. In Codex the hook runs only while the operator trusts the hooks of the plugin.
+The plugin's Claude Code hooks and its Codex hooks SHALL each run `rg-guard` as a `PreToolUse` hook on `Bash`, before the archive gate and with the same command line. The guard SHALL write one answer format that both read. In Codex the hook runs only while the operator trusts the hooks of the plugin, and it does not run for text that Codex sends to a shell that already runs.
 
 #### Scenario: The Codex hooks
 - **WHEN** the Codex hook file of the plugin is read
