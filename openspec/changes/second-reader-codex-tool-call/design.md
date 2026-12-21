@@ -35,7 +35,7 @@ The other choice was `exec` alone. Then a run where Codex calls `wait` ends `BLO
 
 ### D2: The parse collects the tool names
 
-`parse_codex_events()` adds the key `tools` to its result: the `tool` of each `tool_call` item, from each `item.*` event. A `tool` that is missing, is empty or is not text counts as `None`. The type `tool_call` still goes into `items`, as each type does.
+`parse_codex_events()` adds the key `tools` to its result: the `tool` of each `tool_call` item, from each `item.*` event. A `tool` that is missing, is empty, holds only blanks or is not text counts as `None`. The type `tool_call` still goes into `items`, as each type does.
 
 ### D3: The audit compares the whole name
 

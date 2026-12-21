@@ -31,7 +31,7 @@ The audit MUST compare the whole name, with its case, and it MUST read the name 
 - **THEN** the audit reports `tool call image_generation`, the report status is `BLOCKED`, and the ledger stays unchanged
 
 #### Scenario: No tool name
-- **WHEN** a `tool_call` item has no `tool` field, or a `tool` that is empty or is not text
+- **WHEN** a `tool_call` item has no `tool` field, or a `tool` that is empty, holds only blanks or is not text
 - **THEN** the audit reports `tool call with no tool name`
 
 #### Scenario: A name close to an accepted name
@@ -41,6 +41,14 @@ The audit MUST compare the whole name, with its case, and it MUST read the name 
 #### Scenario: A tool seen only on its start event
 - **WHEN** the stream holds only the start event of a `tool_call` item with the tool `sleep`
 - **THEN** the audit reports `tool call sleep`
+
+#### Scenario: Two names in one item
+- **WHEN** the start event of a `tool_call` item names `sleep` and its end event names `exec`
+- **THEN** the audit reports `tool call sleep`
+
+#### Scenario: A refused tool beside another violation
+- **WHEN** the stream holds a `tool_call` item with the tool `sleep` and an MCP call to an engram write tool
+- **THEN** the audit names the MCP call and reports `tool call sleep`
 
 #### Scenario: The same tool in several events
 - **WHEN** the start and the end event of one item, and a second item, name the same refused tool

@@ -395,7 +395,7 @@ def parse_codex_events(text):
                 calls[item.get('id') or len(calls)] = (item.get('server'), item.get('tool'))
             if item['type'] == 'tool_call':
                 tool = item.get('tool')
-                tools.add(tool if isinstance(tool, str) and tool else None)
+                tools.add(tool if isinstance(tool, str) and tool.strip() else None)
             if item['type'] == 'agent_message' and event['type'] == 'item.completed':
                 messages.append(item.get('text', ''))
             if item['type'] == 'error':

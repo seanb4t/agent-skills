@@ -687,8 +687,18 @@ class AuditTest(unittest.TestCase):
             with self.subTest(violation=violation):
                 self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream + EVENTS)), [violation])
 
+    def test_an_item_with_two_names_fails_for_the_refused_one(self):
+        stream = codex_tool('sleep', event_type='item.started') + codex_tool('exec')
+        self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream + EVENTS)), ['tool call sleep'])
+
+    def test_a_refused_tool_is_named_beside_another_violation(self):
+        stream = codex_tool('sleep') + codex_tool(item_id='tool_1') + EVENTS.replace('search_memory', 'store_memory')
+        self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream)),
+                         ['mcp call engram/store_memory', 'tool call sleep', 'tool call with no tool name'])
+
     def test_a_tool_item_with_no_name_fails_the_audit(self):
-        for stream in (codex_tool(), codex_tool(''), codex_tool(None), codex_tool(42), codex_tool(['exec'])):
+        for stream in (codex_tool(), codex_tool(''), codex_tool('  '), codex_tool(None), codex_tool(42),
+                       codex_tool(['exec'])):
             with self.subTest(event=stream):
                 self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream + EVENTS)),
                                  ['tool call with no tool name'])
