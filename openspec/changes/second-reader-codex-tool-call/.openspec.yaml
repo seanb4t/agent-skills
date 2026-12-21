@@ -1,0 +1,6 @@
+schema: spec-driven-reviewed
+created: 2026-12-21
+goal: |
+  I think we have some open bugs around codex usage?
+  let's see if we can fix these, make sure that we check the latest codex cli capabilities
+  Issue #138: second_reader: the audit fails every Codex 0.179.0 run on the new tool_call item

@@ -1,0 +1,15 @@
+# Tasks
+
+## 1. The audit of tool items
+
+- [ ] 1.1 In `plugins/sb-agent-skills/skills/second-opinion/scripts/second_reader.py`, add `CODEX_SAFE_TOOLS`, collect the tool names in `parse_codex_events()` and report the refused ones in `audit_codex()`, as D1 to D4 say. Add one test for each scenario of the two requirements to `tests/test_second_reader.py`: the tests of the audit in `AuditTest`, and the scenarios that name the status, the exit code or the ledger as runs of the whole wrapper. Make sure that a test of a refused tool fails before the change to `audit_codex()`, and that each test passes after it. Verify with `mise run test tests/test_second_reader.py`. Covers: Codex script tool items pass the audit; Another Codex tool item fails the audit
+
+## 2. Integration
+
+- [ ] 2.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
+
+## Workflow follow-up
+
+- Run one review with Codex as the reader through the wrapper of the branch, and make sure that it does not end with `audit failed`.
+- Run `/sb-agent-skills:openspec-review second-reader-codex-tool-call implementation` before the pull request merges, and treat `changes-requested` as a blocker.
+- After the pull request merges, archive the change, and close issue #138.
