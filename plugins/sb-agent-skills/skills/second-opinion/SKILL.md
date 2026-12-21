@@ -11,14 +11,21 @@ call, the worktree check, the budgets and the cycle rules. This skill drives
 it and enforces nothing itself. Read `house-rules` and `evidence-contract`
 first.
 
+Set `plugin_root` to the absolute path of the plugin and `skill_dir` to the
+absolute path of this skill directory. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}`. In Codex, use the directory
+of the `SKILL.md` that Codex loaded as `skill_dir`, and go up two directories
+from it to get `plugin_root`. If Codex gives no skill path, report that it is
+missing. Use the resolved paths in each shell call.
+
 ```bash
-R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
-W=${CLAUDE_SKILL_DIR}/scripts/second_reader.py
-$R $W preflight --reader codex|claude
-$R $W run --reader codex|claude [--base origin/main | --doc PATH ...] --focus-file F [--locked L]
-$R $W triage SR-3 fixed|refuted|deferred|accepted --evidence TEXT
-$R $W show      # the ledger of this branch
-$R $W stats     # dispositions and hold rate across every ledger
+R="$plugin_root/scripts/run-script"
+W="$skill_dir/scripts/second_reader.py"
+"$R" "$W" preflight --reader codex|claude
+"$R" "$W" run --reader codex|claude [--base origin/main | --doc PATH ...] --focus-file F [--locked L]
+"$R" "$W" triage SR-3 fixed|refuted|deferred|accepted --evidence TEXT
+"$R" "$W" show      # the ledger of this branch
+"$R" "$W" stats     # dispositions and hold rate across every ledger
 ```
 
 Run every review through the wrapper. Each harness can also spawn the

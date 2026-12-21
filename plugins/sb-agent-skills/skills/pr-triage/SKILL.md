@@ -12,17 +12,24 @@ write. This skill runs them in order. Read `house-rules` and
 of the repository about review comments. Make sure that a comment is right
 before you act on it, and reply after a fix.
 
+Set `plugin_root` to the absolute path of the plugin and `skill_dir` to the
+absolute path of this skill directory. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}`. In Codex, use the directory
+of the `SKILL.md` that Codex loaded as `skill_dir`, and go up two directories
+from it to get `plugin_root`. If Codex gives no skill path, report that it is
+missing. Use the resolved paths in each shell call.
+
 ```bash
-R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
-T=${CLAUDE_SKILL_DIR}/scripts/pr_triage.py
-$R $T fetch --pr <n> [--ids <id>,<id>] [--out <file>]
-$R $T judge --items <items file> --brief <file> [--root <worktree>]
-$R $T check-citations --body-file <file> [--require]
-$R $T reply --pr <n> --item <id> --body-file <file> [--fix]
-$R $T resolve --thread <thread id>
-$R $T issue --title <title> --body-file <file> [--label <label>]...
-$R $T worktree --pr <n>
-$R $T cleanup --pr <n> --path <worktree> --start <start commit> [--published <branch>]
+R="$plugin_root/scripts/run-script"
+T="$skill_dir/scripts/pr_triage.py"
+"$R" "$T" fetch --pr <n> [--ids <id>,<id>] [--out <file>]
+"$R" "$T" judge --items <items file> --brief <file> [--root <worktree>]
+"$R" "$T" check-citations --body-file <file> [--require]
+"$R" "$T" reply --pr <n> --item <id> --body-file <file> [--fix]
+"$R" "$T" resolve --thread <thread id>
+"$R" "$T" issue --title <title> --body-file <file> [--label <label>]...
+"$R" "$T" worktree --pr <n>
+"$R" "$T" cleanup --pr <n> --path <worktree> --start <start commit> [--published <branch>]
 ```
 
 `--repo owner/name` goes before the subcommand when the pull request is not
@@ -69,7 +76,7 @@ then make the worktree:
 
 ```bash
 head=<headRefName>
-$R $T worktree --pr <n>
+"$R" "$T" worktree --pr <n>
 ```
 
 It fetches the head from `origin`. While the pull request is open, it reads
@@ -259,7 +266,7 @@ Replies post as the active gh account.
 
 ## Codex
 
-Codex's sandbox blocks the network, so each `$R $T` call asks for
+Codex's sandbox blocks the network, so each `"$R" "$T"` call asks for
 approval. Approve `fetch` and `check-citations` as reads. Run `judge` with
 escalated sandbox permissions: it starts its own read-only `codex exec`.
 `reply`, `resolve`, `issue` and `git push` write to GitHub: approve each one

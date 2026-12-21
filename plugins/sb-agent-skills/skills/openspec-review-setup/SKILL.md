@@ -20,8 +20,14 @@ rules, and both survive `openspec update`.
 Run this in each run of the skill, because the copy on the machine can be
 older than the plugin:
 
+Set `plugin_root` to the absolute path of the plugin. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}`. In Codex, start at the directory of the
+`SKILL.md` that Codex loaded and go up two directories. If Codex gives no
+skill path, report that it is missing. Use the resolved path in each shell
+call.
+
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py install-schema
+"$plugin_root/scripts/run-script" "$plugin_root/skills/openspec-review/scripts/openspec_review_setup.py" install-schema
 ```
 
 It copies the plugin's schema into the OpenSpec user directory
@@ -64,7 +70,7 @@ First run this in each run of the skill, because the review skills moved from
 the plugin `sb` to this plugin, and the file can name them by their old names:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_setup.py rename-skills
+"$plugin_root/scripts/run-script" "$plugin_root/skills/openspec-review/scripts/openspec_review_setup.py" rename-skills
 ```
 
 It replaces the guidance entries that an older setup wrote by the entries of

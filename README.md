@@ -41,11 +41,9 @@ codex plugin add sb-agent-skills@seanb4t
 ```
 
 Codex loads no agent from a plugin. To use the review agents, copy the files
-of `codex-agents/` in the installed plugin to `~/.codex/agents/`. In Codex,
-the script paths in the skill texts do not work yet. See
-[issue 8](https://github.com/seanb4t/agent-skills/issues/8). The skill
-`openspec-review` works in Claude Code only, because its review agents have no
-Codex version.
+of `codex-agents/` in the installed plugin to `~/.codex/agents/`. The shared
+skills find their scripts from the copy that Codex loads. The skills
+`explore` and `openspec-review` still require Claude Code.
 
 ### claude.ai
 

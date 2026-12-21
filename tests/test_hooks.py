@@ -131,8 +131,9 @@ class ScriptTests(unittest.TestCase):
         for text_file in [*PLUGIN.glob('skills/*/SKILL.md'), *PLUGIN.glob('agents/*.md')]:
             text = text_file.read_text()
             skill = text_file.parent.relative_to(PLUGIN)
-            found |= {f'{skill}/scripts/{name}' for name in re.findall(r'\$\{CLAUDE_SKILL_DIR\}/scripts/([\w.-]+\.py)', text)}
-            found |= set(re.findall(r'\$\{CLAUDE_PLUGIN_ROOT\}/(skills/[\w-]+/scripts/[\w.-]+\.py)', text))
+            names = re.findall(r'\$(?:skill_dir|\{CLAUDE_SKILL_DIR\})/scripts/([\w.-]+\.py)', text)
+            found.update(f'{skill}/scripts/{name}' for name in names)
+            found.update(re.findall(r'\$(?:plugin_root|\{CLAUDE_PLUGIN_ROOT\})/(skills/[\w-]+/scripts/[\w.-]+\.py)', text))
         return sorted(found)
 
     def test_each_script_that_a_hook_or_a_text_starts_holds_a_metadata_block(self):
@@ -148,7 +149,8 @@ class ScriptTests(unittest.TestCase):
             with self.subTest(text=str(text_file.relative_to(PLUGIN))):
                 self.assertNotRegex(text_file.read_text(), r'uv run (--script )?["$]')
                 # A line that starts with the path of a script starts it through its `uv run` shebang.
-                self.assertNotRegex(text_file.read_text(), r'(?m)^"?\$\{CLAUDE_(SKILL_DIR|PLUGIN_ROOT)\}/[\w/-]+\.py')
+                self.assertNotRegex(text_file.read_text(),
+                                    r'(?m)^"?\$(?:skill_dir|plugin_root|\{CLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)\})/[\w/-]+\.py')
 
     def test_the_prepare_hook_finds_each_script_that_a_hook_or_a_text_starts(self):
         prepare = load('prepare_environments', PLUGIN / PREPARE)

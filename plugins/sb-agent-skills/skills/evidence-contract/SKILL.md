@@ -92,8 +92,15 @@ stops.
 
 To check a saved report the same way:
 
+Set `plugin_root` to the absolute path of the plugin and `skill_dir` to the
+absolute path of this skill directory. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}`. In Codex, use the directory
+of the `SKILL.md` that Codex loaded as `skill_dir`, and go up two directories
+from it to get `plugin_root`. If Codex gives no skill path, report that it is
+missing. Use the resolved paths in each shell call.
+
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/evidence_gate.py check <file> --agent <name> --json
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/evidence_gate.py" check <file> --agent <name> --json
 ```
 
 It exits 0 for a valid report, 1 with the defects, and 2 when it cannot read

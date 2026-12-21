@@ -18,6 +18,13 @@ already in your context.
 
 ## Run
 
+In Codex, use the absolute path on the `Lint script:` line of the brief as
+`lint_script`. If the brief gives no path, find the loaded
+`sb-agent-skills:review-lint` skill and use
+`scripts/review_lint.py` inside its directory. If neither gives a path, report
+`BLOCKED` and name the missing script path in `notes`. In Claude Code, set
+`lint_script` to `${CLAUDE_PLUGIN_ROOT}/skills/review-lint/scripts/review_lint.py`.
+
 The brief names the base. Without one, use the default branch of origin. Lint
 from the merge base, so the lines the base gained since the branch began are
 not counted as the branch's own:
@@ -25,7 +32,7 @@ not counted as the branch's own:
 ```bash
 base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
 merge_base=$(git merge-base "$base" HEAD)
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-lint/scripts/review_lint.py" --base "$merge_base" --json
+python3 "$lint_script" --base "$merge_base" --json
 ```
 
 Run the script with `python3`, not `uv run`: it needs only the standard
