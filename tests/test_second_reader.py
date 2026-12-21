@@ -681,6 +681,12 @@ class AuditTest(unittest.TestCase):
                 events = sr.parse_codex_events(codex_script() + codex_tool(name) + EVENTS)
                 self.assertEqual(sr.audit_codex(events), [f'tool call {name}'])
 
+    def test_a_refused_tool_seen_only_on_start_fails_the_audit(self):
+        for stream, violation in ((codex_tool('sleep', event_type='item.started'), 'tool call sleep'),
+                                  (codex_tool(event_type='item.started'), 'tool call with no tool name')):
+            with self.subTest(violation=violation):
+                self.assertEqual(sr.audit_codex(sr.parse_codex_events(stream + EVENTS)), [violation])
+
     def test_a_tool_item_with_no_name_fails_the_audit(self):
         for stream in (codex_tool(), codex_tool(''), codex_tool(None), codex_tool(42), codex_tool(['exec'])):
             with self.subTest(event=stream):

@@ -22,8 +22,9 @@ All other audit, completion, and report conditions MUST still pass.
 
 ### Requirement: Another Codex tool item fails the audit
 
-IF a `tool_call` item of the Codex CLI event stream names a tool other than `exec` and `wait`, or names no tool, THEN the audit SHALL fail and name the tool.
-The audit MUST compare the whole name, with its case.
+IF a `tool_call` item of the Codex CLI event stream names a tool other than `exec` and `wait`, THEN the audit SHALL fail and report the name of the tool.
+IF a `tool_call` item names no tool, THEN the audit SHALL fail and report `tool call with no tool name`.
+The audit MUST compare the whole name, with its case, and it MUST read the name from each event of the item.
 
 #### Scenario: A tool that the audit does not know
 - **WHEN** the stream holds one completed `tool_call` item with the tool `image_generation` and a valid report
@@ -36,6 +37,10 @@ The audit MUST compare the whole name, with its case.
 #### Scenario: A name close to an accepted name
 - **WHEN** a `tool_call` item names `Exec`, `exec ` with a space after it, or `fs.exec`
 - **THEN** the audit fails and names that tool
+
+#### Scenario: A tool seen only on its start event
+- **WHEN** the stream holds only the start event of a `tool_call` item with the tool `sleep`
+- **THEN** the audit reports `tool call sleep`
 
 #### Scenario: The same tool in several events
 - **WHEN** the start and the end event of one item, and a second item, name the same refused tool

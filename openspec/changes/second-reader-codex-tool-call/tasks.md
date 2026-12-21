@@ -6,10 +6,10 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
+- [x] 2.1 Make sure that the task `check` of the repository passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 
-- Run one review with Codex as the reader through the wrapper of the branch, and make sure that it does not end with `audit failed`.
+- Run one review with Codex CLI 0.179.0 as the reader through the wrapper of the branch. Make sure that the wrapper exits zero and that the ledger holds the cycle. The wrapper keeps the raw stream only for a failed run, so the run cannot show its `tool_call` items.
 - Run `/sb-agent-skills:openspec-review second-reader-codex-tool-call implementation` before the pull request merges, and treat `changes-requested` as a blocker.
 - After the pull request merges, archive the change, and close issue #138.
