@@ -22,6 +22,23 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/grepping/hooks/rg-guard\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --script \"${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/scripts/openspec_review_gate.py\" --harness codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "matcher": "^(review-scope|review-impact|review-lint|pr-triage)$",

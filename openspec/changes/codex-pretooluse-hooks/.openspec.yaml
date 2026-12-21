@@ -1,0 +1,7 @@
+schema: spec-driven-reviewed
+created: 2026-12-21
+goal: |
+  I think we have some open bugs around codex usage?
+  let's see if we can fix these, make sure that we check the latest codex cli capabilities
+  Issue #18: No Codex hook runs rg-guard
+  Issue #127, the archive gate only: openspec-review: Codex has no review agents and no archive gate

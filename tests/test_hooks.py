@@ -36,6 +36,7 @@ EXPECTED = {
     'codex': [
         ('SessionStart', '^(startup|clear)$', [f'{RESUME} --harness codex']),
         ('SessionStart', '^(startup|resume)$', [PREPARE]),
+        ('PreToolUse', '^Bash$', [f'{SKILLS}/grepping/hooks/rg-guard', f'{REVIEW_GATE} --harness codex']),
         ('SubagentStop', f'^({GATED})$', [f'{GATE} hook --harness codex']),
     ],
 }
@@ -120,6 +121,15 @@ class HookFileTests(unittest.TestCase):
                          ['rg-guard', 'openspec_review_gate.py'])
         self.assertEqual([script_of(c).rpartition('/')[2] for c in by_matcher[('SessionStart', '^(startup|clear)$')]],
                          ['resume_line.py', 'openspec_review_setup.py'])
+
+    def test_the_shell_hooks_of_codex_are_the_shell_hooks_of_claude_code(self):
+        shell = {harness: [(matcher, found) for event, matcher, found in groups(harness)
+                           if event == 'PreToolUse' and re.search(matcher, 'Bash')] for harness in EXPECTED}
+        (_, claude), = shell['claude']
+        (matcher, codex), = shell['codex']
+        self.assertNotRegex('BashOutput', matcher)
+        self.assertEqual(codex, [command.replace('--harness claude', '--harness codex') for command in claude])
+        self.assertEqual(codex[0], claude[0])
 
 
 class ScriptTests(unittest.TestCase):

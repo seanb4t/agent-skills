@@ -23,14 +23,15 @@ structural matches. This skill covers `rg` and `sg`.
 
 **Stance:** `rg` and `ast-grep` are the tools this plugin pushes; `grep`/`egrep`/`fgrep`/`ugrep`
 are a fallback (a box without rg, or a ugrep-only feature like fuzzy/archive search).
-Two hooks guard this skill:
+Two hooks guard this skill. In Codex, a hook of a plugin runs only while the operator trusts it, and
+an update of the plugin ends that trust. Codex runs no hook for text that it sends to an open shell:
 
-- **PreToolUse** (`rg-guard`): denies deterministic, always-wrong rg invocations and includes a
-  corrected command. It still gives an advisory-only routing nudge when a grep-family tool leads
-  a command.
-- **PostToolUse** (`nudge-rg-failure`): after an `rg` command completes, detects failure patterns
-  across command segments, including string-shaped error responses and success-shaped corruption,
-  then gives the inline fix.
+- **PreToolUse** (`rg-guard`), in Claude Code and in Codex: denies deterministic, always-wrong rg
+  invocations and includes a corrected command. It still gives an advisory-only routing nudge when a
+  grep-family tool leads a command.
+- **PostToolUse** (`nudge-rg-failure`), in Claude Code only: after an `rg` command completes, detects
+  failure patterns across command segments, including string-shaped error responses and
+  success-shaped corruption, then gives the inline fix.
 
 Use `RG_GUARD_OK=1 rg ...` only as an explicit escape hatch for an intentional invocation.
 

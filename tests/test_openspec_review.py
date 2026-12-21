@@ -3116,9 +3116,9 @@ None.
 """
 
 
-def run_gate(command, cwd, **env):
+def run_gate(command, cwd, harness='claude', **env):
     event = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'tool_input': {'command': command}, 'cwd': str(cwd)}
-    return subprocess.run([sys.executable, str(GATE), '--harness', 'claude'], input=json.dumps(event),
+    return subprocess.run([sys.executable, str(GATE), '--harness', harness], input=json.dumps(event),
                           capture_output=True, text=True, env={**os.environ, 'OPENSPEC_REVIEW_GATE': '', **env}, timeout=30)
 
 
@@ -7004,6 +7004,38 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(self.decision('openspec archive alpha --yes'))
         self.assertIsNone(self.decision('mv openspec/changes/alpha openspec/changes/archive/2026-11-07-alpha'))
 
+    def test_the_gate_decides_the_same_in_codex(self):
+        self.assertIn('review.md is missing', self.decision('openspec archive alpha', harness='codex'))
+        self.assertIsNone(self.decision('git status', harness='codex'))
+        self.assertIsNone(self.decision('openspec archive alpha', harness='codex', OPENSPEC_REVIEW_GATE='off'))
+        self.write_review()
+        self.assertIsNone(self.decision('openspec archive alpha', harness='codex'))
+
+    def test_a_reason_with_the_review_command_says_in_codex_where_the_review_runs(self):
+        for name, head in (('missing', None), ('no usable head', 'none')):
+            with self.subTest(case=name):
+                if head:
+                    self.write_review(head=head)
+                claude, codex = (self.decision('openspec archive alpha', harness=harness) for harness in ('claude', 'codex'))
+                self.assertIn('/sb-agent-skills:openspec-review', claude)
+                self.assertEqual(codex, f'{claude} The review runs in Claude Code only.')
+
+    def test_a_reason_with_no_review_command_is_the_same_in_codex(self):
+        self.write_review(GOOD_REVIEW.replace('  fit: ok', '  fit: blocked'))
+        claude, codex = (self.decision('openspec archive alpha', harness=harness) for harness in ('claude', 'codex'))
+        self.assertIn('lists lens fit as blocked', claude)
+        self.assertEqual(codex, claude)
+
+    def test_a_deny_answer_holds_only_the_keys_that_both_read(self):
+        for harness in ('claude', 'codex'):
+            with self.subTest(harness=harness):
+                answer = json.loads(run_gate('openspec archive alpha', self.repo, harness=harness).stdout)
+                self.assertEqual(set(answer), {'hookSpecificOutput'})
+                output = answer['hookSpecificOutput']
+                self.assertEqual(set(output), {'hookEventName', 'permissionDecision', 'permissionDecisionReason'})
+                self.assertEqual((output['hookEventName'], output['permissionDecision']), ('PreToolUse', 'deny'))
+                self.assertTrue(output['permissionDecisionReason'].strip())
+
     def test_a_spec_edit_that_is_not_committed_is_denied(self):
         self.write_review()
         spec = self.alpha / 'specs/one/spec.md'
@@ -8041,6 +8073,8 @@ class GateTests(unittest.TestCase):
         (broken / 'openspec_review_lib.py').write_text('raise RuntimeError("broken lib")\n')
         lib_broken = subprocess.run(gate, input=payload, capture_output=True, text=True, env={**os.environ, 'OPENSPEC_REVIEW_GATE': ''}, timeout=60)
         self.assertIn('broken lib', json.loads(lib_broken.stdout)['hookSpecificOutput']['permissionDecisionReason'])
+        codex = subprocess.run([*gate[:-1], 'codex'], input=payload, capture_output=True, text=True, env={**os.environ, 'OPENSPEC_REVIEW_GATE': ''}, timeout=60)
+        self.assertEqual(codex.stdout, lib_broken.stdout, codex.stderr)
 
     def test_help_skips_its_own_stage_only_and_a_versioned_openspec_counts(self):
         self.assertIsNotNone(self.decision('openspec archive --help; openspec archive alpha --yes'))
