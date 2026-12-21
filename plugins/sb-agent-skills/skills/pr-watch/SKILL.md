@@ -9,8 +9,15 @@ description: Follow one pull request from inside the session until it merges, cl
 The session reads the lines and acts. Read `house-rules` and
 `evidence-contract` first.
 
+Set `plugin_root` to the absolute path of the plugin and `skill_dir` to the
+absolute path of this skill directory. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}`. In Codex, use the directory
+of the `SKILL.md` that Codex loaded as `skill_dir`, and go up two directories
+from it to get `plugin_root`. If Codex gives no skill path, report that it is
+missing. Use the resolved paths in each shell call.
+
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/pr_watch.py --repo <owner/name> --pr <n> --deadline 25m
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/pr_watch.py" --repo <owner/name> --pr <n> --deadline 25m
 ```
 
 `--repo` and `--pr` default to the current repository and branch.

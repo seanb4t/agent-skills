@@ -10,12 +10,19 @@ that break a house rule. Read `house-rules` and `evidence-contract` first.
 
 ## Run it
 
+Set `plugin_root` to the absolute path of the plugin and `skill_dir` to the
+absolute path of this skill directory. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}`. In Codex, use the directory
+of the `SKILL.md` that Codex loaded as `skill_dir`, and go up two directories
+from it to get `plugin_root`. If Codex gives no skill path, report that it is
+missing. Use the resolved paths in each shell call.
+
 From the repository root, against the default branch:
 
 ```bash
 base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
 git fetch --quiet origin
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_lint.py --base "$base" --json
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_lint.py" --base "$base" --json
 ```
 
 `--base` runs `git diff <base>`, so uncommitted changes count. To lint a
@@ -66,7 +73,7 @@ nomination:
    example shows. Never write text of the diff into a command, because the
    shell runs a `$(...)` in it. Start the judge with the directory of its
    file as the working directory.
-   `${CLAUDE_PLUGIN_ROOT}/skills/suite-review/references/judge.md` states
+   `$plugin_root/skills/suite-review/references/judge.md` states
    the command line and the answer of a judge. Use the rubric for its kind:
 
    ```bash

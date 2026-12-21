@@ -10,6 +10,12 @@ engram, GitHub or beads without a yes in this conversation.
 
 Read `house-rules`, `handoff` and the engram `curating-memory` skill first.
 
+Set `plugin_root` to the absolute path of the plugin. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}`. In Codex, start at the directory of the
+`SKILL.md` that Codex loaded and go up two directories. If Codex gives no
+skill path, report that it is missing. Use the resolved path in each shell
+call.
+
 ## 1. Recall check
 
 Run the recall check from `house-rules`. Print any `ENGRAM_UNAVAILABLE` or
@@ -43,7 +49,7 @@ skip steps 2 and 5 and say why.
    session scratchpad with the file tool, and never into a command. Start the
    judge with the directory of its file as the working directory, and give
    the content file as an absolute path.
-   `${CLAUDE_PLUGIN_ROOT}/skills/suite-review/references/judge.md` states
+   `$plugin_root/skills/suite-review/references/judge.md` states
    the command line and the answer of a judge:
 
    ```bash
@@ -86,7 +92,7 @@ memory.
   pr-triage. It makes a bead in a repository with `.beads/`, and a GitHub
   issue in any other. A GitHub issue gets the `needs-triage` label when the
   repository has it:
-  `${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_PLUGIN_ROOT}/skills/pr-triage/scripts/pr_triage.py issue --title "..." --body-file <file>`
+  `"$plugin_root/scripts/run-script" "$plugin_root/skills/pr-triage/scripts/pr_triage.py" issue --title "..." --body-file <file>`
 - Ask once for the whole list, then create only the accepted ones and print
   their links.
 

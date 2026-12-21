@@ -9,12 +9,19 @@ description: Review the current branch with every agent-suite lane that applies 
 lint step, the merge and the post. This skill runs the lanes between them.
 Read `house-rules` and `evidence-contract` first, and run the recall check.
 
+Set `plugin_root` to the absolute path of the plugin and `skill_dir` to the
+absolute path of this skill directory. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}`. In Codex, use the directory
+of the `SKILL.md` that Codex loaded as `skill_dir`, and go up two directories
+from it to get `plugin_root`. If Codex gives no skill path, report that it is
+missing. Use the resolved paths in each shell call.
+
 ```bash
-R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
-S=${CLAUDE_SKILL_DIR}/scripts/suite_review.py
-$R $S plan --base <ref> [--security] [--no-judge] [--second-reader] --json
-$R $S merge <run dir>
-$R $S post <report.md> --pr <n> [--as-active]
+R="$plugin_root/scripts/run-script"
+S="$skill_dir/scripts/suite_review.py"
+"$R" "$S" plan --base <ref> [--security] [--no-judge] [--second-reader] --json
+"$R" "$S" merge <run dir>
+"$R" "$S" post <report.md> --pr <n> [--as-active]
 ```
 
 ## 1. Plan
@@ -22,7 +29,7 @@ $R $S post <report.md> --pr <n> [--as-active]
 ```bash
 base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
 git fetch --quiet origin
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py plan --base "$base" --json
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/suite_review.py" plan --base "$base" --json
 ```
 
 - Pass `--security` when the operator asks for a security review.
@@ -91,7 +98,7 @@ its report is in `$RUN/lint.txt`, and you start no lint agent.
 - `security`: spawn `sb-agent-skills:fable-security-reviewer`. The target is this branch's
   diff before merge. Give it the trigger's reason and the file classes.
 - When the session cannot spawn another suite agent, run that lane inline. Read the
-  body of `${CLAUDE_PLUGIN_ROOT}/agents/<agent>.md`, follow it yourself, and add
+  body of `$plugin_root/agents/<agent>.md`, follow it yourself, and add
   `<lane> ran inline` to the report notes.
 - When the lanes are done, write `$RUN/tokens.json`: one JSON object with the
   name of each lane and its tokens, for example
@@ -104,7 +111,10 @@ its report is in `$RUN/lint.txt`, and you start no lint agent.
 
 - `lint`, `scope`, `impact`: for each lane with an `agent` in the plan, spawn
   `review-lint`, `review-scope` or `review-impact` from `~/.codex/agents/`.
-  The evidence gate hook checks each one when it stops. When a spawn fails,
+  Give the lint role `Lint script: <absolute path>` in its brief. Use the
+  path `$plugin_root/skills/review-lint/scripts/review_lint.py` with the
+  resolved plugin root. Give the same path to the inline lint lane.
+  The evidence gate hook checks each agent when it stops. When a spawn fails,
   run the lane inline from the agent's `developer_instructions` and say so in
   the notes.
 - `quality`: run the plan's `codex` command (`codex review --base <base>`)
@@ -145,7 +155,7 @@ Markdown and saves the JSON as `cycle-<n>.json` in the review directory under
 ## 5. Merge
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py merge "$RUN"
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/suite_review.py" merge "$RUN"
 ```
 
 It prints the overall status and the paths of the JSON and Markdown reports
@@ -163,7 +173,7 @@ arms a pull request, use it now. Otherwise the operator merges. Then run
 ## 6. Post, only when the operator asks
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/suite_review.py post <report.md> --pr <n>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/suite_review.py" post <report.md> --pr <n>
 ```
 
 - It posts the Markdown report as one PR comment from the account that

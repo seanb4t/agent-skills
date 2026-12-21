@@ -43,10 +43,18 @@ You MAY set:
 
 ## Gateway Script
 
-All operations MUST use the gateway script:
+Set `plugin_root` to the absolute path of the plugin and `skill_dir` to the
+absolute path of this skill directory. In Claude Code, use
+`${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}`. In Codex, use the directory
+of the `SKILL.md` that Codex loaded as `skill_dir`, and go up two directories
+from it to get `plugin_root`. If Codex gives no skill path, report that it is
+missing. In Claude Code, write the resolved paths directly in the tool call
+so that the command can match the allowed tools.
+
+Use the gateway script for all operations:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py <command>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" <command>
 ```
 
 This skill allows only the commands that read. The `tool` command can call
@@ -62,7 +70,7 @@ the operator agrees to that call.
 You MUST use `run-details` for completed runs:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py run-details <run-id>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" run-details <run-id>
 ```
 
 This command:
@@ -105,10 +113,10 @@ You MUST use `watch-run` for in-progress runs:
 
 ```bash
 # Watch specific run
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py watch-run <run-id>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" watch-run <run-id>
 
 # Watch latest run for a workspace
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py watch-run --workspace <workspace-name>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" watch-run --workspace <workspace-name>
 ```
 
 This command:
@@ -139,13 +147,13 @@ You MUST use `list-runs`:
 
 ```bash
 # List recent runs (default: 10 most recent)
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py list-runs <workspace-name>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" list-runs <workspace-name>
 
 # More results
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py list-runs <workspace-name> --limit 20
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" list-runs <workspace-name> --limit 20
 
 # Filter by status
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py list-runs <workspace-name> --status errored
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" list-runs <workspace-name> --status errored
 ```
 
 This returns:
@@ -178,10 +186,10 @@ You MUST use `workspace-status`:
 
 ```bash
 # List all workspaces
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py workspace-status
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" workspace-status
 
 # Detailed view of specific workspace
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py workspace-status <workspace-name>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" workspace-status <workspace-name>
 ```
 
 Without a workspace name, this shows:
@@ -217,10 +225,10 @@ You MUST use `run-outputs`:
 
 ```bash
 # From specific run
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py run-outputs <run-id>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" run-outputs <run-id>
 
 # From latest successful apply in workspace
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py run-outputs --workspace <workspace-name>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" run-outputs --workspace <workspace-name>
 ```
 
 This command:
@@ -248,29 +256,29 @@ You MUST use `provider-docs`:
 
 ```bash
 # Provider overview
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py provider-docs <provider-name>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" provider-docs <provider-name>
 
 # Specific resource documentation
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py provider-docs <provider-name> --resource <resource-type>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" provider-docs <provider-name> --resource <resource-type>
 
 # Data source documentation
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py provider-docs <provider-name> --data-source <data-source-type>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" provider-docs <provider-name> --data-source <data-source-type>
 
 # List all resources for a provider
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py provider-docs <provider-name> --list-resources
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" provider-docs <provider-name> --list-resources
 ```
 
 Examples:
 
 ```bash
 # AWS Lambda function resource docs
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py provider-docs aws --resource lambda_function
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" provider-docs aws --resource lambda_function
 
 # AWS AMI data source docs
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py provider-docs aws --data-source ami
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" provider-docs aws --data-source ami
 
 # See all AWS resources
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py provider-docs aws --list-resources
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" provider-docs aws --list-resources
 ```
 
 This returns:
@@ -287,20 +295,20 @@ You MUST use `list-providers`:
 
 ```bash
 # Search by keyword
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py list-providers --search <keyword>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" list-providers --search <keyword>
 
 # List by namespace
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py list-providers --namespace <namespace>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" list-providers --namespace <namespace>
 ```
 
 Examples:
 
 ```bash
 # Find cloud providers
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py list-providers --search cloud
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" list-providers --search cloud
 
 # All Cloudflare providers
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py list-providers --namespace cloudflare
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" list-providers --namespace cloudflare
 ```
 
 ## Output Formats
@@ -319,10 +327,10 @@ When you need to understand available MCP tools:
 
 ```bash
 # List all tools
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py list-tools
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" list-tools
 
 # Get tool schema and parameters
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/terraform_mcp.py describe <tool-name>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/terraform_mcp.py" describe <tool-name>
 ```
 
 You SHOULD use this when:
