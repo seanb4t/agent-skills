@@ -13,7 +13,7 @@ Every agent file that the plugin holds for Claude Code or Codex SHALL come from 
 - **THEN** each rendered agent file names an entry in `agents/agents.yaml`, and no entry lacks a rendered file
 
 ### Requirement: Both files carry the same name, description and body
-Some agents exist for both Claude Code (CLI and desktop) and Codex (CLI and desktop). For each of them, `scripts/render_agents.py` SHALL write the same `name`, `description` and body text into both files.
+For each agent that runs in both Claude Code and Codex, the generator SHALL write the same name, description and instructions into both files. For a reviewer with a shared body, the instructions SHALL include the shared text, the turn limit and the stop turn. In Codex these numbers guide the reviewer. Only Claude Code gets a `maxTurns` setting.
 
 #### Scenario: Rendered pair matches
 - **WHEN** `scripts/render_agents.py` runs
@@ -22,6 +22,16 @@ Some agents exist for both Claude Code (CLI and desktop) and Codex (CLI and desk
 #### Scenario: A description changes in one place
 - **WHEN** the description of `review-scope` changes in `agents/agents.yaml` and `scripts/render_agents.py` runs
 - **THEN** both rendered `review-scope` files carry the new description
+
+#### Scenario: A shared reviewer saves progress on the same turns
+- **WHEN** the generator renders `osr-verify` with a limit of 60 turns
+- **THEN** both bodies give a limit of 60 and a stop turn of 45
+- **AND** the Codex file has no `maxTurns` key
+
+#### Scenario: The limit changes
+- **WHEN** the limit of that entry changes to 90
+- **THEN** both bodies give a limit of 90 and a stop turn of 75
+- **AND** an agent without shared text still gets no stop turn
 
 ### Requirement: Settings that one agent cannot express stay in that agent's block
 The Claude Code block SHALL hold the model, the effort, the tool allowlist, the preloaded skills, the turn limit and the color. The Codex block SHALL hold the model, the reasoning effort, the sandbox mode and the feature switches. A setting in one block SHALL NOT appear in the other rendered file.
