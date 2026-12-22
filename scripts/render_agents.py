@@ -68,6 +68,17 @@ def load(data=DATA, bodies=BODIES):
     return agents
 
 
+def instructions(entry):
+    body = entry['body_text']
+    if 'shared_text' not in entry:
+        return body
+    body = body.removesuffix('\n') + '\n' + entry['shared_text'].removesuffix('\n')
+    if 'maxTurns' in entry.get('claude', {}):
+        turns = int(entry['claude']['maxTurns'])
+        body += f'\n\nYour turn limit is {turns}. Your stop turn is {turns - STOP_MARGIN}.'
+    return body + '\n'
+
+
 def claude_file(name, entry):
     """Return the text of the Claude Code agent file of the agent NAME."""
     block = entry['claude']
@@ -84,13 +95,7 @@ def claude_file(name, entry):
             lines.append(f'{key}: {str(value).lower()}')
         else:
             lines.append(f'{key}: {value}')
-    lines += ['---', '', entry['body_text'].removesuffix('\n')]
-    if 'shared_text' in entry:
-        lines.append(entry['shared_text'].removesuffix('\n'))
-        if 'maxTurns' in block:
-            turns = int(block['maxTurns'])
-            lines += ['', f'Your turn limit is {turns}. Your stop turn is {turns - STOP_MARGIN}.']
-    return '\n'.join(lines) + '\n'
+    return '\n'.join([*lines, '---', '', instructions(entry)])
 
 
 def codex_file(name, entry):
@@ -98,7 +103,7 @@ def codex_file(name, entry):
     block = entry['codex']
     lines = [f'name = {text(name)}', f'description = {text(entry["description"])}']
     lines += [f'{key} = {text(block[key])}' for key in CODEX_KEYS[:3] if key in block]
-    lines.append(f'developer_instructions = {text(entry["body_text"] + entry.get("shared_text", ""))}')
+    lines.append(f'developer_instructions = {text(instructions(entry))}')
     if 'features' in block:
         lines += ['', '[features]', *(f'{key} = {str(bool(value)).lower()}' for key, value in block['features'].items())]
     return '\n'.join(lines) + '\n'

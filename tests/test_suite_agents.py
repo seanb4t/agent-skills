@@ -183,7 +183,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
     def test_osr_plan_fit(self):
         text = self.plan_body('osr-plan-fit')
         self.assertIn('Check `## Reuse` of `design.md`', text)
-        self.assertIn('references/fit-lens.md` first', text)
+        self.assertIn('`fit rulebook:` line first', text)
         self.assertIn('Each `duplication` finding carries a `collapse` object', text)
         self.assertIn('Your id prefix is `pfi`', text)
         rulebook = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review/references/fit-lens.md').read_text()

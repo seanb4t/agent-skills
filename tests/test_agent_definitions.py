@@ -43,7 +43,7 @@ class DataTests(unittest.TestCase):
     def test_the_numbers_of_agent_files(self):
         entries = agents()
         self.assertEqual((sum('claude' in entry for entry in entries.values()),
-                          sum('codex' in entry for entry in entries.values())), (13, 6))
+                          sum('codex' in entry for entry in entries.values())), (13, 10))
 
     def test_a_key_that_the_generator_does_not_know_is_refused(self):
         for block in ('claude', 'codex'):
@@ -97,6 +97,22 @@ class GeneratedFileTests(unittest.TestCase):
                 self.assertEqual((front['name'], other['name']), (name, name))
                 self.assertEqual((front['description'], other['description']), (entry['description'],) * 2)
                 self.assertEqual(body.rstrip('\n'), other['developer_instructions'].rstrip('\n'))
+
+    def test_codex_reviewers_share_the_turn_budget(self):
+        entries = render.load()
+        roles = {'osr-plan-approach', 'osr-plan-fit', 'osr-plan-edges', 'osr-verify'}
+        self.assertEqual({p.stem for p in render.CODEX_DIR.glob('osr-*.toml')}, roles)
+        for name in roles:
+            role = codex(name)
+            self.assertEqual((role['model'], role['model_reasoning_effort']), ('gpt-6.2-sol', 'medium'))
+            self.assertNotIn('sandbox_mode', role)
+            for turns in (60, 90):
+                entry = entries[name]
+                entry['claude']['maxTurns'] = turns
+                body = tomllib.loads(render.codex_file(name, entry))['developer_instructions']
+                self.assertEqual(body, render.claude_file(name, entry).split('---\n\n', 1)[1])
+                self.assertTrue(body.endswith(f'Your turn limit is {turns}. Your stop turn is {turns - 15}.\n'))
+        self.assertEqual(codex('review-scope')['developer_instructions'], entries['review-scope']['body_text'])
 
     def test_each_file_holds_only_its_own_settings(self):
         for name, entry in agents().items():

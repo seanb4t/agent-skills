@@ -2,8 +2,8 @@
 
 ## 1. Generate and register the reviewers
 
-- [ ] 1.1 Add the four Codex entries in `agents/agents.yaml`. Share the final turn sentence in `scripts/render_agents.py`. Adapt the common body and fit instructions for both products, then run `mise run render`. Update the inventory and paired output tests in `tests/test_agent_definitions.py`. Make sure that the four names, models, effort, body equality, limits of 60 and 90, missing Codex sandbox override and unchanged output for agents without shared text pass. Verify with `mise run test tests/test_agent_definitions.py`. Covers: Both files carry the same name, description and body; Each lens argues one case; The plan agents have fixed models and tools
-- [ ] 1.2 Document `CODEX_HOME`, registration and refresh of just the four roles. Make sure that a user can locate the installed files, preserve local edits, copy the roles and start a fresh session. Verify by a read of `README.md`: the user can register the four roles, run a review from Codex and tell which skill still needs Claude Code. Covers: none
+- [x] 1.1 Add the four Codex entries in `agents/agents.yaml`. Share the final turn sentence in `scripts/render_agents.py`. Adapt the common body and fit instructions for both products, then run `mise run render`. Update the inventory and paired output tests in `tests/test_agent_definitions.py`. Make sure that the four names, models, effort, body equality, limits of 60 and 90, missing Codex sandbox override and unchanged output for agents without shared text pass. Verify with `mise run test tests/test_agent_definitions.py`. Covers: Both files carry the same name, description and body; Each lens argues one case; The plan agents have fixed models and tools
+- [x] 1.2 Document `CODEX_HOME`, registration and refresh of just the four roles. Make sure that a user can locate the installed files, preserve local edits, copy the roles and start a fresh session. Verify by a read of `README.md`: the user can register the four roles, run a review from Codex and tell which skill still needs Claude Code. Covers: none
 
 ## 2. Prepare and protect the round
 
