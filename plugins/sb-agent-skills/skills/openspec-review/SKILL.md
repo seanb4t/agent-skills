@@ -14,8 +14,15 @@ If the `house-rules` skill is present, run its recall check first and
 print any `ENGRAM_UNAVAILABLE` banner. Without it, say that the recall
 step was skipped and go on.
 
-The scripts live under `${CLAUDE_SKILL_DIR}/scripts/`.
-Run each one with `${CLAUDE_PLUGIN_ROOT}/scripts/run-script <path>`.
+Set `skill_dir` to the absolute directory of this skill and `plugin_root`
+to the absolute plugin directory. In Claude Code use `${CLAUDE_SKILL_DIR}`
+and `${CLAUDE_PLUGIN_ROOT}`. In Codex use the directory of the loaded
+`SKILL.md` and go up two directories for the plugin. Stop if the path is
+unknown. Use the resolved paths in each shell call from the repository root.
+Run each script through `"$plugin_root/scripts/run-script"`. If the launcher
+cannot lock the uv cache, use a private writable `UV_CACHE_DIR` outside
+the checkout for all calls. Prepare that cache separately if necessary.
+Never elevate the directory probe or a reviewer.
 
 ## Lifecycle
 
@@ -62,7 +69,7 @@ it. Otherwise ask.
 Use the phase from the arguments. Without one, run:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py phase --base <default-branch> --repo-root <repository root>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" phase --base <default-branch> --repo-root <repository root>
 ```
 
 If the diff from the default branch touches a path outside `openspec/`,
@@ -72,7 +79,17 @@ change and the phase in one line.
 ## 2. Prepare the handoff directory
 
 Set `head` to `git rev-parse HEAD`. Set `round` to the `round` of the
-change's `review.md` plus one, or 1 without that file or that key. Create
+change's `review.md` plus one, or 1 without that file or that key.
+In Codex run the following command with normal session permissions. Use
+its output as the handoff directory for this round. It creates a fresh
+private directory outside the checkout and tests writing and removing a
+file. Stop on failure. Keep this directory for any repair in this round.
+
+```bash
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/codex_review.py" prepare
+```
+
+In Claude Code create
 `<scratchpad>/handoff/review-<change>-<phase>-r<round>/`. The scratchpad
 is the session scratchpad directory, else `${TMPDIR:-/tmp}/openspec-review/`.
 Each round has its own directory, so an agent finds no envelope of an
@@ -107,7 +124,7 @@ step.
 After the prompt files exist, run the prior step:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py prior --change-root <change root> --handoff <handoff-dir> \
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" prior --change-root <change root> --handoff <handoff-dir> \
   --phase <phase> --head <sha> --repo-root <repository root> --base <default-branch>
 ```
 
@@ -188,7 +205,7 @@ Then write `diff-files.txt` and `diff-hunks.txt` after the prior step, with
 the same arguments:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py files --change-root <change root> \
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" files --change-root <change root> \
   --phase <phase> --head <sha> --repo-root <repository root> --base <default-branch> --handoff <handoff-dir>
 ```
 
@@ -245,13 +262,38 @@ come from its `later_rounds` object, by phase: no agent in a plan check,
 and `osr-verify` alone in an implementation retry or narrow round.
 Read both objects. This file does not repeat them.
 
-Start the agents of the round in one message, as `sb-agent-skills:osr-<name>`. In the
-implementation phase the prior step prints one `verify batch <k>:` line per
+In Codex, after the prior step, file list and controller tests, run this
+once just before dispatch. Use the phase and kind that the prior step gave.
+
+```bash
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/codex_review.py" start "<handoff-dir>" --phase <phase> --kind <kind>
+```
+
+It checks the required personal roles, refuses a duplicate in the project
+and saves the checkout state. Keep the digest it prints in the controller
+session. Never take a digest from a reviewer or a handoff file. Stop on
+failure. Never overwrite a registration. Report model and effort warnings.
+Use the bare names `osr-plan-approach`, `osr-plan-fit`, `osr-plan-edges`
+and `osr-verify` in Codex. The reviewers inherit your permissions.
+In Claude Code start the agents in one message as `sb-agent-skills:osr-<name>`.
+
+In the implementation phase the prior step prints one `verify batch <k>:` line per
 batch. With more than one batch, it replaces `prompts/osr-verify.txt` with
 `prompts/osr-verify-<k>.txt`, one per batch, and keeps the original as
-`prompts/osr-verify.base`. Then start one `sb-agent-skills:osr-verify` for each
+`prompts/osr-verify.base`. In Claude Code start one `sb-agent-skills:osr-verify` for each
 `prompts/osr-verify-<k>.txt`, in the same message, each with the text of
-its file. Each prompt holds exactly these lines, and nothing else:
+its file. In Codex start only as many roles as there are free slots. Queue
+the rest in order. When a role ends, release its slot and start the next
+one. Send each reviewer only its own prompt file's contents. Require one
+numbered report per batch. After all reviewers finish and after any repair,
+run the comparison below before any more tests or a merge. On a difference
+or read error, report it and stop. Never restore files.
+
+```bash
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/codex_review.py" compare "<handoff-dir>" --digest "<digest>"
+```
+
+Each prompt holds exactly these lines, and nothing else:
 
 ```
 phase: <plan|implementation>
@@ -261,6 +303,7 @@ handoff directory: <absolute handoff directory>
 head: <sha>
 diff-files.txt: <absolute path>
 now: <RFC 3339 UTC, from `date -u +%Y-%m-%dT%H:%M:%SZ`>
+fit rulebook: <absolute path of $skill_dir/references/fit-lens.md for osr-plan-fit only>
 fit rules: <absolute path of the repository rows, when config.yaml context names them>
 kind: <pass|retry|narrow, added by the prior command>
 The change artifacts are uncommitted: read them with the Read tool, not git show.
@@ -275,7 +318,8 @@ instructions: <absolute path of the instructions directory, added by the prior c
 prior: <absolute path of prior.json, added by the prior command>
 ```
 
-Write the lines up to `fit rules`. The prior command adds the other
+Write the lines up to `fit rules`. The prior step refuses a fit prompt
+without an absolute `fit rulebook:` path to a file. It adds the other
 lines, and only the ones that apply. If the repository's
 `openspec/config.yaml` `context` has no library rows, drop the
 `fit rules` line. No artifact text and no diff text go in a prompt.
@@ -284,24 +328,25 @@ An agent has no clock, and it copies the value into `generated_at`.
 
 An agent type registers at session start. If the agent files were applied
 after this session started, the type is not registered. Stop and ask the
-operator to start a new session: a general-purpose agent has the `Bash`
-tool, and the tool grant is what keeps a reviewer from running tests.
+operator to start a new session. Stop on a dispatch failure or an ambiguous
+registration. Never substitute a general-purpose agent.
 
 ### A deep pass
 
 Run a deep pass only when the operator gives `--deep`. Without it, start no
 `sb-agent-skills:second-opinion` run. A deep pass belongs to a pass, never to a check, a
 retry or a narrow round, and starts after the agents of the pass, once their envelopes pass
-step 4. It is one read-only `sb-agent-skills:second-opinion` cycle on Codex, a model
-family other than the phase agents':
+step 4. It is one read-only `sb-agent-skills:second-opinion` cycle. In Claude Code set
+`harness=claude` and `reader=codex`. In Codex set `harness=codex` and
+`reader=claude`. Use only the other model family.
 
 ```bash
-R=${CLAUDE_PLUGIN_ROOT}/scripts/run-script
-W=${CLAUDE_PLUGIN_ROOT}/skills/second-opinion/scripts/second_reader.py
-$R $W preflight --reader codex
-$R $W run --reader codex --focus-file <handoff-dir>/deep-focus.md \
+R="$plugin_root/scripts/run-script"
+W="$plugin_root/skills/second-opinion/scripts/second_reader.py"
+"$R" "$W" preflight --reader "$reader"
+"$R" "$W" run --reader "$reader" --focus-file <handoff-dir>/deep-focus.md \
   --doc <artifact> ...            # the plan phase: each artifact of the change
-$R $W run --reader codex --focus-file <handoff-dir>/deep-focus.md \
+"$R" "$W" run --reader "$reader" --focus-file <handoff-dir>/deep-focus.md \
   --base <default-branch>         # the implementation phase: the diff
 ```
 
@@ -320,13 +365,13 @@ The last line of the run names the cycle directory. Turn its report into
 an envelope:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py deep <cycle dir>/cycle-<n>.json \
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" deep <cycle dir>/cycle-<n>.json --harness "$harness" \
   --handoff <handoff-dir> --change-root <change root> --phase <phase> --head <sha> --repo-root <repository root>
 ```
 
 It writes `osr-second-opinion.json` under the rules of the phase agents,
-and puts what those rules leave out in its notes. It refuses a report of a
-Claude reader and a cycle that did not finish. When the run or the command
+and puts what those rules leave out in its notes. It refuses an incomplete
+cycle or a reader or model outside the expected family. When the run or the command
 fails, tell the operator in one line and merge without the deep pass. Then
 check the envelope in step 4 like the others. A second deep pass on the
 same branch is the next `sb-agent-skills:second-opinion` cycle, which first asks for the
@@ -338,10 +383,22 @@ For each agent of the round, run the checker on its envelope. A verify
 batch `k` wrote `osr-verify-<k>.json`, so run it on each of those files:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/handoff_check.py <handoff-dir>/osr-<lens>.json --change-root <change root>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/handoff_check.py" "<handoff-dir>/osr-<lens>.json" --change-root "<change root>" \
+  --expect-change "<change>" --expect-phase <phase> --expect-head <sha> --prior "<handoff-dir>/prior.json"
 ```
 
-The hand-back gate of the plugin already ran the same checker on each
+In Codex derive every expected path from the prompt and its batch number.
+Never trust a returned path or transcript. Exit 3 means an unreadable prior
+record. Stop and correct the controller input. For exit 1 or 2, including
+a missing file, give that role its assignment and checker diagnostics once.
+Compare the checkout again and repeat the check. If it still fails, stop
+without merging or writing a review. Do not restart a reviewer for a
+failed second opinion. Follow the deep pass failure rule instead.
+A valid partial report needs no repair.
+After all numbered reports pass, move a stray `osr-verify.json` outside
+the handoff directory to another private directory for inspection.
+
+In Claude Code the hand-back gate of the plugin already ran the same checker on each
 envelope at hand-back. It sent an agent with a failing envelope back once.
 It reads the phase, the change root and the head from
 `prompts/<agent>.txt`, which the prior step made sure of.
@@ -366,14 +423,16 @@ same head, then merge the new envelope, which replaces the round. If a
 operator. The same holds for the last retry: if its only open `blocker` rows are
 `ctl-ungraded` rows, the merge does not escalate.
 
-If one fails, restart that agent once with the checker output appended
+In Claude Code, if one fails, restart that agent once with the checker output appended
 to its prompt. If it fails again, leave the envelope out. The merge then
 refuses, and that refusal is the review's result.
 
 The merge also refuses an `ok` `osr-verify` envelope that grades no entry for
 a requirement it should grade, or in a retry or a narrow round grades one it
 should not: every ADDED and MODIFIED requirement in a pass, and the
-`retry requirements` in the other two. After this refusal, restart the agent once with one more prompt line:
+`retry requirements` in the other two. After this refusal, restart the agent once with one more prompt line.
+In Codex stop if the agent already used its one repair.
+
 `The merge refused your requirements entries. Grade each requirement your
 instructions name, and no other.` Never append the refusal text, because it
 holds requirement headings. Then repeat steps 4 and 5 for the new envelope. A
@@ -416,8 +475,13 @@ You are the only test runner. No agent runs a test.
 
 ## 6. Merge and report
 
+In Codex, if reviewers ran, chain the final comparison and the merge in
+one shell command. In Claude Code and in a round without agents, omit the
+first line and run the merge alone. Quote each path when you substitute it.
+
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py merge <handoff-dir> \
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/codex_review.py" compare "<handoff-dir>" --digest "<digest>" && \
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" merge <handoff-dir> \
   --change-root <change root> --phase <phase> --head <sha> --repo-root <repository root> \
   --base <default-branch> --runs <handoff-dir>/verification-runs.txt
 ```
@@ -499,7 +563,7 @@ A CI job or a person can ask whether the review record of one change is
 current, outside a session:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/openspec_review_check.py <change> [--repo-root <repository root>]
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/openspec_review_check.py" <change> [--repo-root <repository root>]
 ```
 
 It prints one line. Exit 0 means that the record is current, or that the
@@ -534,7 +598,7 @@ recommended action, fix, log or none. Name the rule that gave the action.
 `decide` prints both for every open row:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py decide --change-root <change root>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" decide --change-root <change root>
 ```
 
 | severity | recommendation |
@@ -562,7 +626,7 @@ yourself.
 When the operator changes a recommendation, record that row by hand:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage <R-id>... <disposition> --change-root <change root> --repo-root <repository root> \
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" triage <R-id>... <disposition> --change-root <change root> --repo-root <repository root> \
   [--evidence <R-id>] [--reason <text>] [--ticket gh|beads|none]
 ```
 
@@ -586,7 +650,7 @@ The rows with the action fix wait for their fix commits.
 After the author commits the fix of a row, record it:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage <R-id>... fixed --evidence <commit> --change-root <change root> --repo-root <repository root>
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" triage <R-id>... fixed --evidence <commit> --change-root <change root> --repo-root <repository root>
 ```
 
 Run it only after the fix commit exists, because `--evidence` must name
@@ -595,7 +659,7 @@ that commit. One command records every row that one commit fixes.
 Then log the rest with one command, with no operator step for each row:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py triage --defer-open --ticket gh|beads --change-root <change root> --repo-root <repository root> [--reason <text>]
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" triage --defer-open --ticket gh|beads --change-root <change root> --repo-root <repository root> [--reason <text>]
 ```
 
 `--defer-open` gives `deferred` to every open row that `decide` logs, and
@@ -629,7 +693,7 @@ change owes its proof, and the archive gate asks for it. When `review.md` has a
 3. Record the runs:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/run-script ${CLAUDE_SKILL_DIR}/scripts/review_merge.py proof --change-root <change root> \
+"$plugin_root/scripts/run-script" "$skill_dir/scripts/review_merge.py" proof --change-root <change root> \
   --repo-root <repository root> --runs <runs file>
 ```
 

@@ -878,7 +878,7 @@ class AgentContractTests(unittest.TestCase):
         self.assertIn('## 9. After the merge', skill)
         step = skill.split('## 9. After the merge')[1]
         self.assertIn('git fetch origin', step)
-        self.assertIn('review_merge.py proof --change-root', step)
+        self.assertIn('review_merge.py" proof --change-root', step)
         self.assertIn('tests for the change itself', step)
 
     def test_the_guidance_places_the_review_before_the_merge(self):
@@ -911,7 +911,7 @@ class AgentContractTests(unittest.TestCase):
         skill = (SCRIPTS.parent / 'SKILL.md').read_text()
         flat = ' '.join(skill.split())
         self.assertIn('`diff-files.txt` lists the files that differ from the merge base with the default branch.', flat)
-        self.assertLess(skill.index('review_merge.py prior'), skill.index('review_merge.py files'))
+        self.assertLess(skill.index('review_merge.py" prior'), skill.index('review_merge.py" files'))
         self.assertIn('--handoff <handoff-dir>', flat)
 
     def test_the_skill_names_the_gate_and_keeps_the_checker_step(self):
@@ -924,9 +924,8 @@ class AgentContractTests(unittest.TestCase):
         skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
         deep = skill.split('### A deep pass', 1)[1].split('## 4.', 1)[0]
         self.assertIn('Run a deep pass only when the operator gives `--deep`. Without it, start no `sb-agent-skills:second-opinion` run.', deep)
-        self.assertIn('run --reader codex', deep)
-        self.assertNotIn('--reader claude', deep)
-        self.assertIn('review_merge.py deep <cycle dir>/cycle-<n>.json', deep)
+        self.assertIn('run --reader "$reader"', deep)
+        self.assertIn('review_merge.py" deep <cycle dir>/cycle-<n>.json', deep)
         self.assertIn('at most 10 findings', deep)
 
     def common(self):
@@ -3209,7 +3208,8 @@ class RoundsBase(MergeBase):
         (self.handoff / 'prompts').mkdir(exist_ok=True)
         for agent in agents:
             (self.handoff / 'prompts' / f'{agent}.txt').write_text(
-                f'agent: {agent}\nphase: plan\nchange root: {self.change}\nhead: {HEAD}\n')
+                f'agent: {agent}\nphase: plan\nchange root: {self.change}\nhead: {HEAD}\n'
+                + (f'fit rulebook: {SCRIPTS.parent}/references/fit-lens.md\n' if agent == 'osr-plan-fit' else ''))
 
     def prompt_lines(self, key):
         """The lines of each prompt file that start with `key:`."""
@@ -4684,6 +4684,26 @@ class VerifyTests(VerifyBase):
         self.batch_envelope(head, 1, [grade()], list(MATRIX))
         self.refused(self.batch_merge(head), 'verify batch 2 has no envelope osr-verify-2.json')
         self.assertFalse((self.change / 'review.md').exists())
+
+    def test_no_unnumbered_substitute_after_a_failed_repair(self):
+        head = self.batched()
+        self.write(envelope('verify', 'implementation', head=head))
+        self.refused(self.batch_merge(head), 'verify batch 1 has no envelope')
+        self.assertFalse((self.change / 'review.md').exists())
+
+    def test_repaired_batch_and_valid_partial(self):
+        head = self.batched()
+        path = self.handoff / 'osr-verify-1.json'
+        expected = ('--expect-change', self.change.name, '--expect-phase', 'implementation',
+                    '--expect-head', head, '--prior', str(self.handoff / 'prior.json'))
+        self.batch_envelope(HEAD, 1, [grade()], list(MATRIX))
+        self.assertEqual(run_check(path, self.change, *expected).returncode, 1)
+        self.batch_envelope(head, 1, [grade()], list(MATRIX), status='partial', gaps=['one file unread'])
+        self.ok(run_check(path, self.change, *expected))
+        self.batch_envelope(head, 2, [grade(requirement=self.HELP)], [self.HELP_ROW])
+        self.ok(self.batch_merge(head))
+        self.assertEqual(self.front()['lenses']['verify'], 'partial')
+        self.assertNotEqual(self.front()['verdict'], 'approve')
 
     def test_extra_batch_envelope(self):
         head = self.batched()
@@ -7011,14 +7031,15 @@ class GateTests(unittest.TestCase):
         self.write_review()
         self.assertIsNone(self.decision('openspec archive alpha', harness='codex'))
 
-    def test_a_reason_with_the_review_command_says_in_codex_where_the_review_runs(self):
+    def test_a_reason_with_the_review_command_is_the_same_in_codex(self):
         for name, head in (('missing', None), ('no usable head', 'none')):
             with self.subTest(case=name):
                 if head:
                     self.write_review(head=head)
                 claude, codex = (self.decision('openspec archive alpha', harness=harness) for harness in ('claude', 'codex'))
                 self.assertIn('/sb-agent-skills:openspec-review', claude)
-                self.assertEqual(codex, f'{claude} The review runs in Claude Code only.')
+                self.assertEqual(codex, claude)
+                self.assertNotIn('Claude Code only', codex)
 
     def test_a_reason_with_no_review_command_is_the_same_in_codex(self):
         self.write_review(GOOD_REVIEW.replace('  fit: ok', '  fit: blocked'))
@@ -7094,6 +7115,7 @@ class GateTests(unittest.TestCase):
         for command in ('openspec archive alpha', 'mv openspec/changes/alpha openspec/changes/archive/2026-11-07-alpha'):
             with self.subTest(command):
                 reason = self.decision(command)
+                self.assertEqual(reason, self.decision(command, harness='codex'))
                 for part in (self.head, current, 'head', 'src/tool.py', 'OPENSPEC_REVIEW_GATE=off', 'openspec-review alpha implementation'):
                     self.assertIn(part, reason)
         self.assertIsNone(self.decision('openspec archive alpha', OPENSPEC_REVIEW_GATE='off'))
@@ -8463,7 +8485,12 @@ class CodexReviewTests(unittest.TestCase):
 
     def start(self, **kwargs):
         self.directory = Path(tempfile.mkdtemp(dir=self.root))
-        return self.cli('start', self.directory, '--phase', 'implementation', '--kind', 'pass', **kwargs)
+        result = self.cli('start', self.directory, '--phase', 'implementation', '--kind', 'pass', **kwargs)
+        self.digest = result.stdout.strip()
+        return result
+
+    def compare(self, code=0):
+        return self.cli('compare', self.directory, '--digest', self.digest, code=code)
 
     def test_preflight_refuses_invalid_inputs(self):
         original = self.source.read_text()
@@ -8497,21 +8524,39 @@ class CodexReviewTests(unittest.TestCase):
         self.start(CODEX_HOME='', HOME=str(self.root))
         with mock.patch.dict(os.environ, {'HOME': str(self.root)}):
             os.environ.pop('CODEX_HOME', None)
-            load('codex_review', SCRIPTS / 'codex_review.py').registrations('implementation', 'pass')
+            load('codex_review', SCRIPTS / 'codex_review.py').registrations(self.repo, 'implementation', 'pass')
+
+    def test_project_duplicate_and_unsafe_handoff(self):
+        other = self.repo / '.codex/agents/custom.toml'
+        other.parent.mkdir(parents=True)
+        shutil.copyfile(self.source, other)
+        self.assertIn(str(other), self.start(code=2).stderr)
+        other.unlink()
+        self.start()
+        snapshot = self.directory / 'checkout.json'
+        snapshot.write_text(snapshot.read_text() + ' ')
+        self.assertIn('snapshot changed', self.compare(code=2).stderr)
+        for directory in (self.root / 'link', self.repo, self.directory):
+            if directory.name == 'link':
+                directory.symlink_to(self.directory)
+            elif directory == self.directory:
+                directory.chmod(0o755)
+            result = self.cli('compare', directory, '--digest', self.digest, code=2)
+            self.assertIn('private handoff', result.stderr)
 
     def test_dirty_checkout_changes(self):
         for path in (self.tracked, self.repo / 'new file'):
             path.write_text('first')
             self.start()
-            self.cli('compare', self.directory)
+            self.compare()
             path.write_text('second')
-            self.assertIn('checkout changed', self.cli('compare', self.directory, code=2).stderr)
+            self.assertIn('checkout changed', self.compare(code=2).stderr)
             self.assertEqual(path.read_text(), 'second')
         self.start()
         git_commit(self.repo, 'new head')
-        self.assertIn('HEAD moved', self.cli('compare', self.directory, code=2).stderr)
+        self.assertIn('HEAD moved', self.compare(code=2).stderr)
         (self.repo / '.git').rename(self.root / 'git')
-        self.assertIn('git rev-parse', self.cli('compare', self.directory, code=2).stderr)
+        self.assertIn('git rev-parse', self.compare(code=2).stderr)
 
     def test_unreadable_file_and_invalid_snapshots(self):
         self.start()
@@ -8520,7 +8565,7 @@ class CodexReviewTests(unittest.TestCase):
         for content in (None, '[', '{}', 'null'):
             if content:
                 path.write_text(content)
-            self.assertIn(str(path), self.cli('compare', self.directory, code=2).stderr)
+            self.assertIn(str(path), self.compare(code=2).stderr)
         unreadable = self.repo / 'unreadable'
         unreadable.write_text('data')
         unreadable.chmod(0)
@@ -8575,6 +8620,16 @@ class PromptFileTests(RoundsBase):
         self.refused(result, *words)
         self.assertFalse((self.handoff / 'prior.json').exists())
         self.assertFalse((self.handoff / 'spec-check.txt').exists())
+
+    def test_fit_needs_an_absolute_rulebook_file(self):
+        for value in (None, '', 'relative.md', str(self.tmp / 'absent'), str(self.tmp)):
+            with self.subTest(value=value):
+                self.prompts(*PLAN_AGENTS)
+                self.drop_line('osr-plan-fit.txt', 'fit rulebook')
+                path = self.prompt('osr-plan-fit.txt')
+                if value is not None:
+                    path.write_text(path.read_text() + f'fit rulebook: {value}\n')
+                self.refused_prior(self.prior(), 'osr-plan-fit.txt needs a fit rulebook')
 
     def test_another_name_is_refused_until_the_session_corrects_it(self):
         self.prompts(*PLAN_AGENTS)
@@ -8819,8 +8874,9 @@ class DeepTests(RoundsBase):
         return {'id': f'SR-{n}', 'severity': severity, 'confidence': confidence, 'path': path, 'line': line,
                 'claim': f'claim {n}', 'evidence': f'evidence {n}', 'refute': 'none found', 'fix': f'fix {n}'}
 
-    def deep(self, report, phase='plan'):
-        return self.cli('deep', str(report), '--handoff', str(self.handoff), '--change-root', str(self.change), '--phase',
+    def deep(self, report, phase='plan', harness=None):
+        options = ['--harness', harness] if harness else []
+        return self.cli('deep', str(report), *options, '--handoff', str(self.handoff), '--change-root', str(self.change), '--phase',
                         phase, '--head', HEAD, '--repo-root', str(self.repo))
 
     def envelope(self):
@@ -8887,12 +8943,18 @@ class DeepTests(RoundsBase):
         self.assertEqual(self.front()['lenses']['second-opinion'], 'partial')
 
     def test_deep_other_family(self):
-        for reader, model, words in (('claude', 'claude-opus-5-5', 'the family of the phase agents'),
-                                     ('codex', 'claude-sonnet-5-5', 'run second_reader.py with --reader codex')):
-            with self.subTest(reader=reader, model=model):
-                self.refused(self.deep(self.report(self.sr(1, 'major', 'tool/version.py', 12), reader=reader, model=model)),
-                             words)
-                self.assertFalse((self.handoff / 'osr-second-opinion.json').exists())
+        target = self.handoff / 'osr-second-opinion.json'
+        for harness, other, model, conflict in [('claude', 'codex', 'gpt-6.2-sol', 'sonnet'),
+                                                ('codex', 'claude', 'opus', 'gpt-6')]:
+            for reader, name in [(other, conflict), (harness, model), ('unknown', model), (other, 'unknown')]:
+                with self.subTest(harness=harness, reader=reader, model=name):
+                    self.refused(self.deep(self.report(reader=reader, model=name), harness=harness), f'--reader {other}')
+                    self.assertFalse(target.exists())
+            self.refused(self.deep(self.report(reader=other, model=model, status='BLOCKED'), harness=harness), 'ended BLOCKED')
+            self.assertFalse(target.exists())
+            self.ok(self.deep(self.report(reader=other, model=model), harness=harness))
+            self.assertEqual(self.envelope()['agent'], 'osr-second-opinion')
+            target.unlink()
         for status in ('BLOCKED', 'NEEDS_CONTEXT'):
             with self.subTest(status=status):
                 self.refused(self.deep(self.report(status=status)), f'ended {status}', 'runs without the deep pass')

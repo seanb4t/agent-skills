@@ -66,8 +66,10 @@ TOML files to the same directory for the other review skills.
 
 Start a new Codex session. Run `$sb-agent-skills:openspec-review <change> plan`
 or replace `plan` with `implementation`. The reviewers need permission to
-write temporary reports. They inherit your session's access. The `explore`
-skill still requires Claude Code.
+write temporary reports. They inherit your session's access. Review only
+trusted projects. The checkout comparison cannot protect Git metadata,
+ignored files or files outside the repository. The `explore` skill still
+requires Claude Code.
 
 ### claude.ai
 

@@ -5,13 +5,17 @@
 """Prepare a private Codex review directory, check registrations and guard the checkout."""
 
 import argparse
+import hashlib
 import json
+import os
 from pathlib import Path
+import stat
+import subprocess
 import sys
 import tempfile
 import tomllib
 
-from openspec_review_lib import HERE, SUITE_REVIEW, handoff_schema, load_module
+from openspec_review_lib import HERE, SUITE_REVIEW, git_top, handoff_schema, load_module, shown
 from review_merge import round_agents
 
 ROLES = HERE.parents[2] / 'codex-agents'
@@ -38,7 +42,7 @@ def role(path):
     return tomllib.loads(path.read_text(encoding='utf-8'))
 
 
-def registrations(phase, kind):
+def registrations(repo, phase, kind):
     required = {f'osr-{lens}' for lens in round_agents(handoff_schema(), phase, kind)}
     if not required:
         return
@@ -60,36 +64,43 @@ def registrations(phase, kind):
             raise ValueError(f'{name}: {error}. Back up local edits, copy {source} to {target} and start a new session.') from None
         if overrides:
             print(f"warning: {name} overrides {', '.join(overrides)}", file=sys.stderr)
-    for path in agents.iterdir():
-        if path.suffix != '.toml' or path.stem in required:
+    for directory in (agents, repo / '.codex/agents'):
+        if not directory.exists():
             continue
-        try:
-            name = role(path).get('name')
-        except ValueError:
-            continue  # A malformed TOML file cannot register another name.
-        if isinstance(name, str) and name in required:
-            raise ValueError(f'{name}: duplicate registration in {path} and {agents / (name + ".toml")}. Keep one and restart.')
+        for path in directory.iterdir():
+            if path.suffix != '.toml' or (directory == agents and path.stem in required):
+                continue
+            try:
+                name = role(path).get('name')
+            except ValueError:
+                continue  # A malformed TOML file cannot register another name.
+            if isinstance(name, str) and name in required:
+                raise ValueError(f'{name}: duplicate registration in {path} and {agents / (name + ".toml")}. Keep one and restart.')
 
 
-def checkout(repo, directory, start):
+def checkout(repo, directory, digest):
+    info = directory.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
+            or directory.resolve().is_relative_to(repo)):
+        raise ValueError(f'expected a private handoff outside the checkout: {directory}')
     suite = load_module('suite_review', SUITE_REVIEW)
     path = directory / 'checkout.json'
     try:
         state = suite.worktree_state(repo, strict=True)
     except suite.Failure as error:
         raise ValueError(f'{repo}: {error}') from None
-    if start:
-        with path.open('x') as output:
-            json.dump(state, output)
+    if digest is None:
+        data = json.dumps(state).encode()
+        with path.open('xb') as output:
+            output.write(data)
+        print(hashlib.sha256(data).hexdigest())
         return
-    try:
-        before = json.loads(path.read_text())
-        if not isinstance(before, dict) or before.keys() != state.keys() or any(
-                type(before[key]) is not type(value) for key, value in state.items()):
-            raise ValueError('invalid snapshot fields')
-        changes = suite.worktree_changes(before, state)
-    except (TypeError, ValueError) as error:
-        raise ValueError(f'invalid checkout snapshot {path}: {error}') from None
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError(f'not a regular snapshot: {path}')
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f'checkout snapshot changed: {path}')
+    changes = suite.worktree_changes(json.loads(data), state)
     if changes:
         raise ValueError('checkout changed: ' + ', '.join(changes))
 
@@ -100,20 +111,22 @@ def main():
     commands.add_parser('prepare')
     start = commands.add_parser('start')
     start.add_argument('directory', type=Path)
-    commands.add_parser('compare').add_argument('directory', type=Path)
+    compare = commands.add_parser('compare')
+    compare.add_argument('directory', type=Path)
+    compare.add_argument('--digest', required=True)
     start.add_argument('--phase', required=True, choices=('plan', 'implementation'))
     start.add_argument('--kind', required=True, choices=('pass', 'check', 'retry', 'narrow'))
-    repo = Path.cwd().resolve()
     args = parser.parse_args()
     try:
+        repo = git_top(Path.cwd())
         if args.command == 'prepare':
             print(prepare(repo))
             return
         if args.command == 'start':
-            registrations(args.phase, args.kind)
-        checkout(repo, args.directory, args.command == 'start')
-    except (ValueError, OSError) as error:
-        parser.error(str(error))
+            registrations(repo, args.phase, args.kind)
+        checkout(repo, args.directory, getattr(args, 'digest', None))
+    except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+        parser.error(shown(str(error)))
 
 
 if __name__ == '__main__':

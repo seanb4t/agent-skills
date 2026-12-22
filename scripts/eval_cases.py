@@ -27,6 +27,7 @@ DEPENDS = {
                  f'{PLUGIN}schemas/spec-driven-reviewed/templates/explore.md', 'tests/fixtures/evals/bin/explore_fixture.py',
                  'tests/fixtures/evals/bin/explore_season_log.py',
                  'tests/fixtures/evals/bin/osr_verify_fixture.py'),
+    'osr-controller-': (f'{PLUGIN}skills/openspec-review/', f'{PLUGIN}codex-agents/osr-'),
     'osr-plan-approach-': (f'{PLUGIN}agents/osr-plan-approach.md', f'{PLUGIN}skills/openspec-review/scripts/',
                            f'{PLUGIN}skills/explore/scripts/explore_record.py',
                            'tests/fixtures/evals/bin/osr_plan_fixture.py', 'tests/fixtures/evals/bin/osr_verify_fixture.py'),

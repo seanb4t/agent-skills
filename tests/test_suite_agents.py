@@ -342,7 +342,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
                     '| `suggestion` | log, into the review\'s one follow-up issue |', '| `note` | none |'):
             self.assertIn(row, section)
         self.assertIn('recommended action, fix, log or none. Name the rule that gave the action.', section)
-        self.assertIn('review_merge.py decide --change-root', section)
+        self.assertIn('review_merge.py" decide --change-root', section)
         self.assertIn('Only a `blocker` fix leads to a new pass.', section)
         self.assertIn('Run no triage command before the operator answers.', section)
         self.assertIn('A flag never changes a severity, a scope or the verdict.', section)
