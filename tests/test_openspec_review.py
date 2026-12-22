@@ -8435,6 +8435,124 @@ if __name__ == '__main__':
 
 
 @unittest.skipUnless(shutil.which('uv'), 'uv is required')
+class CodexReviewTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix='review with spaces ')
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.repo = self.root / 'repo'
+        self.repo.mkdir()
+        self.home = self.root / 'personal'
+        git_run(self.repo, 'init', '-q')
+        self.tracked = self.repo / 'tracked'
+        self.tracked.write_text('initial')
+        git_commit(self.repo, 'initial')
+        self.roles = self.home / 'agents'
+        self.roles.mkdir(parents=True)
+        self.target = self.roles / 'osr-verify.toml'
+        self.source = SCRIPTS.parents[2] / 'codex-agents' / self.target.name
+        shutil.copyfile(self.source, self.target)
+
+    def cli(self, *args, code=0, **env):
+        result = subprocess.run([sys.executable, str(SCRIPTS / 'codex_review.py'), *args], cwd=self.repo,
+                                env={**os.environ, 'CODEX_HOME': str(self.home), 'TMPDIR': str(self.root), **env},
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        return result
+
+    def start(self, **kwargs):
+        self.directory = Path(tempfile.mkdtemp(dir=self.root))
+        return self.cli('start', self.directory, '--phase', 'implementation', '--kind', 'pass', **kwargs)
+
+    def test_preflight_refuses_invalid_inputs(self):
+        original = self.source.read_text()
+        for content in (None, '[', 'name = "wrong"', original + '\nsandbox_mode = "read-only"\n',
+                        original.replace('medium', 'unknown'), original.replace('gpt-6.2-sol', ''),
+                        original.replace('developer_instructions', 'old_instructions'), 'unreadable'):
+            with self.subTest(content=str(content)[:20]):
+                self.target.unlink(missing_ok=True)
+                if content is not None:
+                    self.target.write_text(content)
+                if content == 'unreadable':
+                    self.target.chmod(0)
+                result = self.start(code=2)
+                for word in ('osr-verify', str(self.source), str(self.target), 'copy'):
+                    self.assertIn(word, result.stderr)
+        self.cli('start', self.directory, '--phase', 'plan', '--kind', 'check')
+
+    def test_home_overrides_and_duplicates(self):
+        self.assertEqual(self.start().stderr, '')
+        for key, value in [('gpt-6.2-sol', 'another-model'), ('medium', 'high')]:
+            self.target.write_text(self.source.read_text().replace(key, value))
+            before = self.target.read_bytes()
+            self.assertIn('warning: osr-verify', self.start().stderr)
+            self.assertEqual(self.target.read_bytes(), before)
+        duplicate = self.roles / 'other.toml'
+        duplicate.write_text(self.source.read_text())
+        self.assertIn(str(duplicate), self.start(code=2).stderr)
+        self.home.rename(self.root / '.codex')
+        duplicate = self.root / '.codex/agents/other.toml'
+        duplicate.unlink()
+        self.start(CODEX_HOME='', HOME=str(self.root))
+        with mock.patch.dict(os.environ, {'HOME': str(self.root)}):
+            os.environ.pop('CODEX_HOME', None)
+            load('codex_review', SCRIPTS / 'codex_review.py').registrations('implementation', 'pass')
+
+    def test_dirty_checkout_changes(self):
+        for path in (self.tracked, self.repo / 'new file'):
+            path.write_text('first')
+            self.start()
+            self.cli('compare', self.directory)
+            path.write_text('second')
+            self.assertIn('checkout changed', self.cli('compare', self.directory, code=2).stderr)
+            self.assertEqual(path.read_text(), 'second')
+        self.start()
+        git_commit(self.repo, 'new head')
+        self.assertIn('HEAD moved', self.cli('compare', self.directory, code=2).stderr)
+        (self.repo / '.git').rename(self.root / 'git')
+        self.assertIn('git rev-parse', self.cli('compare', self.directory, code=2).stderr)
+
+    def test_unreadable_file_and_invalid_snapshots(self):
+        self.start()
+        path = self.directory / 'checkout.json'
+        path.unlink()
+        for content in (None, '[', '{}', 'null'):
+            if content:
+                path.write_text(content)
+            self.assertIn(str(path), self.cli('compare', self.directory, code=2).stderr)
+        unreadable = self.repo / 'unreadable'
+        unreadable.write_text('data')
+        unreadable.chmod(0)
+        self.assertIn(str(unreadable), self.start(code=2).stderr)
+
+    def test_fresh_private_directory(self):
+        old = os.umask(0)
+        try:
+            first = Path(self.cli('prepare').stdout.strip())
+        finally:
+            os.umask(old)
+        self.assertEqual(first.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(first.parent, self.root)
+        (first / 'osr-verify.json').write_text('old')
+        second = Path(self.cli('prepare').stdout.strip())
+        self.assertNotEqual(first, second)
+        self.assertEqual(list(second.iterdir()), [])
+        self.assertIn(str(self.repo), self.cli('prepare', code=2, TMPDIR=str(self.repo)).stderr)
+
+    def test_directory_errors_name_the_path(self):
+        helper = load('codex_review', SCRIPTS / 'codex_review.py')
+        for fault in ('create', 'write', 'remove'):
+            with self.subTest(fault=fault), mock.patch.object(tempfile, 'gettempdir', return_value=str(self.root)), \
+                    mock.patch.object(tempfile, 'NamedTemporaryFile') as probe, mock.patch.object(tempfile, 'mkdtemp') as create:
+                create.return_value = str(self.root)
+                op = {'create': create, 'write': probe.return_value.__enter__.return_value.write,
+                      'remove': probe.return_value.__exit__}[fault]
+                op.side_effect = PermissionError('denied')
+                with self.assertRaisesRegex(OSError, str(self.root)):
+                    helper.prepare(self.repo)
+
+
 class PromptFileTests(RoundsBase):
     """The prior step refuses a round whose agents lack a prompt file that the hand-back gate can read."""
 

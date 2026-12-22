@@ -697,7 +697,7 @@ def estimate(lane):
     return sum(ESTIMATE[agent] for agent in agents if agent)
 
 
-def worktree_state(root):
+def worktree_state(root, *, strict=False):
     """HEAD, the porcelain status, and content hashes of the diff and of each untracked file."""
     head = git(root, 'rev-parse', 'HEAD').strip()
     entries = sorted(e for e in git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all').split('\0') if e)
@@ -708,8 +708,17 @@ def worktree_state(root):
         if entry.startswith('?? '):
             path = Path(root) / entry[3:]
             try:
-                untracked[entry[3:]] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ''
+                if path.is_symlink():
+                    untracked[entry[3:]] = hashlib.sha256(os.readlink(os.fsencode(path))).hexdigest()
+                elif path.is_file():
+                    untracked[entry[3:]] = hashlib.sha256(path.read_bytes()).hexdigest()
+                elif strict and not path.is_dir():
+                    raise Failure(f'cannot read untracked file {path}')
+                else:
+                    untracked[entry[3:]] = ''
             except OSError as error:
+                if strict:
+                    raise Failure(f'cannot read untracked file {path}: {error}') from None
                 untracked[entry[3:]] = f'unreadable: {type(error).__name__}'
     return {'head': head, 'entries': entries, 'diff': diff, 'untracked': untracked}
 
