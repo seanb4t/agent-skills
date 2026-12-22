@@ -61,6 +61,10 @@ it.
 - After a change to `[tools]` in `mise.toml`, run
   `mise lock --platform linux-x64,linux-arm64,macos-arm64`. Commit
   `mise.lock` and `.mise/locks/` with it.
+- Renovate runs `mise lock` when it updates a tool. If the dashboard reports
+  a lock error, compare the worker's mise version with `constraints.mise` in
+  `renovate.json`. A worker with `binarySource=global` uses its installed
+  binary and ignores that constraint. It must support lockfile format 5.
 - The version of `hk` is in `mise.toml` and in two lines of `hk.pkl`. Change
   them together.
 - The OpenSpec schema `spec-driven-reviewed` is not in `openspec/`. It comes
