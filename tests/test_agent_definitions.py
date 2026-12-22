@@ -41,9 +41,21 @@ class DataTests(unittest.TestCase):
                     self.assertTrue((BODIES / entry['shared']).is_file())
 
     def test_the_numbers_of_agent_files(self):
-        entries = agents()
-        self.assertEqual((sum('claude' in entry for entry in entries.values()),
-                          sum('codex' in entry for entry in entries.values())), (13, 10))
+        shared = {'devops-code-reviewer', 'osr-plan-approach', 'osr-plan-edges', 'osr-plan-fit', 'osr-verify',
+                  'pr-triage', 'review-impact', 'review-lint', 'review-scope', 'second-reader'}
+        claude_only = {'explore-arbiter', 'explore-debater', 'fable-security-reviewer'}
+        expected = {render.CLAUDE_DIR / f'{name}.md' for name in shared | claude_only}
+        expected.update(render.CODEX_DIR / f'{name}.toml' for name in shared)
+        self.assertEqual(set(render.expected(render.load())), expected)
+
+    def test_one_description_change_reaches_both_files(self):
+        data = agents()
+        description = 'Compare the changed files with the requested scope.'
+        data['review-scope']['description'] = description
+        files = render.expected(self.load(data))
+        front = files[render.CLAUDE_DIR / 'review-scope.md'].split('---\n', 2)[1]
+        self.assertEqual(yaml.safe_load(front)['description'], description)
+        self.assertEqual(tomllib.loads(files[render.CODEX_DIR / 'review-scope.toml'])['description'], description)
 
     def test_a_key_that_the_generator_does_not_know_is_refused(self):
         for block in ('claude', 'codex'):

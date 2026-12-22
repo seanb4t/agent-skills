@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -78,6 +79,26 @@ def registrations(repo, phase, kind):
                 raise ValueError(f'{name}: duplicate registration in {path} and {agents / (name + ".toml")}. Keep one and restart.')
 
 
+def baseline(data, path):
+    try:
+        state = json.loads(data)
+    except (ValueError, RecursionError) as error:
+        raise ValueError(f'invalid checkout snapshot {path}: {error}') from None
+    if (not isinstance(state, dict)
+            or set(state) != {'head', 'diff', 'staged', 'entries', 'untracked'}
+            or not all(isinstance(state[key], str) for key in ('head', 'diff', 'staged'))
+            or not re.fullmatch('[0-9a-f]{40}([0-9a-f]{24})?', state['head'])
+            or not all(re.fullmatch('[0-9a-f]{64}', state[key]) for key in ('diff', 'staged'))
+            or not isinstance(state['entries'], list)
+            or not all(isinstance(entry, str) for entry in state['entries'])
+            or not isinstance(state['untracked'], dict)
+            or not all(isinstance(value, str) and re.fullmatch('([0-9a-f]{64})?', value)
+                       for value in state['untracked'].values())
+            or set(state['untracked']) != {e[3:] for e in state['entries'] if e.startswith('?? ')}):
+        raise ValueError(f'invalid checkout snapshot: {path}')
+    return state
+
+
 def checkout(repo, directory, digest):
     info = directory.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
@@ -100,7 +121,7 @@ def checkout(repo, directory, digest):
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f'checkout snapshot changed: {path}')
-    changes = suite.worktree_changes(json.loads(data), state)
+    changes = suite.worktree_changes(baseline(data, path), state)
     if changes:
         raise ValueError('checkout changed: ' + ', '.join(changes))
 

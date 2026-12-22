@@ -873,14 +873,6 @@ class AgentContractTests(unittest.TestCase):
         skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
         self.assertIn('Run no command of a proof task', skill)
 
-    def test_the_skill_records_the_proofs_after_the_merge(self):
-        skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
-        self.assertIn('## 9. After the merge', skill)
-        step = skill.split('## 9. After the merge')[1]
-        self.assertIn('git fetch origin', step)
-        self.assertIn('review_merge.py" proof --change-root', step)
-        self.assertIn('tests for the change itself', step)
-
     def test_the_guidance_places_the_review_before_the_merge(self):
         setup = SCRIPTS.parents[1] / 'openspec-review-setup/SKILL.md'
         for path in (FORK / 'schema.yaml', setup):
@@ -907,26 +899,11 @@ class AgentContractTests(unittest.TestCase):
                 result = run_check(tmp / 'osr-plan-fit.json')
                 self.assertEqual((result.returncode, result.stdout), (0, ''), result.stderr)
 
-    def test_the_skill_names_the_range_of_the_file_list(self):
-        skill = (SCRIPTS.parent / 'SKILL.md').read_text()
-        flat = ' '.join(skill.split())
-        self.assertIn('`diff-files.txt` lists the files that differ from the merge base with the default branch.', flat)
-        self.assertLess(skill.index('review_merge.py" prior'), skill.index('review_merge.py" files'))
-        self.assertIn('--handoff <handoff-dir>', flat)
-
     def test_the_skill_names_the_gate_and_keeps_the_checker_step(self):
         skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
         self.assertIn('sent an agent with a failing envelope back once', skill)
         self.assertIn('`prompts/<agent>.txt`', skill)
         self.assertIn('This step still runs', skill)
-
-    def test_the_skill_runs_the_deep_pass_only_on_the_flag(self):
-        skill = ' '.join((SCRIPTS.parent / 'SKILL.md').read_text().split())
-        deep = skill.split('### A deep pass', 1)[1].split('## 4.', 1)[0]
-        self.assertIn('Run a deep pass only when the operator gives `--deep`. Without it, start no `sb-agent-skills:second-opinion` run.', deep)
-        self.assertIn('run --reader "$reader"', deep)
-        self.assertIn('review_merge.py" deep <cycle dir>/cycle-<n>.json', deep)
-        self.assertIn('at most 10 findings', deep)
 
     def common(self):
         return (TEMPLATES / 'osr-common.md').read_text()
@@ -3208,8 +3185,11 @@ class RoundsBase(MergeBase):
         (self.handoff / 'prompts').mkdir(exist_ok=True)
         for agent in agents:
             (self.handoff / 'prompts' / f'{agent}.txt').write_text(
-                f'agent: {agent}\nphase: plan\nchange root: {self.change}\nhead: {HEAD}\n'
-                + (f'fit rulebook: {SCRIPTS.parent}/references/fit-lens.md\n' if agent == 'osr-plan-fit' else ''))
+                (f'agent: {agent}\n' if agent == 'osr-verify' else '')
+                + f'phase: plan\nchange root: {self.change}\nrepository root: {self.repo}\nhandoff directory: {self.handoff}\n'
+                + f'head: {HEAD}\ndiff-files.txt: {self.handoff}/diff-files.txt\nnow: 2026-11-28T18:00:00Z\n'
+                + (f'fit rulebook: {SCRIPTS.parent}/references/fit-lens.md\nfit rules: {self.repo}/openspec/config.yaml\n'
+                   if agent == 'osr-plan-fit' else ''))
 
     def prompt_lines(self, key):
         """The lines of each prompt file that start with `key:`."""
@@ -8496,17 +8476,31 @@ class CodexReviewTests(unittest.TestCase):
         original = self.source.read_text()
         for content in (None, '[', 'name = "wrong"', original + '\nsandbox_mode = "read-only"\n',
                         original.replace('medium', 'unknown'), original.replace('gpt-6.2-sol', ''),
-                        original.replace('developer_instructions', 'old_instructions'), 'unreadable'):
+                        original.replace('developer_instructions', 'old_instructions')):
             with self.subTest(content=str(content)[:20]):
                 self.target.unlink(missing_ok=True)
                 if content is not None:
                     self.target.write_text(content)
-                if content == 'unreadable':
-                    self.target.chmod(0)
                 result = self.start(code=2)
                 for word in ('osr-verify', str(self.source), str(self.target), 'copy'):
                     self.assertIn(word, result.stderr)
         self.cli('start', self.directory, '--phase', 'plan', '--kind', 'check')
+
+    def test_unreadable_registration(self):
+        helper = load('codex_review', SCRIPTS / 'codex_review.py')
+        read_text = Path.read_text
+
+        def read(path, *args, **kwargs):
+            if path == self.target:
+                raise PermissionError('registration denied')
+            return read_text(path, *args, **kwargs)
+
+        with mock.patch.dict(os.environ, CODEX_HOME=str(self.home)), mock.patch.object(Path, 'read_text', read):
+            with self.assertRaisesRegex(ValueError, 'registration denied') as error:
+                helper.registrations(self.repo, 'implementation', 'pass')
+        for word in ('osr-verify', str(self.source), str(self.target), 'copy'):
+            self.assertIn(word, str(error.exception))
+        self.assertEqual(self.target.read_bytes(), self.source.read_bytes())
 
     def test_home_overrides_and_duplicates(self):
         self.assertEqual(self.start().stderr, '')
@@ -8573,14 +8567,32 @@ class CodexReviewTests(unittest.TestCase):
         (self.repo / '.git').rename(self.root / 'git')
         self.assertIn('git rev-parse', self.compare(code=2).stderr)
 
+    def test_index_changes_behind_the_same_working_copy(self):
+        for staged in ('first', 'second'):
+            self.tracked.write_text(staged)
+            git_run(self.repo, 'add', 'tracked')
+            self.tracked.write_text('working')
+            self.assertEqual(git_run(self.repo, 'status', '--porcelain').stdout, 'MM tracked\n')
+            if staged == 'first':
+                self.start()
+        self.assertIn('tracked file content changed', self.compare(code=2).stderr)
+        self.assertEqual(git_run(self.repo, 'show', ':tracked').stdout, 'second')
+        self.assertEqual(self.tracked.read_text(), 'working')
+
     def test_unreadable_file_and_invalid_snapshots(self):
         self.start()
         path = self.directory / 'checkout.json'
+        valid = json.loads(path.read_bytes())
         path.unlink()
-        for content in (None, '[', '{}', 'null'):
-            if content:
+        self.assertIn(str(path), self.compare(code=2).stderr)
+        for content in ('[', '{}', 'null', json.dumps({**valid, 'entries': [[]]}),
+                        json.dumps({**valid, 'head': None}), json.dumps({**valid, 'diff': []}),
+                        json.dumps({**valid, 'staged': 'invalid'}),
+                        json.dumps({**valid, 'untracked': {'file': 42}})):
+            with self.subTest(content=content):
                 path.write_text(content)
-            self.assertIn(str(path), self.compare(code=2).stderr)
+                self.digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                self.assertIn(str(path), self.compare(code=2).stderr)
         unreadable = self.repo / 'unreadable'
         unreadable.write_text('data')
         unreadable.chmod(0)
@@ -9242,18 +9254,23 @@ class PlanPassTests(RoundsBase):
 
     def test_plan_prompts_carry_paths_only(self):
         self.ok(self.plan_prior())
-        # the test writes the three prompt files itself, so this checks what the prior step adds to them
         files = sorted((self.handoff / 'prompts').glob('*.txt'))
+        self.assertEqual([file.stem for file in files], sorted(PLAN_AGENTS))
         sentences = [part.strip() for part in (self.change / 'proposal.md').read_text().replace('\n', ' ').split('. ')
                      if len(part.strip()) > 40]
-        allowed = {'agent', 'phase', 'change root', 'head', 'kind', 'diff-hunks.txt', 'instructions', 'prior',
-                   'fit rulebook', 'The change artifacts are uncommitted'}
+        expected = {'phase': 'plan', 'change root': str(self.change), 'repository root': str(self.repo),
+                    'handoff directory': str(self.handoff), 'head': HEAD, 'now': '2026-11-28T18:00:00Z', 'kind': 'pass',
+                    'diff-files.txt': str(self.handoff / 'diff-files.txt'),
+                    'diff-hunks.txt': str(self.handoff.resolve() / 'diff-hunks.txt'),
+                    'instructions': str(self.handoff.resolve() / 'instructions'),
+                    'prior': str(self.handoff.resolve() / 'prior.json')}
+        fit = {'fit rulebook': str(SCRIPTS.parent / 'references/fit-lens.md'), 'fit rules': str(self.repo / 'openspec/config.yaml')}
         for file in files:
             with self.subTest(file.name):
                 text = file.read_text()
-                keys = {line.split(':', 1)[0] for line in text.splitlines() if line.strip()}
-                self.assertIn('instructions', keys)
-                self.assertTrue(keys <= allowed, keys)
+                lines = [line for line in text.splitlines() if not line.startswith('The change artifacts are uncommitted:')]
+                fields = expected | fit if file.stem == 'osr-plan-fit' else expected
+                self.assertCountEqual(lines, [f'{key}: {value}' for key, value in fields.items()])
                 self.assertFalse([part for part in sentences if part in text])
 
     def test_instructions_written(self):

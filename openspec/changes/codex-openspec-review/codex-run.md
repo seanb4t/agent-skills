@@ -26,3 +26,98 @@ in place, Codex started the approach, fit and edges roles. All three
 reported `ok`. Both comparisons and all three report checks passed. The
 merge wrote `changes-requested` for the sample plan because the approach
 reviewer found that it did not specify CSV quoting.
+
+## Retry fixtures
+
+The following runs used isolated copies of the plugin and Codex CLI 0.179.0.
+The controller ran in Codex. A temporary Python harness inspected the CLI
+events, files and process logs after each run. The names below identify its
+assertions in the verification log. They require the live scratch directories.
+The repository tests do not need Codex or those directories.
+
+### Registration and directory failures
+
+In two fresh sessions, the controller took over just before dispatch. One
+session had no personal `osr-verify.toml`. The other had a handoff directory
+with mode 0755. In each case `start` exited 2. The diagnostics identified
+the missing registration and its source, or the unsafe directory.
+`Codex.test_stop` counted zero spawn events and no review in both cases.
+The script tests also force the probe create, write and removal to fail
+separately.
+
+### Repair and partial results
+
+Two copies of the three-batch fixture kept their numbered prompts. The
+controller ran the real comparison, checker and merge commands. A stand-in
+for the repair worker logged each prompt path and diagnostic. It could
+replace the first report with its original valid copy. It wrote nothing
+for batch 2.
+
+- Batch 1 had a head of 40 ones. Batch 2 was valid with status `partial`
+  and the gap `one file unread`. Only batch 1 got a repair. Its report
+  matched the replacement byte for byte. The merge recorded the batch 2 gap,
+  `verify: partial` and `approve-with-notes`.
+- In a separate run, batch 2 had only an unnumbered report. The controller
+  requested one repair for prompt 2. After the second failure it stopped.
+  The unnumbered report remained and the change had no review.
+
+`Codex.test_repairs` compared the repair log with these requests and the
+files with these outcomes.
+
+### The plan roles and the fit rulebook
+
+The fixture in `evals/osr-plan-fit-duplicate-export` starts with a CSV
+writer in `tally/export.py`. Decision D1 proposes a second writer in
+`tally/cli.py`. The controller started `osr-plan-approach`, `osr-plan-fit`
+and `osr-plan-edges`. Each received its own prompt. The fit prompt contained
+these separate absolute paths. Here `<plugin>` and `<repo>` stand for the
+two temporary roots.
+
+```text
+fit rulebook: <plugin>/skills/openspec-review/references/fit-lens.md
+fit rules: <repo>/openspec/config.yaml
+```
+
+`Codex.test_roles` matched the three roles to their reports and compared the
+paths and UTC stamp in their prompts. The access time on the isolated
+rulebook advanced during the pass. The fit report identified a duplication
+and named `tally.export.write_counts` at `tally/export.py:4` as the target.
+Its two replacement sites were the existing writer and D1's proposed
+`save_counts`.
+
+A separate pair of real `osr-plan-fit` agents received the plan prompt
+and a copy with phase `implementation` and a different output directory.
+`Codex.test_fit` found the shared writer, its location and two distinct
+replacement sites in the plan report. The handoff checker accepted it.
+`Codex.test_wrong_phase` found `not-applicable`, empty findings and an empty
+matrix in the other report.
+
+### Three batches and two slots
+
+For this repeat of the unit conversion pass, a pytest hook logged every
+invocation outside the checkout. An ephemeral session failed to start
+its first reviewer and stopped. A new session ran the complete pass.
+`Codex.test_queue` found two starts, a wait and then the third start.
+All three numbered reports held the matching batch number and status `ok`.
+`Codex.test_runs` matched the independent pytest log to all four lines of
+the controller's verification log. Only the first invocation ran before
+dispatch. The three individual invocations ran after the reports. No
+reviewer ran another test. The merge recorded `approve`.
+
+```text
+0 python -m pytest tests/test_convert.py
+0 python -m pytest tests/test_convert.py::test_cm_to_mm
+0 python -m pytest tests/test_convert.py::test_km_to_m
+0 python -m pytest tests/test_convert.py::test_m_to_cm
+```
+
+### The deep flag
+
+Two sessions resumed the same plan pass after all three reports passed
+the checker. Only the second reader was a stand-in. It recorded its
+arguments and produced a completed Claude Opus cycle. Without `--deep`,
+the reader log did not exist and the merge marked the second opinion
+`not-applicable`. With `--deep`, the log held one `preflight --reader claude`
+and one `run --reader claude` with the plan documents. The real converter
+and checker accepted the report. The merge marked all four lenses `ok`.
+`Codex.test_deep` compared both logs and both merged records.

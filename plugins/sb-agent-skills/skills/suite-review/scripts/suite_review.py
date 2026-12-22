@@ -701,8 +701,12 @@ def worktree_state(root, *, strict=False):
     """HEAD, the porcelain status, and content hashes of the diff and of each untracked file."""
     head = git(root, 'rev-parse', 'HEAD').strip()
     entries = sorted(e for e in git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all').split('\0') if e)
-    diff = hashlib.sha256(git(root, 'diff', 'HEAD', '--binary', '--no-ext-diff', '--no-textconv',
-                              binary=True)).hexdigest()
+    def diff_hash(*args):
+        return hashlib.sha256(git(root, 'diff', *args, '--binary', '--no-ext-diff', '--no-textconv',
+                                  binary=True)).hexdigest()
+
+    # A combined HEAD diff cannot see an index change behind unchanged worktree bytes.
+    diff = {'staged': diff_hash('--cached', 'HEAD'), 'diff': diff_hash()} if strict else {'diff': diff_hash('HEAD')}
     untracked = {}
     for entry in entries:
         if entry.startswith('?? '):
@@ -720,7 +724,7 @@ def worktree_state(root, *, strict=False):
                 if strict:
                     raise Failure(f'cannot read untracked file {path}: {error}') from None
                 untracked[entry[3:]] = f'unreadable: {type(error).__name__}'
-    return {'head': head, 'entries': entries, 'diff': diff, 'untracked': untracked}
+    return {'head': head, 'entries': entries, **diff, 'untracked': untracked}
 
 
 def worktree_changes(before, after):
@@ -730,7 +734,7 @@ def worktree_changes(before, after):
     changes += [f'status {entry}' for entry in sorted(set(before['entries']) ^ set(after['entries']))]
     changes += [f'untracked {path} changed' for path in sorted(set(before['untracked']) & set(after['untracked']))
                 if before['untracked'][path] != after['untracked'][path]]
-    if before['diff'] != after['diff'] and not changes:
+    if not changes and (before['diff'] != after['diff'] or before.get('staged') != after.get('staged')):
         changes.append('tracked file content changed')
     return changes
 

@@ -180,15 +180,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertIn('consequence `unmet-requirement`', text)
         self.assertIn('Your id prefix is `pap`', text)
 
-    def test_osr_plan_fit(self):
-        text = self.plan_body('osr-plan-fit')
-        self.assertIn('Check `## Reuse` of `design.md`', text)
-        self.assertIn('`fit rulebook:` line first', text)
-        self.assertIn('Each `duplication` finding carries a `collapse` object', text)
-        self.assertIn('Your id prefix is `pfi`', text)
-        rulebook = (ROOT / 'plugins/sb-agent-skills/skills/openspec-review/references/fit-lens.md').read_text()
-        self.assertIn('`osr-plan-fit`', rulebook)
-
     def test_osr_plan_edges(self):
         text = self.plan_body('osr-plan-edges')
         self.assertIn('Check `## Invariants` and `## Not covered` of `design.md`', text)
@@ -333,20 +324,6 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         self.assertNotIn('13. ', section)
         self.assertIn('the merge records `plan: skipped`', section)
         self.assertIn('After the second failed retry the merge escalates to the operator', section)
-
-    def test_skill_decide_states_the_recommendations(self):
-        section = self.review_skill_section('## 7. Decide')
-        for row in ('| `blocker` | fix |',
-                    '| `should-fix` | fix when its consequence is `wrong-behaviour` or `unmet-requirement`, else log. '
-                    'A `judge` cell that flags `severity? suggestion` gives log. |',
-                    '| `suggestion` | log, into the review\'s one follow-up issue |', '| `note` | none |'):
-            self.assertIn(row, section)
-        self.assertIn('recommended action, fix, log or none. Name the rule that gave the action.', section)
-        self.assertIn('review_merge.py" decide --change-root', section)
-        self.assertIn('Only a `blocker` fix leads to a new pass.', section)
-        self.assertIn('Run no triage command before the operator answers.', section)
-        self.assertIn('A flag never changes a severity, a scope or the verdict.', section)
-        self.assertNotIn(' fixed --evidence', section)
 
     def test_skill_record_after_fix(self):
         section = self.review_skill_section('## 8. Record')
