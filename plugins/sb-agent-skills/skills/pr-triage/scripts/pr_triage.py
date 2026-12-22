@@ -100,6 +100,8 @@ CODEX_FEATURES_OFF = ('plugins', 'hooks', 'multi_agent', 'apps', 'browser_use', 
                       'computer_use', 'image_generation', 'memories', 'in_app_browser', 'tool_suggest',
                       'skill_mcp_dependency_install', 'goals')
 CODEX_SAFE_ITEMS = {'agent_message', 'reasoning', 'command_execution', 'todo_list'}
+# Codex reports the actions inside a script as separate items. Audit those too.
+CODEX_SAFE_TOOLS = {'exec', 'wait'}
 CODEX_SAFE_MCP_TOOLS = {'list_mcp_resources', 'list_mcp_resource_templates'}
 # The only variables codex gets; its shell gets the core ones, with *KEY*, *SECRET* and *TOKEN* names dropped.
 CODEX_ENV = ('PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'CODEX_HOME',
@@ -595,10 +597,17 @@ def codex_trace(text):
             continue
         if not isinstance(item, dict) or item.get('type') in CODEX_SAFE_ITEMS:
             continue
-        if item.get('type') == 'mcp_tool_call' and item.get('tool') in CODEX_SAFE_MCP_TOOLS:
+        tool = item.get('tool')
+        if item.get('type') == 'tool_call':
+            if not isinstance(tool, str) or not tool.strip():
+                violations.append('tool use outside the read-only set: item tool_call with no tool name')
+                continue
+            if tool in CODEX_SAFE_TOOLS:
+                continue
+        if item.get('type') == 'mcp_tool_call' and tool in CODEX_SAFE_MCP_TOOLS:
             continue
         violations.append(f'tool use outside the read-only set: item {item.get("type")}'
-                          + (f' {item["tool"]}' if item.get('tool') else ''))
+                          + (f' {tool}' if tool else ''))
     if not turns:
         violations.append('the trace holds no turn.completed event')
     return session, sorted(set(violations))

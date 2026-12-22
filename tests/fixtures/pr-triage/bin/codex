@@ -30,7 +30,9 @@ elif args[:1] == ['exec']:
     if mode == 'leak-verdict':
         report = report.replace('"severity"', f'"verdict": "{settings["leak"]}", "severity"')
     Path(args[args.index('-o') + 1]).write_text(report)
+    script = {'id': 's1', 'type': 'tool_call', 'tool': 'exec'}
     events = [{'type': 'thread.started', 'thread_id': 'thread-1'}, {'type': 'turn.started'},
+              {'type': 'item.started', 'item': script},
               {'type': 'item.completed', 'item': {'id': 'i1', 'type': 'command_execution', 'command': 'cat items.json',
                                                   'exit_code': 0}},
               {'type': 'item.completed', 'item': {'id': 'i2', 'type': 'mcp_tool_call', 'server': '',
@@ -45,7 +47,10 @@ elif args[:1] == ['exec']:
     if mode in ('mcp-call', 'diagnostic-mcp-call'):
         events.append({'type': 'item.completed', 'item': {'id': 'i3', 'type': 'mcp_tool_call', 'server': 'exa',
                                                           'tool': 'web_fetch_exa'}})
-    events += [{'type': 'item.completed', 'item': {'id': 'i4', 'type': 'agent_message', 'text': 'done'}},
+    events += [{'type': 'item.completed', 'item': script},
+               {'type': 'item.completed', 'item': {'id': 's2', 'type': 'tool_call', 'tool': 'wait'}},
+               *settings.get('extra_events', []),
+               {'type': 'item.completed', 'item': {'id': 'i4', 'type': 'agent_message', 'text': 'done'}},
                {'type': 'turn.completed', 'usage': {'input_tokens': 1, 'output_tokens': 1}}]
     if mode == 'diagnostic-incomplete':
         events = [event for event in events if event['type'] != 'turn.completed']
