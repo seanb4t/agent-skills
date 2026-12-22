@@ -284,8 +284,10 @@ batch. With more than one batch, it replaces `prompts/osr-verify.txt` with
 `prompts/osr-verify-<k>.txt`, in the same message, each with the text of
 its file. In Codex start only as many roles as there are free slots. Queue
 the rest in order. When a role ends, release its slot and start the next
-one. Send each reviewer only its own prompt file's contents. Require one
-numbered report per batch. After all reviewers finish and after any repair,
+one. Send each reviewer only its own prompt file's contents.
+For `osr-verify.txt` require `osr-verify.json`. Only numbered prompts
+require numbered reports, one per batch.
+After all reviewers finish and after any repair,
 run the comparison below before any more tests or a merge. On a difference
 or read error, report it and stop. Never restore files.
 
@@ -379,7 +381,8 @@ triage of the findings of the cycle before.
 
 ## 4. Check every envelope
 
-For each agent of the round, run the checker on its envelope. A verify
+For each agent of the round, run the checker on its envelope. A single
+verify prompt needs `osr-verify.json`. A numbered verify
 batch `k` wrote `osr-verify-<k>.json`, so run it on each of those files:
 
 ```bash
@@ -395,7 +398,8 @@ Compare the checkout again and repeat the check. If it still fails, stop
 without merging or writing a review. Do not restart a reviewer for a
 failed second opinion. Follow the deep pass failure rule instead.
 A valid partial report needs no repair.
-After all numbered reports pass, move a stray `osr-verify.json` outside
+Only in a round with numbered prompts, after all numbered reports pass,
+move a stray `osr-verify.json` outside
 the handoff directory to another private directory for inspection.
 
 In Claude Code the hand-back gate of the plugin already ran the same checker on each

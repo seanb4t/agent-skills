@@ -20,3 +20,9 @@ off. The verdict was `approve` with three verified scenarios and no findings.
 This run covered dispatch and merge before the controller began retaining
 a separate digest of the first snapshot. The script tests also cover a
 changed snapshot, a project role conflict and an unsafe handoff path.
+
+A second fixture used the plan for a CSV export. With the separate digest
+in place, Codex started the approach, fit and edges roles. All three
+reported `ok`. Both comparisons and all three report checks passed. The
+merge wrote `changes-requested` for the sample plan because the approach
+reviewer found that it did not specify CSV quoting.

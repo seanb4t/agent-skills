@@ -708,7 +708,7 @@ def worktree_state(root, *, strict=False):
         if entry.startswith('?? '):
             path = Path(root) / entry[3:]
             try:
-                if path.is_symlink():
+                if strict and path.is_symlink():
                     untracked[entry[3:]] = hashlib.sha256(os.readlink(os.fsencode(path))).hexdigest()
                 elif path.is_file():
                     untracked[entry[3:]] = hashlib.sha256(path.read_bytes()).hexdigest()

@@ -8544,6 +8544,21 @@ class CodexReviewTests(unittest.TestCase):
             result = self.cli('compare', directory, '--digest', self.digest, code=2)
             self.assertIn('private handoff', result.stderr)
 
+    def test_strict_comparison_tracks_the_link_without_reading_its_target(self):
+        target = self.root / 'outside'
+        target.write_text('original')
+        link = self.repo / 'link'
+        link.symlink_to(target)
+        suite = load('suite_review', LIB.SUITE_REVIEW)
+        before = suite.worktree_state(self.repo)
+        self.start()
+        target.write_text('new contents')
+        self.compare()
+        self.assertTrue(suite.worktree_changes(before, suite.worktree_state(self.repo)))
+        link.unlink()
+        link.symlink_to(self.root / 'missing')
+        self.assertIn('untracked link changed', self.compare(code=2).stderr)
+
     def test_dirty_checkout_changes(self):
         for path in (self.tracked, self.repo / 'new file'):
             path.write_text('first')
@@ -9231,7 +9246,8 @@ class PlanPassTests(RoundsBase):
         files = sorted((self.handoff / 'prompts').glob('*.txt'))
         sentences = [part.strip() for part in (self.change / 'proposal.md').read_text().replace('\n', ' ').split('. ')
                      if len(part.strip()) > 40]
-        allowed = {'agent', 'phase', 'change root', 'head', 'kind', 'diff-hunks.txt', 'instructions', 'prior', 'The change artifacts are uncommitted'}
+        allowed = {'agent', 'phase', 'change root', 'head', 'kind', 'diff-hunks.txt', 'instructions', 'prior',
+                   'fit rulebook', 'The change artifacts are uncommitted'}
         for file in files:
             with self.subTest(file.name):
                 text = file.read_text()
