@@ -33,7 +33,13 @@ def prepare(repo):
         with tempfile.NamedTemporaryFile(dir=directory) as probe:
             probe.write(b'probe')
     except OSError as error:
-        raise OSError(f'cannot prepare a writable handoff directory in {directory}: {error}') from None
+        message = f'cannot prepare a writable handoff directory in {directory}: {error}'
+        if directory != parent:
+            try:
+                directory.rmdir()
+            except OSError as cleanup:
+                message += f'. Cannot remove the directory: {cleanup}'
+        raise OSError(message) from None
     return directory
 
 

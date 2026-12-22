@@ -8656,13 +8656,28 @@ class CodexReviewTests(unittest.TestCase):
         helper = load('codex_review', SCRIPTS / 'codex_review.py')
         for fault in ('create', 'write', 'remove'):
             with self.subTest(fault=fault), mock.patch.object(tempfile, 'gettempdir', return_value=str(self.root)), \
-                    mock.patch.object(tempfile, 'NamedTemporaryFile') as probe, mock.patch.object(tempfile, 'mkdtemp') as create:
-                create.return_value = str(self.root)
+                    mock.patch.object(tempfile, 'NamedTemporaryFile') as probe, \
+                    mock.patch.object(tempfile, 'mkdtemp', wraps=tempfile.mkdtemp) as create:
+                before = set(self.root.iterdir())
                 op = {'create': create, 'write': probe.return_value.__enter__.return_value.write,
                       'remove': probe.return_value.__exit__}[fault]
                 op.side_effect = PermissionError('denied')
                 with self.assertRaisesRegex(OSError, str(self.root)):
                     helper.prepare(self.repo)
+                self.assertEqual(set(self.root.iterdir()), before)
+
+    def test_failed_probe_preserves_files_and_reports_both_errors(self):
+        helper = load('codex_review', SCRIPTS / 'codex_review.py')
+
+        def fail_probe(*, dir):
+            (dir / 'leftover').touch()
+            raise PermissionError('probe denied')
+
+        with mock.patch.object(tempfile, 'gettempdir', return_value=str(self.root)), \
+                mock.patch.object(tempfile, 'NamedTemporaryFile', side_effect=fail_probe):
+            with self.assertRaisesRegex(OSError, 'probe denied.*Cannot remove the directory'):
+                helper.prepare(self.repo)
+        self.assertEqual(len(list(self.root.glob('openspec-review-*/leftover'))), 1)
 
 
 class PromptFileTests(RoundsBase):
