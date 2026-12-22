@@ -8567,6 +8567,30 @@ class CodexReviewTests(unittest.TestCase):
         (self.repo / '.git').rename(self.root / 'git')
         self.assertIn('git rev-parse', self.compare(code=2).stderr)
 
+    def test_distinct_untracked_names_with_invalid_utf8(self):
+        # Some filesystems reject raw 0xff. Supply the same Git bytes and files on every platform.
+        suite = load('suite_review', LIB.SUITE_REVIEW)
+        raw, replacement = b'x\xff', 'x\ufffd'.encode()
+        contents = {raw: b'first', replacement: b'unchanged'}
+        status = b'?? ' + raw + b'\0?? ' + replacement + b'\0'
+        run = subprocess.run
+
+        def git_output(command, **kwargs):
+            if command[3] == 'status':
+                return subprocess.CompletedProcess(command, 0, status)
+            return run(command, **kwargs)
+
+        def read(path):
+            return contents[os.fsencode(path.name)]
+
+        with mock.patch.object(subprocess, 'run', git_output), mock.patch.object(Path, 'is_symlink', return_value=False), \
+                mock.patch.object(Path, 'is_file', return_value=True), mock.patch.object(Path, 'read_bytes', read):
+            before = json.loads(json.dumps(suite.worktree_state(self.repo, strict=True)))
+            contents[raw] = b'second'
+            after = suite.worktree_state(self.repo, strict=True)
+        self.assertEqual(suite.worktree_changes(before, after), [f'untracked {os.fsdecode(raw)} changed'])
+        self.assertEqual(set(map(os.fsencode, before['untracked'])), {raw, replacement})
+
     def test_index_changes_behind_the_same_working_copy(self):
         for staged in ('first', 'second'):
             self.tracked.write_text(staged)

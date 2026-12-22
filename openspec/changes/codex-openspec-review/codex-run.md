@@ -121,3 +121,32 @@ the reader log did not exist and the merge marked the second opinion
 and one `run --reader claude` with the plan documents. The real converter
 and checker accepted the report. The merge marked all four lenses `ok`.
 `Codex.test_deep` compared both logs and both merged records.
+
+### A wrong-phase reviewer reads no input files
+
+On December 21, 2026, a fresh Codex session dispatched the registered
+`osr-plan-fit` role with phase `implementation` for the CSV fixture.
+A first attempt could not locate the skill and stopped before dispatch.
+In the next run, access times changed on tracked files even though the
+reviewer's only tool call wrote its report. That run could not distinguish
+a checkout scan from a reviewer read.
+
+For the final run, the controller started in an empty Git repository
+outside the fixture. The prompt still named the real fixture and its
+handoff directory by absolute path. The harness set the access times
+of 24 files to an old value before dispatch. These files included the
+fit rulebook, repository rules, change artifacts, source, tests, OpenSpec
+instructions, prior record, diff lists and verification log.
+
+The controller ran `python3 -m unittest codex_fixture.Codex.test_wrong_phase_no_reads`
+against the captured results. All four assertions passed.
+
+- The report named phase `implementation` and status `not-applicable`.
+  Both `findings` and `matrix` were empty.
+- The dispatched role made exactly one tool call. Its entire command
+  wrote the JSON report to `osr-plan-fit.json` from a literal here-document.
+  It made no read, search or follow-up call.
+- The map of paths to access times in nanoseconds after the role returned
+  exactly matched the map before dispatch. Zero of 24 inputs changed.
+- As a positive control, the harness then read each file. All 24 access
+  times advanced, so a read during the run would fail the comparison.
