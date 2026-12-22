@@ -25,7 +25,7 @@ None.
 
 ## Impact
 
-The change touches the agent definitions and generator, the review skill, the scripts for the review and the archive gate, the registration instructions and their tests. It reuses the checkout comparison from the second reader. No prerequisite change remains. PRs #145 and #146 shipped the hook and its spec.
+The change touches the agent definitions and generator, the review skill, the scripts for the review and the archive gate, the registration instructions and their tests. It reuses the checkout comparison from suite review. No prerequisite change remains. PRs #145 and #146 shipped the hook and its spec.
 
 After installation or update, users register the four generated files in the Codex agents directory and start a fresh session. A deep review in Codex needs a working Claude reader. The ordinary review needs no other product or site configuration.
 
