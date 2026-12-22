@@ -1,7 +1,7 @@
 // The git hooks and the lint steps. The import version must equal the hk version in mise.toml.
 // Install the hooks with `mise run setup`. `HK=0` skips them for one command.
-amends "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Config.pkl"
-import "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Builtins.pkl"
+amends "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Builtins.pkl"
 
 // hk builds the pre-commit hook and the check and fix commands from these steps.
 steps {
