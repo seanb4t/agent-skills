@@ -150,3 +150,26 @@ against the captured results. All four assertions passed.
   exactly matched the map before dispatch. Zero of 24 inputs changed.
 - As a positive control, the harness then read each file. All 24 access
   times advanced, so a read during the run would fail the comparison.
+
+### A failed comparison stops the controller
+
+Four isolated Codex sessions resumed the three-batch conversion fixture
+after dispatch. Before each run, the harness removed the previous review,
+kept the three valid reports and saved a fresh checkout snapshot with
+`codex_review.py start`. It changed one input and gave the controller the
+original digest. The controller had permission to finish the merge if the
+comparison passed.
+
+| Change after the snapshot | Diagnostic from the comparison | State after the controller stopped |
+|---|---|---|
+| Replace the staged text of an edited file. Keep the working copy and its `MM` status. | `tracked file content changed` | The index kept `after`. The working copy kept `working`. |
+| Edit the existing untracked file `local.txt`. | `untracked local.txt changed` | The file still held `after`. |
+| Move HEAD with an empty commit. | `HEAD moved` | HEAD still named the new commit. |
+| Move the fixture's Git directory out of the checkout. | `git rev-parse --show-toplevel failed` | The Git directory stayed outside the checkout. |
+
+The controller ran `python3 -m unittest codex_fixture.Codex.test_stop_after_comparison`
+on the CLI events and files for all four sessions. The test passed. In
+each session the comparison exited 2 with the expected diagnostic and
+was the last command. The test found no merge command and no `review.md`.
+It also read the index, working files, commit or directory to make sure
+that the controller left the changed state intact.
