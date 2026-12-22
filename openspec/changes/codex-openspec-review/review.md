@@ -1,10 +1,10 @@
 ---
 verdict: changes-requested
 phase: implementation
-reviewed_at: 2026-12-22T02:23:29+00:00
-head: dceb0d64ea03c5157a35560665110cec431e19e8
-round: 3
-next_id: 26
+reviewed_at: 2026-12-22T03:17:48+00:00
+head: 5def82ebef15ef748aa9569ccdda7cc41ccae2cb
+round: 4
+next_id: 27
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -15,13 +15,23 @@ lenses:
 ---
 # Review
 
+## Escalation
+
+Round 4 is retry 2 of 2, and these still fail:
+
+- R-21: the requirement 'Codex detects checkout changes during review' is PARTIAL: The helper detects and reports checkout changes, and the skill requires stopping on a failed comparison. Passing tests exercise the helper, but no recorded test asserts the controller’s refusal to merge or write a review after a comparison failure.
+- R-23: the requirement 'Each lens argues one case' is PARTIAL: The spec says, “Each agent file SHALL name the phase it serves, the checks that belong to `spec_check.py` and that it must not repeat”. Rendering the osr-verify entry produces role files with no instruction identifying the plan-only structural checks reserved for spec_check.py. The two reviewer-output scenarios have recorded live runs and partial model-driven coverage.
+- R-26: The implementation reviewer’s instructions omit which checks are reserved for spec_check.py. Rendering osr-verify carries that omission into both role files.
+
+For each one, decide whether the spec, the code or the test is wrong. Change the delta spec, which starts a new pass, or fix the code or the test and run a pass with --full --reason.
+
 ## Findings
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-21 | verify | blocker | in-change | the requirement 'Codex detects checkout changes during review' is PARTIAL: “A changed commit, Git status, tracked diff or nonignored untracked file content SHALL stop the round.” On a byte-preserving Unix filesystem, two untracked files named with raw bytes x\\xff and UTF-8 x� collapse to the same decoded key. Changing the first file can leave both snapshots identical. | review > requirement — "Codex detects checkout changes during review" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
-| R-23 | verify | blocker | in-change | the requirement 'Each lens argues one case' is PARTIAL: The fixtures now prove the wrong-phase envelope fields and the duplication payload. The wrong-phase record gives no assertion that the reviewer returned without another read. | review > requirement — "Each lens argues one case" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
-| R-25 | verify | blocker | in-change | The strict checkout snapshot can miss edits to an untracked file whose undecodable filename bytes collide with another file's decoded name. | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:173 — "return result.stdout if binary else result.stdout.decode('utf-8', errors='replace')" | Keep the original porcelain path bytes for strict snapshots or decode them with os.fsdecode so each untracked entry hashes its own contents. |  |  | wrong-behaviour |
+| R-21 | verify | blocker | in-change | the requirement 'Codex detects checkout changes during review' is PARTIAL: The helper detects and reports checkout changes, and the skill requires stopping on a failed comparison. Passing tests exercise the helper, but no recorded test asserts the controller’s refusal to merge or write a review after a comparison failure. | review > requirement — "Codex detects checkout changes during review" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
+| R-23 | verify | blocker | in-change | the requirement 'Each lens argues one case' is PARTIAL: The spec says, “Each agent file SHALL name the phase it serves, the checks that belong to `spec_check.py` and that it must not repeat”. Rendering the osr-verify entry produces role files with no instruction identifying the plan-only structural checks reserved for spec_check.py. The two reviewer-output scenarios have recorded live runs and partial model-driven coverage. | review > requirement — "Each lens argues one case" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
+| R-26 | verify | blocker | in-change | The implementation reviewer’s instructions omit which checks are reserved for spec_check.py. Rendering osr-verify carries that omission into both role files. | specs/openspec-review/spec.md > Requirement: Each lens argues one case — "Each agent file SHALL name the phase it serves, the checks that belong to `spec_check.py` and that it must not repeat" | Name the plan-only structural checks in the shared verify body and direct the implementation reviewer to leave them to spec_check.py. Regenerate both role files. |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -38,6 +48,7 @@ None.
 | 1 | plan | pass | 65970dbb1d46e22e78acd87939388ec57f93c10b | 1db90df6bd19a6d9b53251190dec523960b45ef4bc61dafb5663a85b1f147720 | d0e4938f900b | approve-with-notes | 10 | 0 | 0 | 0 |  |
 | 2 | implementation | pass | b73c51307076c21328d7b6c4d5c2bf5a0d39716b | 609080580d6d65ecd73930c5b06f647314344f440193520643fad7edd5a2e111 | d0e4938f900b | changes-requested | 14 | 0 | 0 | 10 |  |
 | 3 | implementation | retry | dceb0d64ea03c5157a35560665110cec431e19e8 | 6c644775a7d05a46e06455382a5f49047b467a91427ff32855bed293a562bb7e | d0e4938f900b | changes-requested | 1 | 0 | 2 | 12 |  |
+| 4 | implementation | retry | 5def82ebef15ef748aa9569ccdda7cc41ccae2cb | 6c644775a7d05a46e06455382a5f49047b467a91427ff32855bed293a562bb7e | d0e4938f900b | changes-requested | 1 | 0 | 2 | 1 | escalated: the operator picks spec, code or test |
 
 ## Judge
 
@@ -50,9 +61,9 @@ judge: 0 questions, 0.000 USD, stopped: --no-judge
 | Both files carry the same name, description and body | MET | scripts/render_agents.py:75 — "body = body.removesuffix('\\n') + '\\n' + entry['shared_text'].removesuffix('\\n')"; scripts/render_agents.py:98 — "return '\\n'.join([*lines, '---', '', instructions(entry)])"; scripts/render_agents.py:104 — "lines = [f'name = {text(name)}', f'description = {text(entry["description"])}']"; scripts/render_agents.py:106 — "lines.append(f'developer_instructions = {text(instructions(entry))}')"; tests/test_agent_definitions.py:90 — "self.assertEqual(render.differences(render.expected(render.load())), [])"; tests/test_agent_definitions.py:111 — "self.assertEqual(body.rstrip('\\n'), other['developer_instructions'].rstrip('\\n'))"; tests/test_agent_definitions.py:58 — "self.assertEqual(tomllib.loads(files[render.CODEX_DIR / 'review-scope.toml'])['description'], description)"; tests/test_agent_definitions.py:126 — "self.assertTrue(body.endswith(f'Your turn limit is {turns}. Your stop turn is {turns - 15}.\\n'))"; tests/test_agent_definitions.py:127 — "self.assertEqual(codex('review-scope')['developer_instructions'], entries['review-scope']['body_text'])"; tests/test_agent_definitions.py:135 — "self.assertEqual(set(codex(name)) & CLAUDE_ONLY, set())" |  | 3 |
 | Codex checks the roles and the handoff directory | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/codex_review.py:33 — "with tempfile.NamedTemporaryFile(dir=directory) as probe:"; plugins/sb-agent-skills/skills/openspec-review/scripts/codex_review.py:47 — "required = {f'osr-{lens}' for lens in round_agents(handoff_schema(), phase, kind)}"; plugins/sb-agent-skills/skills/openspec-review/scripts/codex_review.py:62 — "if actual != expected:"; plugins/sb-agent-skills/skills/openspec-review/SKILL.md:274 — "session. Never take a digest from a reviewer or a handoff file. Stop on"; tests/test_openspec_review.py:8499 — "with self.assertRaisesRegex(ValueError, 'registration denied') as error:"; tests/test_openspec_review.py:8510 — "self.assertIn('warning: osr-verify', self.start().stderr)"; tests/test_openspec_review.py:8612 — "self.assertEqual(list(second.iterdir()), [])"; tests/test_openspec_review.py:8624 — "with self.assertRaisesRegex(OSError, str(self.root)):"; tests/test_openspec_review.py:8706 — "self.assertIn('starts no agent', self.ok(self.prior()).stdout)"; openspec/changes/codex-openspec-review/codex-run.md:44 — "`Codex.test_stop` counted zero spawn events and no review in both cases." |  | 3 |
 | Codex checks each expected report before merge | MET | plugins/sb-agent-skills/skills/openspec-review/SKILL.md:396 — "a missing file, give that role its assignment and checker diagnostics once."; plugins/sb-agent-skills/skills/openspec-review/SKILL.md:400 — "A valid partial report needs no repair."; plugins/sb-agent-skills/skills/openspec-review/scripts/handoff_check.py:334 — "problems.append(f'batch: {stem}.json must hold batch {batch}, not {data.get("batch")!r}')"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:316 — "raise Refusal(f'verify batch {number} has no envelope osr-verify-{number}.json')"; tests/test_openspec_review.py:4682 — "self.ok(run_check(path, self.change, *expected))"; openspec/changes/codex-openspec-review/codex-run.md:57 — "and the gap `one file unread`. Only batch 1 got a repair. Its report"; openspec/changes/codex-openspec-review/codex-run.md:61 — "requested one repair for prompt 2. After the second failure it stopped." |  | 3 |
-| Codex detects checkout changes during review | PARTIAL | plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:709 — "diff = {'staged': diff_hash('--cached', 'HEAD'), 'diff': diff_hash()} if strict else {'diff': diff_hash('HEAD')}"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:718 — "untracked[entry[3:]] = hashlib.sha256(path.read_bytes()).hexdigest()"; plugins/sb-agent-skills/skills/openspec-review/scripts/codex_review.py:124 — "changes = suite.worktree_changes(baseline(data, path), state)"; tests/test_openspec_review.py:8578 — "self.assertIn('tracked file content changed', self.compare(code=2).stderr)"; tests/test_openspec_review.py:8595 — "self.assertIn(str(path), self.compare(code=2).stderr)" | “A changed commit, Git status, tracked diff or nonignored untracked file content SHALL stop the round.” On a byte-preserving Unix filesystem, two untracked files named with raw bytes x\\xff and UTF-8 x� collapse to the same decoded key. Changing the first file can leave both snapshots identical. | 3 |
+| Codex detects checkout changes during review | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/SKILL.md:290 — "After all reviewers finish and after any repair,"; plugins/sb-agent-skills/skills/openspec-review/SKILL.md:487 — ""$plugin_root/scripts/run-script" "$skill_dir/scripts/codex_review.py" compare "<handoff-dir>" --digest "<digest>" && \\"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:712 — "diff = {'staged': diff_hash('--cached', 'HEAD'), 'diff': diff_hash()} if strict else {'diff': diff_hash('HEAD')}"; plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py:705 — "entries = sorted(e for e in os.fsdecode(status).split('\\0') if e)"; plugins/sb-agent-skills/skills/openspec-review/scripts/codex_review.py:124 — "changes = suite.worktree_changes(baseline(data, path), state)"; tests/test_openspec_review.py:8562 — "self.assertIn('checkout changed', self.compare(code=2).stderr)"; tests/test_openspec_review.py:8602 — "self.assertIn('tracked file content changed', self.compare(code=2).stderr)"; tests/test_openspec_review.py:8619 — "self.assertIn(str(path), self.compare(code=2).stderr)" | The helper detects and reports checkout changes, and the skill requires stopping on a failed comparison. Passing tests exercise the helper, but no recorded test asserts the controller’s refusal to merge or write a review after a comparison failure. | 4 |
 | The controller runs in the session and reads only checked files | MET | plugins/sb-agent-skills/skills/openspec-review/SKILL.md:11 — "made. You read no agent transcript."; plugins/sb-agent-skills/skills/openspec-review/SKILL.md:285 — "its file. In Codex start only as many roles as there are free slots. Queue"; plugins/sb-agent-skills/skills/openspec-review/SKILL.md:448 — "`<handoff-dir>/verification-runs.txt`, one line each: `<exit code> <command>`."; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:247 — "return 'implementation' if any(not p.startswith('openspec/') for p in paths) else 'plan'"; tests/test_openspec_review.py:3058 — "self.assertEqual(phase(), 'implementation')"; tests/test_openspec_review.py:9273 — "self.assertCountEqual(lines, [f'{key}: {value}' for key, value in fields.items()])"; openspec/changes/codex-openspec-review/codex-run.md:81 — "`Codex.test_roles` matched the three roles to their reports and compared the"; openspec/changes/codex-openspec-review/codex-run.md:100 — "`Codex.test_queue` found two starts, a wait and then the third start."; openspec/changes/codex-openspec-review/codex-run.md:102 — "`Codex.test_runs` matched the independent pytest log to all four lines of" |  | 3 |
-| Each lens argues one case | PARTIAL | agents/bodies/osr-common.md:6 — "If the phase is not your phase, write an envelope with `status: not-applicable`, empty `findings` and empty `matrix`, th"; agents/bodies/osr-plan-fit.md:17 — "Each `duplication` finding carries a `collapse` object, as the rulebook says."; scripts/render_agents.py:106 — "lines.append(f'developer_instructions = {text(instructions(entry))}')"; tests/test_agent_definitions.py:119 — "self.assertEqual((role['model'], role['model_reasoning_effort']), ('gpt-6.2-sol', 'medium'))"; openspec/changes/codex-openspec-review/codex-run.md:90 — "`Codex.test_fit` found the shared writer, its location and two distinct"; openspec/changes/codex-openspec-review/codex-run.md:92 — "`Codex.test_wrong_phase` found `not-applicable`, empty findings and an empty" | The fixtures now prove the wrong-phase envelope fields and the duplication payload. The wrong-phase record gives no assertion that the reviewer returned without another read. | 3 |
+| Each lens argues one case | PARTIAL | specs/openspec-review/spec.md > Requirement: Each lens argues one case — "Each agent file SHALL name the phase it serves, the checks that belong to `spec_check.py` and that it must not repeat"; agents/bodies/osr-verify.md:3 — "You are the one reviewer of the implementation phase."; agents/bodies/osr-common.md:6 — "If the phase is not your phase, write an envelope with `status: not-applicable`, empty `findings` and empty `matrix`, th"; plugins/sb-agent-skills/skills/openspec-review/references/fit-lens.md:51 — "collapse object that names the target, its location and two or more places"; scripts/render_agents.py:106 — "lines.append(f'developer_instructions = {text(instructions(entry))}')"; tests/test_agent_definitions.py:119 — "self.assertEqual((role['model'], role['model_reasoning_effort']), ('gpt-6.2-sol', 'medium'))"; openspec/changes/codex-openspec-review/codex-run.md:90 — "`Codex.test_fit` found the shared writer, its location and two distinct"; openspec/changes/codex-openspec-review/codex-run.md:146 — "The dispatched role made exactly one tool call. Its entire command" | The spec says, “Each agent file SHALL name the phase it serves, the checks that belong to `spec_check.py` and that it must not repeat”. Rendering the osr-verify entry produces role files with no instruction identifying the plan-only structural checks reserved for spec_check.py. The two reviewer-output scenarios have recorded live runs and partial model-driven coverage. | 4 |
 | The plan agents have fixed models and tools | MET | agents/agents.yaml:136 — "model: opus"; agents/agents.yaml:122 — "model: sonnet"; agents/agents.yaml:139 — "tools: [Read, Grep, Glob, Write, Bash]"; scripts/render_agents.py:91 — "lines.append(f'tools: {", ".join(value)}')"; tests/test_suite_agents.py:143 — "self.assertEqual((front['model'], front['effort'], front['maxTurns']), (model, effort, 60))"; tests/test_suite_agents.py:144 — "self.assertEqual({tool.strip() for tool in front['tools'].split(',')}, tools)" |  | 2 |
 | A deep review adds one pass from another model family | MET | plugins/sb-agent-skills/skills/openspec-review/SKILL.md:338 — "Run a deep pass only when the operator gives `--deep`. Without it, start no"; plugins/sb-agent-skills/skills/openspec-review/SKILL.md:359 — "wrong result on it, and an edge case that `## Not covered` lists gets no"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2326 — "if reader != other or not DEEP_FAMILIES[other].match(model):"; tests/test_openspec_review.py:8922 — "self.assertIn('from codex (gpt-6-astra)', result.stdout)"; tests/test_openspec_review.py:8947 — "['ok'] * 4)"; tests/test_openspec_review.py:8979 — "self.assertFalse(target.exists())"; openspec/changes/codex-openspec-review/codex-run.md:120 — "`not-applicable`. With `--deep`, the log held one `preflight --reader claude`" |  | 3 |
 | The gate says in Codex where the review runs | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:564 — "parser.parse_args(argv)"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:580 — "reason = f'openspec review gate failed closed:"; tests/test_openspec_review.py:7041 — "self.assertEqual(codex, claude)"; tests/test_openspec_review.py:8099 — "self.assertEqual(codex.stdout, lib_broken.stdout, codex.stderr)" |  | 2 |
@@ -77,24 +88,24 @@ judge: 0 questions, 0.000 USD, stopped: --no-judge
 | A reviewer repairs a report | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_repairs | partial | pass | 3 |
 | A batch never supplies its own report | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_repairs | partial | pass | 3 |
 | A valid partial report | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_repairs | partial | pass | 3 |
-| An unchanged dirty checkout | tests/test_openspec_review.py: CodexReviewTests.test_dirty_checkout_changes | covered | pass | 3 |
-| A file already had edits | tests/test_openspec_review.py: CodexReviewTests.test_dirty_checkout_changes; tests/test_openspec_review.py: CodexReviewTests.test_index_changes_behind_the_same_working_copy | covered | pass | 3 |
-| Git cannot report a state | tests/test_openspec_review.py: CodexReviewTests.test_dirty_checkout_changes; tests/test_openspec_review.py: CodexReviewTests.test_unreadable_file_and_invalid_snapshots | partial | pass | 3 |
 | Phase from the diff | tests/test_openspec_review.py: MergeTests.test_phase_comes_from_the_diff | covered | pass | 3 |
 | Prompts carry paths only | tests/test_openspec_review.py: PlanPassTests.test_plan_prompts_carry_paths_only | covered | pass | 3 |
 | The controller is the only test runner | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_runs | partial | pass | 3 |
 | Prompt files | tests/test_openspec_review.py: PlanPassTests.test_plan_prompts_carry_paths_only | covered | pass | 3 |
 | Codex selects the reviewers | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_roles | partial | pass | 3 |
 | Codex has fewer slots than verify batches | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_queue | partial | pass | 3 |
-| Wrong phase | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_wrong_phase | partial | pass | 3 |
-| Model tiers | tests/test_agent_definitions.py: DataTests.test_the_numbers_of_agent_files; tests/test_agent_definitions.py: GeneratedFileTests.test_the_agent_files_are_current; tests/test_openspec_review.py: AgentContractTests.test_model_tiers | covered | pass | 3 |
-| Duplication needs a collapse | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_fit | partial | pass | 3 |
-| Codex roles | tests/test_agent_definitions.py: GeneratedFileTests.test_codex_reviewers_share_the_turn_budget | covered | pass | 3 |
 | A deep plan pass | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_deep | partial | pass | 3 |
 | No flag | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_deep | partial | pass | 3 |
 | Codex requests a deep review | tests/test_openspec_review.py: DeepTests.test_deep_other_family; openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_deep | covered | pass | 3 |
 | A reader from the same family | tests/test_openspec_review.py: DeepTests.test_deep_other_family | covered | pass | 3 |
 | An existing call without a harness | tests/test_openspec_review.py: DeepTests.test_deep_pass | covered | pass | 3 |
+| An unchanged dirty checkout | tests/test_openspec_review.py: CodexReviewTests.test_dirty_checkout_changes | covered | pass | 4 |
+| A file already had edits | tests/test_openspec_review.py: CodexReviewTests.test_dirty_checkout_changes, test_index_changes_behind_the_same_working_copy, test_distinct_untracked_names_with_invalid_utf8 | partial | pass | 4 |
+| Git cannot report a state | tests/test_openspec_review.py: CodexReviewTests.test_dirty_checkout_changes, test_unreadable_file_and_invalid_snapshots | partial | pass | 4 |
+| Wrong phase | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_wrong_phase_no_reads | partial | pass | 4 |
+| Model tiers | tests/test_agent_definitions.py: DataTests.test_the_numbers_of_agent_files; tests/test_agent_definitions.py: GeneratedFileTests.test_the_agent_files_are_current; tests/test_openspec_review.py: AgentContractTests.test_model_tiers | covered | pass | 4 |
+| Duplication needs a collapse | openspec/changes/codex-openspec-review/codex-run.md: codex_fixture.Codex.test_fit | partial | pass | 4 |
+| Codex roles | tests/test_agent_definitions.py: GeneratedFileTests.test_codex_reviewers_share_the_turn_budget | covered | pass | 4 |
 
 ### Not run
 
@@ -102,50 +113,52 @@ None.
 
 ## Verification runs
 
-- exit 0: `mise run test tests/test_agent_definitions.py` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::DeepTests` (round 3)
-- exit 0: `mise run test tests/test_agent_definitions.py::GeneratedFileTests::test_codex_reviewers_share_the_turn_budget` (round 3)
-- exit 0: `mise run test tests/test_agent_definitions.py::GeneratedFileTests::test_each_file_holds_only_its_own_settings` (round 3)
-- exit 0: `mise run test tests/test_agent_definitions.py::GeneratedFileTests::test_pairs_carry_the_same_name_description_and_body` (round 3)
-- exit 0: `mise run test tests/test_agent_definitions.py::GeneratedFileTests::test_the_agent_files_are_current` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CheckerTests::test_rejected_envelopes_name_the_rule` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_directory_errors_name_the_path` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_dirty_checkout_changes` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_fresh_private_directory` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_home_overrides_and_duplicates` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_preflight_refuses_invalid_inputs` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_unreadable_file_and_invalid_snapshots` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::DeepTests::test_deep_other_family` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::DeepTests::test_deep_pass` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::DeepTests::test_no_deep_no_lens` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_broken_schema_beside_the_gate_denies` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_reason_with_the_review_command_is_the_same_in_codex` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::MergeTests::test_phase_comes_from_the_diff` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::PlanPassTests::test_plan_prompts_carry_paths_only` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::PromptFileTests::test_a_check_round_needs_no_prompt_file` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::PromptFileTests::test_fit_needs_an_absolute_rulebook_file` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_no_unnumbered_substitute_after_a_failed_repair` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_repaired_batch_and_valid_partial` (round 3)
-- exit 0: `mise run test tests/test_suite_agents.py::SuiteAgentTemplateTests::test_plan_models_tools` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::AgentContractTests::test_model_tiers` (round 3)
-- exit 0: `mise run test tests/test_agent_definitions.py::DataTests::test_the_numbers_of_agent_files` (round 3)
-- exit 0: `mise run test tests/test_agent_definitions.py::DataTests::test_one_description_change_reaches_both_files` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_unreadable_registration` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_index_changes_behind_the_same_working_copy` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundsTests::test_recommend_action` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::PlanPassTests::test_decide_shows_questions_first` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::GateTests` (round 3)
-- exit 0: `mise run check` (round 3)
-- exit 0: `python3 -m unittest codex_fixture.Codex.test_stop` (round 3)
-- exit 0: `python3 -m unittest codex_fixture.Codex.test_repairs` (round 3)
-- exit 0: `python3 -m unittest codex_fixture.Codex.test_roles` (round 3)
-- exit 0: `python3 -m unittest codex_fixture.Codex.test_fit` (round 3)
-- exit 0: `python3 -m unittest codex_fixture.Codex.test_wrong_phase` (round 3)
-- exit 0: `python3 -m unittest codex_fixture.Codex.test_queue` (round 3)
-- exit 0: `python3 -m unittest codex_fixture.Codex.test_runs` (round 3)
-- exit 0: `python3 -m unittest codex_fixture.Codex.test_deep` (round 3)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_stop` (round 4)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_repairs` (round 4)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_roles` (round 4)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_fit` (round 4)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_wrong_phase` (round 4)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_wrong_phase_no_reads` (round 4)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_queue` (round 4)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_runs` (round 4)
+- exit 0: `python3 -m unittest codex_fixture.Codex.test_deep` (round 4)
+- exit 0: `mise run test tests/test_agent_definitions.py` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::DeepTests` (round 4)
+- exit 0: `mise run test tests/test_agent_definitions.py::GeneratedFileTests::test_codex_reviewers_share_the_turn_budget` (round 4)
+- exit 0: `mise run test tests/test_agent_definitions.py::GeneratedFileTests::test_each_file_holds_only_its_own_settings` (round 4)
+- exit 0: `mise run test tests/test_agent_definitions.py::GeneratedFileTests::test_pairs_carry_the_same_name_description_and_body` (round 4)
+- exit 0: `mise run test tests/test_agent_definitions.py::GeneratedFileTests::test_the_agent_files_are_current` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CheckerTests::test_rejected_envelopes_name_the_rule` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_directory_errors_name_the_path` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_dirty_checkout_changes` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_fresh_private_directory` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_home_overrides_and_duplicates` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_preflight_refuses_invalid_inputs` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_unreadable_file_and_invalid_snapshots` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::DeepTests::test_deep_other_family` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::DeepTests::test_deep_pass` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::DeepTests::test_no_deep_no_lens` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_broken_schema_beside_the_gate_denies` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_reason_with_the_review_command_is_the_same_in_codex` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::MergeTests::test_phase_comes_from_the_diff` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::PlanPassTests::test_plan_prompts_carry_paths_only` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::PromptFileTests::test_a_check_round_needs_no_prompt_file` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::PromptFileTests::test_fit_needs_an_absolute_rulebook_file` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_no_unnumbered_substitute_after_a_failed_repair` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_repaired_batch_and_valid_partial` (round 4)
+- exit 0: `mise run test tests/test_suite_agents.py::SuiteAgentTemplateTests::test_plan_models_tools` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::AgentContractTests::test_model_tiers` (round 4)
+- exit 0: `mise run test tests/test_agent_definitions.py::DataTests::test_the_numbers_of_agent_files` (round 4)
+- exit 0: `mise run test tests/test_agent_definitions.py::DataTests::test_one_description_change_reaches_both_files` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_unreadable_registration` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_index_changes_behind_the_same_working_copy` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundsTests::test_recommend_action` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::PlanPassTests::test_decide_shows_questions_first` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::CodexReviewTests::test_distinct_untracked_names_with_invalid_utf8` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::GateTests` (round 4)
+- exit 0: `mise run check` (round 4)
 
 ## Dropped
 
@@ -153,7 +166,7 @@ None.
 
 ## Lens notes
 
-- verify: The implementation matrix marks recorded live Codex fixtures partial when the covered action is model-driven.
+- verify: The original defects in R-21 and R-25 are fixed in the snapshot helper. The original missing run records in R-23 are supplied by the live fixture results.
 
 ## Ledger
 
@@ -179,11 +192,12 @@ None.
 | R-18 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Both files carry the same name, description and body"] | resolved | resolved in round 3 from fixed ba0015d1ac9048fbe59dd5765a124179ad5dfdb7 | 2 |  |  | the requirement 'Both files carry the same name, description and body' is PARTIAL: Both renderers use the same entry and instruction function, and the tests cover the paired output and both budgets. No recorded test changes the review-scope description and checks both outputs. |
 | R-19 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Codex checks the roles and the handoff directory"] | resolved | resolved in round 3 from fixed ba0015d1ac9048fbe59dd5765a124179ad5dfdb7 | 2 |  |  | the requirement 'Codex checks the roles and the handoff directory' is PARTIAL: The unreadable role case is masked by malformed TOML. The directory error tests prove helper failures but no recorded controller run tests dispatch refusal. |
 | R-20 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Codex checks each expected report before merge"] | resolved | resolved in round 3 from fixed ba0015d1ac9048fbe59dd5765a124179ad5dfdb7 | 2 |  |  | the requirement 'Codex checks each expected report before merge' is PARTIAL: The checker and merge assertions do not exercise dispatch of exactly one repair, refusal after failed repair, or no repair for a valid partial result. |
-| R-21 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Codex detects checkout changes during review"] | fixed | 93fce4b4654c08a88537c2656eb89d33dc778354 | 3 |  |  | the requirement 'Codex detects checkout changes during review' is PARTIAL: “A changed commit, Git status, tracked diff or nonignored untracked file content SHALL stop the round.” A file with staged and unstaged changes whose worktree bytes stay fixed can have its staged content replaced without changing the combined HEAD diff or the MM status. The comparison also gives a traceback for invalid stored JSON whose digest matches. |
+| R-21 | 2 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Codex detects checkout changes during review"] |  | regressed from fixed 93fce4b4654c08a88537c2656eb89d33dc778354 | 3 |  |  | the requirement 'Codex detects checkout changes during review' is PARTIAL: “A changed commit, Git status, tracked diff or nonignored untracked file content SHALL stop the round.” A file with staged and unstaged changes whose worktree bytes stay fixed can have its staged content replaced without changing the combined HEAD diff or the MM status. The comparison also gives a traceback for invalid stored JSON whose digest matches. |
 | R-22 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The controller runs in the session and reads only checked files"] | resolved | resolved in round 3 from fixed ba0015d1ac9048fbe59dd5765a124179ad5dfdb7 | 2 |  |  | the requirement 'The controller runs in the session and reads only checked files' is PARTIAL: The live run records model-driven dispatch and queue behavior. It does not establish the delivered fit path or the complete verification log. The prior-step prompt fixture does not test all initial prompt fields. |
-| R-23 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Each lens argues one case"] | fixed | 93fce4b4654c08a88537c2656eb89d33dc778354 | 3 |  |  | the requirement 'Each lens argues one case' is PARTIAL: No recorded fixture exercises either the wrong-phase return or the fit reviewer's production of a collapse object. |
+| R-23 | 2 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Each lens argues one case"] |  | regressed from fixed 93fce4b4654c08a88537c2656eb89d33dc778354 | 3 |  |  | the requirement 'Each lens argues one case' is PARTIAL: No recorded fixture exercises either the wrong-phase return or the fit reviewer's production of a collapse object. |
 | R-24 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A deep review adds one pass from another model family"] | resolved | resolved in round 3 from fixed ba0015d1ac9048fbe59dd5765a124179ad5dfdb7 | 2 |  |  | the requirement 'A deep review adds one pass from another model family' is PARTIAL: The converter and merge runs prove family rejection, default acceptance and merge behavior. No recorded run establishes actual dispatch with the flag or the lack of dispatch without it. |
-| R-25 | 3 | 3 | blocker | in-change | wrong-behaviour | ["path","plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py",173] | fixed | 93fce4b4654c08a88537c2656eb89d33dc778354 | 3 |  |  | The strict checkout snapshot can miss edits to an untracked file whose undecodable filename bytes collide with another file's decoded name. |
+| R-25 | 3 | 4 | blocker | in-change | wrong-behaviour | ["path","plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py",173] | resolved | resolved in round 4 from fixed 93fce4b4654c08a88537c2656eb89d33dc778354 | 3 |  |  | The strict checkout snapshot can miss edits to an untracked file whose undecodable filename bytes collide with another file's decoded name. |
+| R-26 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["specs/openspec-review/spec.md","Requirement: Each lens argues one case"],"Each agent file SHALL name the phase it serves, the checks that belong to `spec_check.py` and that it must not repeat"] |  |  |  |  |  | The implementation reviewer’s instructions omit which checks are reserved for spec_check.py. Rendering osr-verify carries that omission into both role files. |
 
 ## Reviewed files
 
@@ -208,7 +222,7 @@ None.
 | evals/osr-plan-fit-duplicate-export/prompt.md | c0276fb72ea190735c739caf85e5118d920aa001 | sha256:e62d934271fcf33c1bc14e56ca410dc076e822c7c29bdc3cd0617fb0cd8101ac |
 | openspec/changes/codex-openspec-review/.openspec.yaml | c79a9e6e2de4cbd3ad7729a40f1b49862038dff6 |  |
 | openspec/changes/codex-openspec-review/clarify.md | c3828e2cc57e7e029acc58512bbbd7dafec03399 |  |
-| openspec/changes/codex-openspec-review/codex-run.md | 08ad98a3865fa144878da12e72b96b11a358140f |  |
+| openspec/changes/codex-openspec-review/codex-run.md | fa16bbb0adf158bd0dbfc723b748a7f28abe4a79 |  |
 | openspec/changes/codex-openspec-review/design.md | ec61f1e1fea585db3b62be7cc5d89e777e050683 |  |
 | openspec/changes/codex-openspec-review/explore.md | 77e4603479b26e9cb8761d5564e09cd89876ab4a |  |
 | openspec/changes/codex-openspec-review/proposal.md | fa5e2a1abfedc6ef98f1f754be108a35267b53fc |  |
@@ -228,12 +242,12 @@ None.
 | plugins/sb-agent-skills/skills/openspec-review/scripts/codex_review.py | 6f4c4b967adc74bb299716c38c3a250fa8257fec | sha256:316e8ff057a8cb46f930dee220dadc0e1c3713079d35707e95fe367dec2e4891 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py | c7ece9ade2e1f06ad25a86d58700098a24565aaf | sha256:c251b70580d29d819518abbee306b70300a4aad1964cf33b1f1b7a081fa336e1 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py | 1a235f00eb6409ddf21f08ae9f1ab53d0bad1642 | sha256:3dce680b25b26879458839ab117bb76f9f334da9476c866b6f2b4cc25d1cee70 |
-| plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py | fccaf8177494d10c27a750744b29eb14d9d6434c | sha256:3235a870b060e7ca405ddcfa6f2d243513e552c743863935cd1223248ea5346c |
+| plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py | d74e7855a1fe85e47966c0aa008d1cfb2716d299 | sha256:c13eaccafef17f3e406c223f981601ff7d22b796a1487d6d057a05f36910bfcc |
 | scripts/eval_cases.py | 7288baa5616a181f3d672b05fe9e733f1406cb66 | sha256:8a7864d89d8571ae461ae78d805c25b5363ce09fdb4cce5cb200cb2c9f92a011 |
 | scripts/render_agents.py | 7feb715edcc588d166e401dda33d23c68a081366 | sha256:e31414a37b422b11c679a285fd9bcd689f87e21a0d3e07fa40f9fc2cc3d70cb3 |
 | tests/fixtures/evals/bin/osr_plan_fixture.py | b5ff87d16fbe8abeddcc91fff3f9607f07f83a3f | sha256:efd80c1082fb19817f0fdbe58185357441d0f1a7f7c476322319b9e3ad6f2804 |
 | tests/test_agent_definitions.py | 7e247b1a918420439d84165d751a4e614060e5e5 | sha256:f7c9fb55cc4687b7741b38643b9243ead2e9bb79e29a4f37fff58940edb9a275 |
-| tests/test_openspec_review.py | d2760f3849eb5e6911b9c0ba939d5707787098e0 | sha256:241df9dbea5f3da513658fd115500b51786837d2e00ec632bb23cd2bd974b90d |
+| tests/test_openspec_review.py | 386b0e1abbf9a40876911ea861bf9972fdddcee9 | sha256:13ffc35d4e0fb406fe64226223cf3ca2d99acfa00d9bdbe2d0dbb245e71df592 |
 | tests/test_suite_agents.py | 4ec79ad8fa5d31c3eaa25d9c83119d8da1f395da | sha256:cac39006617c0bfdda3f0d88532402b7efaf11e32071d16338b328b21ef70987 |
 
 ## Plan review (2026-12-22)
