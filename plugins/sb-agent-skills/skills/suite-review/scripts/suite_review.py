@@ -700,7 +700,9 @@ def estimate(lane):
 def worktree_state(root, *, strict=False):
     """HEAD, the porcelain status, and content hashes of the diff and of each untracked file."""
     head = git(root, 'rev-parse', 'HEAD').strip()
-    status = git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all', binary=strict)
+    # A rename or copy has a second path that can itself start with the untracked marker.
+    options = ['--no-renames'] if strict else []
+    status = git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all', *options, binary=strict)
     # Strict snapshots must round-trip the original path bytes when opening untracked files.
     entries = sorted(e for e in os.fsdecode(status).split('\0') if e)
 

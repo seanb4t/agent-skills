@@ -8060,13 +8060,17 @@ class GateTests(unittest.TestCase):
         shutil.move(str(scripts), str(broken))
         shutil.move(str(self.tmp / 'grepping'), str(self.tmp / 'skill' / 'grepping'))
         payload = json.dumps({'tool_input': {'command': 'openspec archive alpha'}, 'cwd': str(self.repo)})
-        result = subprocess.run([sys.executable, str(broken / 'openspec_review_gate.py'), '--harness', 'claude'], input=payload,
-                                capture_output=True, text=True, env={**os.environ, 'OPENSPEC_REVIEW_GATE': ''}, timeout=60)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        out = json.loads(result.stdout)['hookSpecificOutput']
-        self.assertEqual(out['permissionDecision'], 'deny')
-        self.assertIn('JSONDecodeError', out['permissionDecisionReason'])
         gate = [sys.executable, str(broken / 'openspec_review_gate.py'), '--harness', 'claude']
+        reasons = {}
+        for harness in ('claude', 'codex'):
+            result = subprocess.run([*gate[:-1], harness], input=payload, capture_output=True, text=True,
+                                    env={**os.environ, 'OPENSPEC_REVIEW_GATE': ''}, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            out = json.loads(result.stdout)['hookSpecificOutput']
+            self.assertEqual(out['permissionDecision'], 'deny')
+            self.assertIn('JSONDecodeError', out['permissionDecisionReason'])
+            reasons[harness] = out['permissionDecisionReason']
+        self.assertEqual(reasons['codex'], reasons['claude'])
         plain = subprocess.run(gate, input=json.dumps({'tool_input': {'command': 'ls -la && git status'}, 'cwd': str(self.repo)}),
                                capture_output=True, text=True, env={**os.environ, 'OPENSPEC_REVIEW_GATE': ''}, timeout=60)
         self.assertEqual((plain.returncode, plain.stdout), (0, ''), plain.stderr)  # a broken gate still lets other commands run
@@ -8566,6 +8570,18 @@ class CodexReviewTests(unittest.TestCase):
         self.assertIn('HEAD moved', self.compare(code=2).stderr)
         (self.repo / '.git').rename(self.root / 'git')
         self.assertIn('git rev-parse', self.compare(code=2).stderr)
+
+    def test_rename_source_cannot_look_like_an_untracked_entry(self):
+        git_run(self.repo, 'config', 'status.renames', 'true')
+        git_run(self.repo, 'mv', 'tracked', '?? old')
+        git_commit(self.repo, 'track the original name')
+        git_run(self.repo, 'mv', '?? old', 'new')
+        self.assertEqual(git_run(self.repo, 'status', '--porcelain=v1', '-z').stdout, 'R  new\0?? old\0')
+        self.start()
+        self.compare()
+        (self.repo / 'new').write_text('changed')
+        self.assertIn('checkout changed', self.compare(code=2).stderr)
+        self.assertEqual((self.repo / 'new').read_text(), 'changed')
 
     def test_distinct_untracked_names_with_invalid_utf8(self):
         # Some filesystems reject raw 0xff. Supply the same Git bytes and files on every platform.
