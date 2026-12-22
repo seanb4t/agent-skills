@@ -110,6 +110,9 @@ agents:
       maxTurns: 60
       tools: [Read, Grep, Glob, Write]
       color: purple
+    codex:
+      model: gpt-6.2-sol
+      model_reasoning_effort: medium
 
   osr-plan-fit:
     body: osr-plan-fit.md
@@ -121,6 +124,9 @@ agents:
       maxTurns: 60
       tools: [Read, Grep, Glob, Write]
       color: cyan
+    codex:
+      model: gpt-6.2-sol
+      model_reasoning_effort: medium
 
   osr-plan-edges:
     body: osr-plan-edges.md
@@ -132,6 +138,9 @@ agents:
       maxTurns: 60
       tools: [Read, Grep, Glob, Write, Bash]
       color: red
+    codex:
+      model: gpt-6.2-sol
+      model_reasoning_effort: medium
 
   osr-verify:
     body: osr-verify.md
@@ -143,6 +152,9 @@ agents:
       maxTurns: 60
       tools: [Read, Grep, Glob, Write]
       color: blue
+    codex:
+      model: gpt-6.2-sol
+      model_reasoning_effort: medium
 
   explore-debater:
     body: explore-debater.md

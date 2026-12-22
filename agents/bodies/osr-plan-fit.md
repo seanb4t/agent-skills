@@ -14,7 +14,7 @@ Check `## Reuse` of `design.md`: for each row, judge whether the named pattern i
 
 Take each finding from the classes below, with that class's severity and category. Your id prefix is `pfi`, so your finding ids are `pfi-<n>`.
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/openspec-review/references/fit-lens.md` first. It is your rulebook: the component definition, the categories with their severities, the duplication kinds that `duplication_kind` takes, the collapse object, the exclusions and the generic bespoke cases. This body repeats none of its tables. Each `duplication` finding carries a `collapse` object, as the rulebook says. If the prompt names a path for the repository rows of the library-preference table, read them there.
+Read the file on the `fit rulebook:` line first. It gives the absolute path of `references/fit-lens.md` in the active plugin. If the line is missing or you cannot read the file, stop with `Status: blocked`. It is your rulebook: the component definition, the categories with their severities, the duplication kinds that `duplication_kind` takes, the collapse object, the exclusions and the generic bespoke cases. This body repeats none of its tables. Each `duplication` finding carries a `collapse` object, as the rulebook says. If the prompt names a path for the repository rows of the library-preference table, read them there.
 
 # What not to accept
 

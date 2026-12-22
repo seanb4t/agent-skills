@@ -40,10 +40,36 @@ codex plugin marketplace upgrade
 codex plugin add sb-agent-skills@seanb4t
 ```
 
-Codex loads no agent from a plugin. To use the review agents, copy the files
-of `codex-agents/` in the installed plugin to `~/.codex/agents/`. The shared
-skills find their scripts from the copy that Codex loads. The skills
-`explore` and `openspec-review` still require Claude Code.
+Register the agents from the installed plugin's `codex-agents/` directory.
+Ask Codex for the path of the `openspec-review` skill it loaded. From the
+directory that holds its `SKILL.md`, run these commands to register just
+the four OpenSpec reviewers. Repeat after an update.
+
+```bash
+agents="${CODEX_HOME:-$HOME/.codex}/agents"
+mkdir -p "$agents"
+for src in ../../codex-agents/osr-{plan-approach,plan-fit,plan-edges,verify}.toml; do
+    dest="$agents/${src##*/}"
+    if test -e "$dest" || test -L "$dest"; then
+        diff -u "$dest" "$src"
+    else
+        cp -n "$src" "$dest"
+    fi
+done
+```
+
+The loop shows differences and leaves existing files alone. Back up local
+edits before you replace an old copy. Keep only one file per role name.
+You can restore your model and reasoning effort choices. The review warns
+about those overrides and stops for other differences. Copy the other
+TOML files to the same directory for the other review skills.
+
+Start a new Codex session. Run `$sb-agent-skills:openspec-review <change> plan`
+or replace `plan` with `implementation`. The reviewers need permission to
+write temporary reports. They inherit your session's access. Review only
+trusted projects. The checkout comparison cannot protect Git metadata,
+ignored files or files outside the repository. The `explore` skill still
+requires Claude Code.
 
 ### claude.ai
 
@@ -65,7 +91,7 @@ besides that. "Optional" means that the skill works without it.
 | `grepping` | yes | `rg`. Optional: `ast-grep` |
 | `handoff` | no | engram |
 | `house-rules` | yes | Optional: engram, codegraph |
-| `openspec-review` | no | Claude Code, `openspec`, `git`. Optional: `gh` or `bd` for the follow-up issue, `codex` for a deep review |
+| `openspec-review` | no | `openspec`, `git`. Optional: `gh` or `bd` for the follow-up issue. A deep review needs `codex` in Claude Code or `claude` in Codex |
 | `openspec-review-setup` | no | `openspec` |
 | `pickup` | no | engram, `gh` |
 | `pr-triage` | no | `gh`, `wt` ([worktrunk](https://worktrunk.dev)). In Codex, `codex` |

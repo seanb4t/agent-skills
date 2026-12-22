@@ -41,9 +41,21 @@ class DataTests(unittest.TestCase):
                     self.assertTrue((BODIES / entry['shared']).is_file())
 
     def test_the_numbers_of_agent_files(self):
-        entries = agents()
-        self.assertEqual((sum('claude' in entry for entry in entries.values()),
-                          sum('codex' in entry for entry in entries.values())), (13, 6))
+        shared = {'devops-code-reviewer', 'osr-plan-approach', 'osr-plan-edges', 'osr-plan-fit', 'osr-verify',
+                  'pr-triage', 'review-impact', 'review-lint', 'review-scope', 'second-reader'}
+        claude_only = {'explore-arbiter', 'explore-debater', 'fable-security-reviewer'}
+        expected = {render.CLAUDE_DIR / f'{name}.md' for name in shared | claude_only}
+        expected.update(render.CODEX_DIR / f'{name}.toml' for name in shared)
+        self.assertEqual(set(render.expected(render.load())), expected)
+
+    def test_one_description_change_reaches_both_files(self):
+        data = agents()
+        description = 'Compare the changed files with the requested scope.'
+        data['review-scope']['description'] = description
+        files = render.expected(self.load(data))
+        front = files[render.CLAUDE_DIR / 'review-scope.md'].split('---\n', 2)[1]
+        self.assertEqual(yaml.safe_load(front)['description'], description)
+        self.assertEqual(tomllib.loads(files[render.CODEX_DIR / 'review-scope.toml'])['description'], description)
 
     def test_a_key_that_the_generator_does_not_know_is_refused(self):
         for block in ('claude', 'codex'):
@@ -97,6 +109,22 @@ class GeneratedFileTests(unittest.TestCase):
                 self.assertEqual((front['name'], other['name']), (name, name))
                 self.assertEqual((front['description'], other['description']), (entry['description'],) * 2)
                 self.assertEqual(body.rstrip('\n'), other['developer_instructions'].rstrip('\n'))
+
+    def test_codex_reviewers_share_the_turn_budget(self):
+        entries = render.load()
+        roles = {'osr-plan-approach', 'osr-plan-fit', 'osr-plan-edges', 'osr-verify'}
+        self.assertEqual({p.stem for p in render.CODEX_DIR.glob('osr-*.toml')}, roles)
+        for name in roles:
+            role = codex(name)
+            self.assertEqual((role['model'], role['model_reasoning_effort']), ('gpt-6.2-sol', 'medium'))
+            self.assertNotIn('sandbox_mode', role)
+            for turns in (60, 90):
+                entry = entries[name]
+                entry['claude']['maxTurns'] = turns
+                body = tomllib.loads(render.codex_file(name, entry))['developer_instructions']
+                self.assertEqual(body, render.claude_file(name, entry).split('---\n\n', 1)[1])
+                self.assertTrue(body.endswith(f'Your turn limit is {turns}. Your stop turn is {turns - 15}.\n'))
+        self.assertEqual(codex('review-scope')['developer_instructions'], entries['review-scope']['body_text'])
 
     def test_each_file_holds_only_its_own_settings(self):
         for name, entry in agents().items():

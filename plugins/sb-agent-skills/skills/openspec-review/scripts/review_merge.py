@@ -63,10 +63,10 @@ Commands:
         the intent list of osr-plan-approach as `## Intent`, and adds an `unasked` should-fix for
         each delta requirement that no intent item names. Both phases add the lines of
         <handoff>/instructions-gaps.txt to the decision cell of the round.
-  deep <cycle-N.json> --handoff <dir> --change-root <dir> --phase plan|implementation --head <sha> [--repo-root <dir>]
+  deep <cycle-N.json> [--harness claude|codex] --handoff <dir> --change-root <dir> --phase plan|implementation --head <sha> [--repo-root <dir>]
         Write <handoff>/osr-second-opinion.json from one sb-agent-skills:second-opinion cycle report, for --deep. Refuse with
-        exit 2 when the `Reader:` line of the cycle-N.md beside it names claude or a Claude model (the family of
-        the phase agents), or the cycle did not finish. Map blocker, major, minor and nit to blocker, should-fix,
+        exit 2 when the `Reader:` line of the cycle-N.md beside it does not name the other family for both reader
+        and model (the controller defaults to claude), or the cycle did not finish. Map blocker, major, minor and nit to blocker, should-fix,
         suggestion and note (osr-verify's blocker and should-fix alone in the implementation phase), cite the line
         the finding names (the artifact form with the nearest heading in the change), make a plan blocker with no
         basis a should-fix, keep the plan cap, and put what the rules leave out in notes.
@@ -1866,7 +1866,13 @@ def require_prompts(prompts_dir: Path, agents: list[str]) -> None:
         if not path.is_file():
             problems.append(f'{path.name} is absent')
             continue
-        values = dict(GATE_LINE.findall(path.read_text()))
+        prompt = path.read_text()
+        if agent == 'plan-fit':
+            rules = re.findall(r'^fit rulebook:[ \t]*(.*)$', prompt, re.M)
+            rulebook = Path(rules[0].strip()) if len(rules) == 1 else Path()
+            if not rulebook.is_absolute() or not rulebook.is_file():
+                problems.append(f'{path.name} needs a fit rulebook line with an absolute path to a file')
+        values = dict(GATE_LINE.findall(prompt))
         absent = [key for key in GATE_KEYS if not values.get(key)]
         if absent:
             problems.append(f'{path.name} has no {", ".join(absent)} line')
@@ -2227,7 +2233,8 @@ DEEP_SEVERITY = {'plan': {'blocker': 'blocker', 'major': 'should-fix', 'minor': 
                  'implementation': {'blocker': 'blocker', 'major': 'should-fix'}}
 DEEP_CONFIDENCE = {'CONFIRMED': 0.9, 'PLAUSIBLE': 0.6}
 DEEP_CONSEQUENCE = {'plan': 'next-change', 'implementation': 'wrong-behaviour'}
-DEEP_FAMILY = re.compile(r'claude|opus|sonnet|haiku|fable', re.I)  # the family of the phase agents
+DEEP_FAMILIES = {'claude': re.compile(r'^(?:claude|opus|sonnet|haiku|fable)(?:[-.]|$)', re.I),
+                 'codex': re.compile(r'^(?:gpt|codex|o[1-9]\d*)(?:[-.]|$)', re.I)}
 DEEP_DONE = ('DONE', 'DONE_WITH_CONCERNS')
 HEADING = re.compile(r'#{1,6}\s+(.+?)\s*#*\s*$')
 
@@ -2315,9 +2322,10 @@ def deep(args) -> int:
         raise Refusal(f'{report_path} is not a second-opinion cycle report: it needs an object whose findings are a '
                       'list of objects')
     reader, model = deep_reader(report_path)
-    if reader == 'claude' or DEEP_FAMILY.search(model):
-        raise Refusal(f'the deep pass ran on {reader} ({model}), the family of the phase agents; run second_reader.py '
-                      'with --reader codex')
+    other = 'claude' if args.harness == 'codex' else 'codex'
+    if reader != other or not DEEP_FAMILIES[other].match(model):
+        raise Refusal(f'the deep pass needs a {other} reader and model, got {reader} ({model}). '
+                      f'Run second_reader.py with --reader {other}')
     if report.get('status') not in DEEP_DONE:
         raise Refusal(f'the second-opinion cycle ended {report.get("status")}: the merge runs without the deep pass')
     change_root = Path(args.change_root).resolve()
@@ -2447,6 +2455,7 @@ def main(argv=None) -> int:
     d.add_argument('--change-root', required=True)
     d.add_argument('--repo-root')
     e = commands.add_parser('deep')
+    e.add_argument('--harness', choices=('claude', 'codex'), default='claude')
     e.add_argument('report', help='the cycle-N.json that second_reader.py run wrote, with its cycle-N.md beside it')
     e.add_argument('--handoff', required=True)
     e.add_argument('--change-root', required=True)

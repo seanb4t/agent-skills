@@ -32,23 +32,26 @@ SCHEMA = MERGE.with_name('review_handoff_schema.json')
 EXPLORE = MERGE.parents[2] / 'explore/scripts/explore_record.py'
 
 
-def agent_of(case: str) -> str:
-    """The plan agent that the name of CASE starts with."""
+def check_case_name(case: str) -> None:
+    """Require the name of a plan agent at the start of CASE."""
     agents = [f'osr-{lens}' for lens in json.loads(SCHEMA.read_text())['phases']['plan']]
     found = [agent for agent in agents if case.startswith(f'{agent}-')]
     if not found:
         sys.exit(f'{case}: the name must start with one of {", ".join(agents)}')
-    return found[0]
 
 
-def prepare(review: Review, agent: str) -> None:
-    """Write the handoff directory of the plan pass, with the prompt of AGENT."""
+def prepare(review: Review) -> None:
+    """Write the handoff directory of the plan pass, with the prompts of the three roles."""
     handoff, head = review.root / 'handoff', run('git', 'rev-parse', 'HEAD')
     (handoff / 'prompts').mkdir(parents=True)
     (handoff / 'head.txt').write_text(f'{head}\n')
     prompt = {'phase': 'plan', 'change root': review.change_root, 'repository root': review.root,
               'handoff directory': handoff, 'head': head, 'diff-files.txt': handoff / 'diff-files.txt', 'now': NOW}
-    (handoff / f'prompts/{agent}.txt').write_text(''.join(f'{key}: {value}\n' for key, value in prompt.items()))
+    for lens in json.loads(SCHEMA.read_text())['phases']['plan']:
+        lines = dict(prompt)
+        if lens == 'plan-fit':
+            lines['fit rulebook'] = MERGE.parents[1] / 'references/fit-lens.md'
+        (handoff / f'prompts/osr-{lens}.txt').write_text(''.join(f'{key}: {value}\n' for key, value in lines.items()))
     names = ('--phase', 'plan', '--head', head, '--base', 'main', '--plan-pass', '--handoff', handoff)
     review.merge('prior', *names)
     failures = (handoff / 'spec-check.txt').read_text()
@@ -62,7 +65,8 @@ def prepare(review: Review, agent: str) -> None:
 
 
 def main(case: str) -> None:
-    agent, data = agent_of(case), load(case)
+    check_case_name(case)
+    data = load(case)
     review = Review(data['CHANGE'], [])
     run('git', 'init', '-q', '-b', 'main')
     with Path('.git/info/exclude').open('a') as exclude:
@@ -77,7 +81,7 @@ def main(case: str) -> None:
     phase = run(sys.executable, MERGE, 'phase', '--base', 'main', '--repo-root', review.root)
     if phase != 'plan':
         sys.exit(f'{case}: HEAD holds a path outside openspec/, so the phase is {phase}')
-    prepare(review, agent)
+    prepare(review)
 
 
 if __name__ == '__main__':
