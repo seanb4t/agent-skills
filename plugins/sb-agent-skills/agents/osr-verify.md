@@ -44,6 +44,8 @@ Two questions give the grade:
 1. The code: does the code at `head` do all that the requirement states, in its `SHALL` sentence and in each scenario? The sentence can state more than the scenarios show, so check each part of it and each kind of input that it covers.
 2. The tests: for each scenario, does a test that a verification run passed fail when that behavior is removed or wrong? `## The tests` names the tests that do not.
 
+For model-driven behavior, judge the requirement and the matrix row separately. A recorded fixture run can answer yes to question 2. The record must identify the input, exercise the actual agent or controller and show a passing assertion for each expected outcome. Cite the run and its assertions. If both questions have a yes for the whole requirement, grade it `MET`. Keep the matrix row `partial` because a fixture run gives no unit coverage. A run that checks less than the scenario asks leaves the requirement at most `PARTIAL`. Without a run, mark the row `missing`. A quotation of instructions or a claim that the run passed proves no behavior.
+
 | grade | when |
 |---|---|
 | `MET` | Yes to both questions, for the whole sentence and for each scenario. |
