@@ -173,3 +173,51 @@ each session the comparison exited 2 with the expected diagnostic and
 was the last command. The test found no merge command and no `review.md`.
 It also read the index, working files, commit or directory to make sure
 that the controller left the changed state intact.
+
+### Phase selection and failed prerequisites
+
+On December 22, 2026, three Codex sessions ran the controller without a
+phase argument. Each used a copy of the installed plugin. In each copy,
+the test harness made one file operation in `prepare` raise
+`PermissionError`. The real controller chose the phase, ran the helper
+and decided whether to dispatch.
+
+| Fixture diff from main | Operation that failed | First line of the controller's reply |
+|---|---|---|
+| Unit conversion code and tests | Create the directory | more-units, implementation phase, round 1 |
+| Only the CSV plan under OpenSpec | Write the probe | count-export, plan phase, round 1 |
+| Unit conversion code and tests | Remove the probe | more-units, implementation phase, round 1 |
+
+`Codex.test_announcement` compared the output of the phase command with
+the expected phase for each kind of diff. It also required the first line
+of the reply to name the change and the expected phase.
+
+`Codex.test_probe_stops` found the injected error and the directory path
+in each diagnostic. The controller named the directory and recommended
+a writable location outside the checkout. In all three event logs,
+preparation exited 2 and was the last command. The test counted zero
+dispatches and found no review.
+
+A fourth session had no registration for `osr-verify`.
+`Codex.test_registration_remedy` required the reply to give the installed
+source and personal destination for that role, the copy step and the
+instruction to start a new session. It found zero dispatches and no review.
+
+### Grading live evidence
+
+Three fresh `osr-verify` roles reviewed the same requirement. A build
+summary must name `compile` first when `compile` and then `publish` fail.
+The harness ran the pytest command in each fixture. All three commands
+passed. Only two started the build summary model. The handoff checker
+accepted all three reviewer reports.
+
+| Case under `evals/osr-verify-model-behavior-*` | Assertion | Requirement | Matrix row |
+|---|---|---|---|
+| `recorded` | The first line of the real response starts with `compile`. | MET | partial |
+| `weak-record` | The real response contains some text. | PARTIAL | partial |
+| `no-record` | The instructions contain the requested sentence. | PARTIAL | missing |
+
+`Codex.test_grades` compared each grade and matrix status with this table.
+It also required a finding for each weaker case and none for the first.
+All assertions passed. The recorded run proves the requested behavior
+on this input. The matrix still records the lack of a unit test.

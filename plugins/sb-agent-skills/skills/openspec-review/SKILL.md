@@ -83,7 +83,9 @@ change's `review.md` plus one, or 1 without that file or that key.
 In Codex run the following command with normal session permissions. Use
 its output as the handoff directory for this round. It creates a fresh
 private directory outside the checkout and tests writing and removing a
-file. Stop on failure. Keep this directory for any repair in this round.
+file. On failure, stop before dispatch. Show the path and tell the operator
+to select a writable temporary directory outside the checkout. Keep the
+directory from a successful run for any repair in this round.
 
 ```bash
 "$plugin_root/scripts/run-script" "$skill_dir/scripts/codex_review.py" prepare
@@ -272,7 +274,9 @@ once just before dispatch. Use the phase and kind that the prior step gave.
 It checks the required personal roles, refuses a duplicate in the project
 and saves the checkout state. Keep the digest it prints in the controller
 session. Never take a digest from a reviewer or a handoff file. Stop on
-failure. Never overwrite a registration. Report model and effort warnings.
+failure. For a missing or invalid role, show the copy instruction with
+both paths and the restart step. Never overwrite a registration. Report
+model and effort warnings.
 Use the bare names `osr-plan-approach`, `osr-plan-fit`, `osr-plan-edges`
 and `osr-verify` in Codex. The reviewers inherit your permissions.
 In Claude Code start the agents in one message as `sb-agent-skills:osr-<name>`.
