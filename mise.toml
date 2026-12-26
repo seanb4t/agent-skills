@@ -5,14 +5,14 @@
 actionlint = "1.7.12"
 # The eval task and the eval workflow run this version, so that a score does not change with the
 # Claude Code of the machine.
-claude = "2.1.345"
+claude = "2.1.357"
 gitleaks = "8.30.1"
 # hk.pkl imports the hk package at the same version.
 hk = "2.16.0"
-node = "26.15.0"
+node = "26.15.1"
 "npm:@fission-ai/openspec" = "2.3.0"
-ruff = "0.17.7"
-uv = "0.13.14"
+ruff = "0.17.8"
+uv = "0.13.17"
 zizmor = "1.33.1"
 
 [env]
