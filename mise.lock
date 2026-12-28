@@ -116,6 +116,9 @@ aube = { path = ".mise/locks/npm-fission-ai-openspec/2.3.0", digest = "sha256:02
 backend = "npm:@fission-ai/openspec"
 specifiers = ["2.3.0"]
 
+[tools."npm:@fission-ai/openspec".provenance]
+repository = "github.com/Fission-AI/OpenSpec"
+
 [[tools.ruff]]
 version = "0.17.7"
 backend = "aqua:astral-sh/ruff"
