@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-12-29
+goal: give `covered_by` a structured form in openspec-review (#54, #57, #84, #106, #131, #132)
