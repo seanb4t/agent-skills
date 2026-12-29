@@ -2708,7 +2708,7 @@ class CoveredByTests(MergeBase):
             'a method of a class': ([self.item('test_a')], [f'0 {t}::ToolTests::test_a'], 'not-run'),
             'a case id of another test': ([self.item('test_a')], [f'0 {t}::test_b[test_a]'], 'not-run'),
             'the whole id of the method': ([self.item('ToolTests::test_a')], [f'0 {t}::ToolTests::test_a'], 'pass'),
-            'a quoted id': ([self.item('test_a')], [f"0 pytest 'tests/test_t.py::test_a'"], 'pass'),
+            'a quoted id': ([self.item('test_a')], ["0 pytest 'tests/test_t.py::test_a'"], 'pass'),
             'a module path of another runner': ([self.item('test_a', 'src/lib.rs')], ['0 cargo test tests::test_a'], 'pass'),
         })
 
@@ -2870,7 +2870,7 @@ class MergeTests(MergeBase):
         self.assertEqual(result.returncode, 0, result.stderr)
         text = self.review()
         self.assertEqual(text.count('\n## Ledger\n'), 1)
-        self.assertIn('- Version flag: gone ## Ledger  \\| a \\| b \\| \\| R-9 \\| x \\|', text)
+        self.assertIn('- Version flag: no verification run proves test_version; gone ## Ledger  \\| a \\| b \\| \\| R-9 \\| x \\|', text)
         self.assertEqual(LIB.review_verdict(text), LIB.read_frontmatter(text)["verdict"])
 
     def test_a_defined_test_passes_and_a_name_prefix_does_not_count(self):
