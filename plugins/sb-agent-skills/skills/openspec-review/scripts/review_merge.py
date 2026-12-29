@@ -43,7 +43,8 @@ Commands:
         refuses when a run of review.md, of any round, leaves with no new run of its command, if the
         run failed or its command is a `Verify with` command. A failed run is free to leave when a
         new matrix row names another test that ran. After the last retry, RETRY_CAP of them, an
-        open blocker that is no ctl-ungraded row makes the merge write `## Escalation`. In the implementation
+        open blocker that is no ctl-ungraded row makes the merge write `## Escalation`. A retry with no
+        requirement below MET is a pass, which carries the live failed runs as a retry does. In the implementation
         phase a narrow round drops the grades and the matrix rows of the requirements it grades, keeps the rest,
         carries no run, and refuses when --runs holds no run of a `Verify with` command of a task
         that is no proof task. A `ctl-lens` row of osr-verify that is older than the narrow round stays
@@ -138,11 +139,12 @@ sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
-    PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
+    NOT_GRADED, REQUIREMENT_COLUMNS, requirement_table, PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
     scope_words, shown, task_verify_commands, uncommitted, verify_run, strict_loads, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
 LOW_CONFIDENCE = 0.7
+QUOTE_CHARS = 200  # the longest quote of a controller row, as of an envelope
 TEST_NAME = re.compile(r'\btest_\w+')
 TEST_FILE = re.compile(r'(\S+\.(?:py|go|ts|js|kt|java|rb|sh|bats))\b')
 ACTION_SEVERITIES = ('blocker', 'should-fix', 'suggestion')  # a row the author triages before the next round
@@ -562,15 +564,6 @@ def joined_runs(old: list[tuple[int, str]], new: list[tuple[int, str]]) -> list[
 
 # ------------------------------------------------------------------ requirements
 
-REQUIREMENT_COLUMNS = ('requirement', 'grade', 'evidence', 'reason', 'round')
-
-
-def requirement_table(text: str | None) -> list[dict]:
-    """The rows of `## Requirements` in review.md. Raises ValueError on a table that does not parse."""
-    rows = markdown_table(section(text, '## Requirements')) if text else []
-    return [{column: row.get(column, '') for column in REQUIREMENT_COLUMNS} for row in rows]
-
-
 def failed_requirements(text: str | None, plan) -> list[str]:
     """The requirements that PLAN grades, a retry or a rerun of a narrow round: each row of `## Requirements` whose
     grade is not MET, and in a rerun each row that the replaced round graded, since a rerun grades the same ones."""
@@ -704,7 +697,7 @@ def graded_requirements(envelope: dict, change_root: Path, text: str | None, pla
     stays = (lambda row: row['requirement'] not in asked) if plan.kind == NARROW else \
         (lambda row: not of_replaced_retry(row['round'], plan))
     kept = {row['requirement']: row for row in requirement_table(text) if stays(row)} if plan.kind != PASS else {}
-    blank = {'grade': 'not graded', 'evidence': '', 'reason': f"osr-verify reported {envelope['status']}", 'round': str(plan.number)}
+    blank = {'grade': NOT_GRADED, 'evidence': '', 'reason': f"osr-verify reported {envelope['status']}", 'round': str(plan.number)}
     return [graded.get(name) or kept.get(name) or dict(blank, requirement=name) for name in names]
 
 
@@ -974,7 +967,7 @@ def incomplete_lenses(statuses: dict[str, str], envelopes: dict[str, dict]) -> l
 def ungraded_scope(requirements: list[dict], change_root: Path) -> tuple[list[str], dict[str, int]]:
     """The requirements that osr-verify left `not graded`, and for each scenario name the count of its other
     requirements, which is the count of matrix rows that it needs. A retry asks for each `not graded` requirement again."""
-    ungraded = [row['requirement'] for row in requirements if row['grade'] == 'not graded']
+    ungraded = [row['requirement'] for row in requirements if row['grade'] == NOT_GRADED]
     needed: dict[str, int] = {}
     for block in delta_requirement_blocks(change_root):
         for scenario in set(block.scenarios):
@@ -1007,6 +1000,16 @@ def proof_table_rows(change_root: Path) -> list[dict]:
             for task in proof_tasks(change_root)]
 
 
+def cut_quote(text: str) -> str:
+    """TEXT, the quote of a failed run, within QUOTE_CHARS: a longer one is cut and ends in a hash of the whole of it, so
+    two commands with one long prefix keep two ledger rows."""
+    whole = text if len(text) <= QUOTE_CHARS else squash(text)
+    if len(whole) <= QUOTE_CHARS:
+        return whole
+    mark = f' … {hashlib.sha256(whole.encode(errors="surrogatepass")).hexdigest()[:12]}'
+    return whole[:QUOTE_CHARS - len(mark)].rstrip() + mark
+
+
 def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[int], scenarios: list[str],
                     incomplete: list[tuple[str, str, int]], phase: str, ungraded: list[str] = (),
                     needed: dict[str, int] | None = None, kind: str = PASS) -> list[dict]:
@@ -1019,22 +1022,23 @@ def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[
     def add(ident, lens, severity, category, claim, action, quote, consequence=PLAIN_CONSEQUENCE):
         row = {'id': ident, 'src': ident, 'lens': lens, 'lenses': [lens], 'severity': severity, 'scope': 'in-change',
                'consequence': consequence, 'category': category, 'claim': claim, 'action': action, 'confidence': 1.0, 'parts': [(ident, claim, action)],
-               'evidence': [{'artifact': 'review', 'heading': category, 'quote': quote[:200]}]}
+               'evidence': [{'artifact': 'review', 'heading': category, 'quote': quote[:QUOTE_CHARS]}]}
         row['places'] = [location(row)]
         ctl.append(row)
 
     for row in rows:
-        if row['status'] in ('covered', 'partial') and row.get('verified') == 'fail':
+        if row.get('verified') == 'fail':
             add('ctl-verify', VERIFY_LENS, 'blocker', 'verification-failed',
                 f"{row['status']} row '{row['scenario']}' failed its verification run", 'fix the test or the code, then rerun the review',
-                f"{row['scenario']}: {row.get('covered_by', '')}")
+                cut_quote(f"{row['scenario']}: {row.get('covered_by', '')}"))
         if phase == 'implementation' and row['status'] == 'covered' and row.get('verified') == 'not-run':
             add('ctl-not-run', VERIFY_LENS, 'should-fix', 'not-run',
                 f"covered row '{row['scenario']}' has no verification run", 'run the covering test and record it in verification-runs.txt', row['scenario'])
     for i, (code, command) in enumerate(runs):
         if code != 0 and i not in matched:
             add('ctl-unmatched', VERIFY_LENS, 'blocker', 'unmatched-failure',
-                f'a verification run failed and matches no matrix row: exit {code}', 'map the run to a scenario or fix it', command)
+                f'a verification run failed and matches no matrix row: exit {code}', 'map the run to a scenario or fix it',
+                cut_quote(command))
     given = [row['scenario'] for row in rows]
     for name in ungraded:
         add('ctl-ungraded', VERIFY_LENS, 'should-fix' if kind == PASS else 'blocker', 'ungraded', f"osr-verify left the requirement '{name}' ungraded",
@@ -1079,6 +1083,12 @@ def duplicate_problem(ledger: list[dict], ident: str, target: str) -> str | None
     if pointing:
         return f'{", ".join(pointing)} names {ident} as its duplicate target, so {ident} cannot become a duplicate'
     return None
+
+
+def target_holds(target: dict | None, raised) -> bool:
+    """Whether a duplicate of TARGET can stay closed: the operator closed TARGET, or its id is in RAISED, the rows that
+    the verdict reads."""
+    return target is not None and (target['disposition'] in TRIAGE_CLOSED - {'duplicate'} or target['id'] in raised)
 
 
 def undo_round(ledger: list[dict], marked: set[str], round_no: int) -> set[str]:
@@ -1171,13 +1181,16 @@ def assign(rows: list[dict], ledger: list[dict], round_no: int, next_id: int, re
             targets[free['id']] = row
     by_id = {entry['id']: entry for entry in ledger}
     replaced_ids = {entry['id'] for entry in replaced}
+    named = {entry['basis'] for entry in ledger if entry['disposition'] == 'duplicate'}  # before a duplicate reopens
     findings, repeats = [], []
     for ident, row in targets.items():
         entry = by_id[ident]
         row['id'], row['mark'] = ident, ''
         entry['last'] = round_no
         disposition = entry['disposition']
-        if disposition == '' or (ident in kept and higher(entry['severity'], row['severity']) == entry['severity']):
+        orphaned = disposition == 'duplicate' and not target_holds(by_id.get(entry['basis']), targets)
+        if disposition == '' or (ident in kept and not orphaned
+                                 and higher(entry['severity'], row['severity']) == entry['severity']):
             if disposition == '':
                 entry['severity'], entry['scope'] = row['severity'], row['scope']
                 entry['consequence'] = row.get('consequence', '')
@@ -1188,7 +1201,8 @@ def assign(rows: list[dict], ledger: list[dict], round_no: int, next_id: int, re
         anew = disposition == 'resolved' and is_gap_row(entry)
         severity = row['severity'] if anew else higher(entry['severity'], row['severity'])
         if disposition in CLOSED_DISPOSITIONS:
-            if disposition in TRIAGE_CLOSED and all(same_location(p, entry['location']) for p in row['places']) and severity == entry['severity']:
+            if disposition in TRIAGE_CLOSED and not orphaned and severity == entry['severity'] \
+                    and all(same_location(p, entry['location']) for p in row['places']):
                 repeats.append(row)
                 continue
             basis = f"reopened from {disposition}{was(entry['severity'], severity)}" + (f": {entry['basis']}" if entry['basis'] else '')
@@ -1208,7 +1222,7 @@ def assign(rows: list[dict], ledger: list[dict], round_no: int, next_id: int, re
                        'consequence': row.get('consequence', ''), 'location': row['places'][0], 'disposition': '', 'basis': '', 'fixed_after': '', 'override': '',
                        'judge': '', 'claim': row['claim']})
         findings.append(row)
-    seen = {row['id'] for row in findings + repeats} | {e['basis'] for e in ledger if e['disposition'] == 'duplicate'}
+    seen = {row['id'] for row in findings + repeats} | named
     ledger[:] = [e for e in ledger if not (e['id'] in replaced_ids and e['first'] == round_no and not e['disposition'] and e['id'] not in seen)]
     return findings, repeats, next_id
 
@@ -1588,6 +1602,13 @@ def carried_decision(decision: str) -> str:
     return '; '.join(part for part in decision.split('; ') if part != ESCALATED and not part.startswith(GAP_NOTE))
 
 
+def after_failed_round(rounds: list[dict], round_no: int, change_root: Path) -> bool:
+    """Whether the latest verify round before ROUND_NO asked for a change on the delta specs that CHANGE_ROOT holds now.
+    A pass without --full after such a round is the one that a retry with nothing to grade became."""
+    run = verify_run([row for row in rounds if row['round'] < round_no and row['phase'] == 'implementation'])
+    return bool(run) and run[-1]['verdict'] == 'changes-requested' and run[-1]['specs'] == specs_digest(change_root)
+
+
 def merge(args) -> int:
     change_root = Path(args.change_root).resolve()
     repo_root = Path(args.repo_root).resolve() if args.repo_root else change_root.parents[2]
@@ -1662,6 +1683,13 @@ def merge(args) -> int:
             runs = joined_runs(carried_old, runs)
         else:
             rows_of_round = [dict(row, added=str(round_no)) for row in verify['matrix']]
+            if not args.full and after_failed_round(rounds, round_no, change_root):
+                # the pass that stands for a retry with nothing to grade: a failed run stays live, as in a retry
+                old = carried_runs(text)
+                run_rounds.update({command: recorded for _, command, recorded in old})
+                run_rounds.update({command: str(round_no) for _, command in runs})
+                runs = joined_runs(live_runs([(code, command) for code, command, _ in old], rows_of_round,
+                                             task_verify_commands(change_root)), runs)
         requirements = graded_requirements(verify, change_root, text, plan)
     matrix, matched = verify_rows(rows_of_round, runs, args.phase, repo_root)
     incomplete = incomplete_lenses({lens: statuses[lens] for lens in agents}, envelopes)
@@ -1810,6 +1838,9 @@ def plan_of(args, change_root: Path, repo_root: Path, text: str | None, ledger: 
                           narrow=lambda: narrow_scope(args, change_root, repo_root, text))
     except RoundRefused as error:
         raise Refusal(str(error)) from None
+    if plan.kind == RETRY and not failed_requirements(text, plan):
+        plan = dataclasses.replace(plan, kind=PASS, attempt=1,
+                                   reason='every requirement is MET, so a retry has nothing to grade')
     if size is not None and size.gap:
         print(f'change size: {size.gap} failed, so the change counts as not small', file=sys.stderr)
     return dataclasses.replace(plan, reason=reason) if reason else plan
@@ -2086,14 +2117,19 @@ def decide(args) -> int:
         print(f"{row['id']} {row['severity']} {row.get('consequence') or '-'}: {action} ({rule})")
     fixes = [row['id'] for row in rows if row['severity'] == 'blocker']
     plan_phase = read_frontmatter(text).get('phase') == 'plan'
-    what = 'spec_check.py alone, after the fix of ' if plan_phase else 'a retry of osr-verify, after the fix of '
+    if plan_phase:
+        what = 'spec_check.py alone, after the fix of '
+    elif any(row['grade'] != 'MET' for row in requirement_table(text)):
+        what = 'a retry of osr-verify, after the fix of '
+    else:
+        what = 'a verify pass, since no requirement is below MET, after the fix of '
     print(f"new pass: {what + ', '.join(fixes) if fixes else 'no, no open blocker'}")
     return 0
 
 
 # ------------------------------------------------------------------ triage
 
-def triage_problem(ledger: list[dict], ident: str, disposition: str, args, repo_root: Path) -> str | None:
+def triage_problem(ledger: list[dict], ident: str, disposition: str, args, repo_root: Path, raised: set) -> str | None:
     """Why the disposition cannot be recorded on IDENT, else None. Sets args.basis for fixed and duplicate."""
     by_id = {row['id']: row for row in ledger}
     if ident not in by_id:
@@ -2113,6 +2149,9 @@ def triage_problem(ledger: list[dict], ident: str, disposition: str, args, repo_
         problem = duplicate_problem(ledger, ident, args.evidence or '')
         if problem:
             return problem
+        if not target_holds(next(row for row in ledger if row['id'] == args.evidence), raised):
+            return (f'the duplicate target {args.evidence} holds nothing: ## Findings does not list it, and it is not '
+                    'accepted, deferred or refuted')
         args.basis = args.evidence
     return None
 
@@ -2194,8 +2233,9 @@ def triage(args) -> int:
         repeated = sorted({ident for ident in ids if ids.count(ident) > 1})
         if repeated:
             raise Refusal(f'the row ids repeat {", ".join(repeated)}')
+    raised = {row.get('id') for row in findings_table(text)}
     for ident in ids:  # every row is checked before the ticket opens
-        problem = triage_problem(ledger, ident, chosen, args, repo_root)
+        problem = triage_problem(ledger, ident, chosen, args, repo_root, raised)
         if problem:
             raise Refusal(problem)
     by_id = {row['id']: row for row in ledger}

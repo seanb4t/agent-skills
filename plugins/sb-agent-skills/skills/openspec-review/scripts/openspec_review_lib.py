@@ -1411,6 +1411,16 @@ def reviewed_file_rows(text: str) -> list[dict] | None:
     return markdown_table(section(text, '## Reviewed files'))
 
 
+REQUIREMENT_COLUMNS = ('requirement', 'grade', 'evidence', 'reason', 'round')
+NOT_GRADED = 'not graded'  # the grade of a requirement that no agent graded
+
+
+def requirement_table(text: str | None) -> list[dict]:
+    """The rows of `## Requirements` in review.md. Raises ValueError on a table that does not parse."""
+    rows = markdown_table(section(text, '## Requirements')) if text else []
+    return [{column: row.get(column, '') for column in REQUIREMENT_COLUMNS} for row in rows]
+
+
 # ------------------------------------------------------------------ rounds
 
 ROUND_COLUMNS = ('round', 'phase', 'kind', 'head', 'digest', 'specs', 'verdict', 'new', 'repeats', 'regressions',

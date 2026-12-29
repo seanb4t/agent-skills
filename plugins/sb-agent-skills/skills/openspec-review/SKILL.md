@@ -117,7 +117,9 @@ a small change, add `--plan-pass` to the prior step, the file list and the
 merge. It starts the one plan pass, and is refused once a pass has run. In the implementation phase a later
 round is a retry of `osr-verify`, after the author committed the fixes of
 the round before. After a round that asked for no change, it is a narrow round
-or a pass, as "A narrow round" below says.
+or a pass, as "A narrow round" below says. A retry with nothing to grade, because
+each requirement is `MET`, is a pass. It carries the failed runs that are still
+live, as a retry does.
 
 In the implementation phase, run the tests first (step 5, before the
 agent), and add `--runs <handoff-dir>/verification-runs.txt` to the prior
@@ -552,7 +554,9 @@ each file of the change and each file under the change root. If one holds
 other content at the current commit, the review is stale. The exempt paths
 of `openspec/review.json`, the change's `review.md` and the checkbox marks
 of its `tasks.md` do not count. If the review is stale, run it again. The gate also
-stops when a delta spec has an edit that is not committed.
+stops when a delta spec has an edit that is not committed, and when a requirement
+of an implementation record is `not graded`. No disposition lifts that: run the
+implementation review again.
 
 A file that the change edits outside the change directory also has a hash of its
 patch in the column `patch`: the added lines, the removed lines and the file mode
@@ -638,7 +642,9 @@ When the operator changes a recommendation, record that row by hand:
   [--evidence <R-id>] [--reason <text>] [--ticket gh|beads|none]
 ```
 
-- `duplicate` takes `--evidence <R-id>`, the row it repeats.
+- `duplicate` takes `--evidence <R-id>`, the row it repeats. That row must hold:
+  `## Findings` lists it, or it is `accepted`, `deferred` or `refuted`. A merge
+  opens a duplicate again when it sees the finding and its target no longer holds.
 - `refuted`, `accepted` and `deferred` take `--reason`. Triage refuses a
   reason that is too short. `accepted` and `deferred` take `--ticket`, and
   `deferred` needs `gh` or `beads`.
@@ -678,7 +684,7 @@ records nothing. Run it again after the fault clears.
 If a `blocker` was fixed, start the next round at step 1. In the plan
 phase it is a check, and in the implementation phase a retry, which grades
 again the requirements below `MET` and checks the rows fixed since the round
-before.
+before. With no requirement below `MET`, it is a pass.
 
 After a plan round with no open `blocker`, recommend the implementation:
 `/opsx:apply`, then the implementation phase of this review. After an
