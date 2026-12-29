@@ -1688,10 +1688,11 @@ def merge(args) -> int:
             rows_of_round = [dict(row, added=str(round_no)) for row in verify['matrix']]
             if not args.full and after_failed_round(rounds, round_no, change_root):
                 # The pass that stands for a retry. No run of an earlier head proves anything here, so only the failed
-                # ones are carried, and a plan round can have erased them, so each task command must run again.
+                # ones are carried, those of a replaced run of this pass too, and a plan round can have erased them, so each
+                # task command must run again.
                 refuse_missing_runs(change_root, read_runs(Path(args.runs), secrets=False), 'this pass stands for a retry')
                 old = [(code, command, recorded) for code, command, recorded in carried_runs(text)
-                       if code != 0 and recorded != str(round_no)]
+                       if code != 0]
                 failed = [(code, command) for code, command, _ in old]
                 if not replacing:  # a rerun keeps what the first run of this pass judged live
                     failed = live_runs(failed, carried_matrix(text) + rows_of_round, task_verify_commands(change_root))

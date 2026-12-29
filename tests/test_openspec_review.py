@@ -5523,6 +5523,16 @@ class VerifyTests(VerifyBase):
         self.assertIn('verdict: approve\n',
                       self.ok(self.round_at(b, grades=[grade()], matrix=other, runs=('0 check 1.1', '0 check 1.2'))).stdout)
 
+    def test_a_rerun_of_that_pass_keeps_its_own_failed_run(self):
+        self.ok(self.round_at(self.a, self.f(1, 'blocker'), grades=[grade()]))
+        ident, = self.ids()
+        b = self.code(20)
+        self.ok(self.triage(ident, 'fixed', '--evidence', b))
+        self.ok(self.round_at(b, grades=[grade()], runs=('1 check 1.1', '0 check 1.2')))
+        result = self.ok(self.round_at(b, grades=[grade()], runs=('0 check 1.2',)))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        self.assertIn('- exit 1: `check 1.1` (round 2)', self.run_lines())
+
     def test_the_pass_that_replaces_a_retry_carries_no_passed_run(self):
         self.ok(self.round_at(self.a, self.f(1, 'blocker'), grades=[grade()], runs=('0 check 1.1 1.2',)))
         ident, = self.ids()

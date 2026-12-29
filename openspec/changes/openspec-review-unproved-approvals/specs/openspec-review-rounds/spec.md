@@ -136,7 +136,7 @@ IF the quote of a `ctl-verify` or `ctl-unmatched` row is longer than 200 charact
 - **THEN** the merge raises a new row for it
 
 ### Requirement: A retry with nothing to grade is a pass
-IF the round would be a verify retry and no row of `## Requirements` in `review.md` is below `MET`, THEN the round SHALL be a pass. The refusals of a retry SHALL apply first. This SHALL hold for a rerun of a retry too. That pass SHALL carry the live failed runs of the earlier rounds and no passed one, and its merge SHALL need a run of each `Verify with` command.
+IF the round would be a verify retry and no row of `## Requirements` in `review.md` is below `MET`, THEN the round SHALL be a pass. The refusals of a retry SHALL apply first. This SHALL hold for a rerun of a retry too. That pass SHALL carry the live failed runs of the earlier rounds, a rerun those of the replaced run too, and no passed one, and its merge SHALL need a run of each `Verify with` command.
 
 #### Scenario: The only blocker was refuted
 - **WHEN** a verify pass graded each requirement `MET` with one `blocker` finding, the operator refuted it, and a commit follows
