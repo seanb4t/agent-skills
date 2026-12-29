@@ -26,9 +26,11 @@ differs from the frontmatter, or the
 content of a covered file differs from its reviewed content (stale_reason). The covered files come
 from covered_files() of the lib, less the exempt paths. A file's reviewed content is its entry in
 `## Reviewed files`, else its content at the recorded `head`. With no table and a `head` that is no
-commit, it denies. Uncommitted edits are not looked at.
+commit, it denies. Uncommitted edits are not looked at here; spec_edit_reason() looks at those of the delta specs.
 Last, it asks for the post-merge proofs (proof_reason): it denies while a proof task of tasks.md at HEAD, or one that
 review.md lists, has no passing proof.
+Every git call reads no configuration of the repository (isolated_git() of the lib), because a setting there can name a
+program that git starts. A repository that git cannot read that way denies.
 Every exception inside the decision denies with the error text. Standard library only.
 
 openspec_review_check.py calls review_reason() with `check`, for a caller outside a session. The rules
@@ -38,20 +40,24 @@ that differ are in the docstring of that function. With the default, each functi
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import unicodedata
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 try:
     from openspec_review_lib import (  # noqa: E402
-        HEREDOC, SCHEMA_NAME, active_changes, by_content_only, change_dir_files, change_files, change_paths, change_schema, content_id,
-        covered_files, default_branch, exempt_paths, find_root, findings_table, git, handoff_schema, load_module,
+        HEREDOC, SCHEMA_NAME, UnsafeRepository, active_changes, by_content_only, change_dir_files, change_files, change_paths,
+        change_schema, committed_text, content_id, covered_files, default_branch, exempt_paths, find_root, findings_table, git, git_top,
+        handoff_schema, isolated_git, load_module,
         change_landing, descends, landing_commit, post_merge_problems, proof_rows, proof_tasks_of, squash, verify_commands_of,
-        merge_base, patch_id, read_frontmatter, resolve_commit, reviewed_file_rows, review_verdict, scope_words,
+        merge_base, patch_id, read_frontmatter, repository_of, resolve_commit, reviewed_file_rows, review_verdict, scope_words, shallow_advice, time_limit,
         strip_heredocs,
     )
     IMPORT_ERROR = None
@@ -358,7 +364,8 @@ def stale_reason(root: Path, change: str, review: Path, recorded: object, phase:
         return f'{review} has a Reviewed files table that does not parse: {error}. {again}'
     reviewed_sha = resolve_commit(root, recorded)
     if reviewed_sha is None and not rows:
-        return f'{review} records head {recorded}, which is no commit in this repository, and the current commit is {current_sha}. {again}'
+        return (f'{review} records head {recorded}, which is no commit in this repository, and the current commit is '
+                f'{current_sha}. {shallow_advice(root) or again}')
     if reviewed_sha == current_sha:
         return None
     try:
@@ -380,13 +387,81 @@ def stale_reason(root: Path, change: str, review: Path, recorded: object, phase:
 
 def spec_edit_reason(root: Path, review: Path) -> str | None:
     """A deny reason when a delta spec of the change differs from the current commit, else None: the archive
-    merges the files on disk, and the review covers committed content."""
-    result = git(root, 'status', '--porcelain', '-z', '--untracked-files=all', '--no-renames', '--',
-                 str(review.parent / 'specs'))
+    merges the files on disk, and the review covers committed content.
+
+    git status does not enter a submodule or another repository, because that reads its own config. So either one, in
+    the delta specs or above them, denies: the archive would merge files that the gate does not read."""
+    uncommitted = 'The delta specs have edits that are not committed: {}. Commit them first.'
+    top = git_top(root)
+    specs = f'{change_paths(root, review.parent)[0].rsplit("/", 1)[0]}/specs'
+    holder = repository_of(review.parent / 'specs')
+    modules = [holder[0].as_posix()] if holder and holder[0] != top else []
+    committed, twice = {}, []
+    for listing in (('ls-files', '--stage'), ('ls-tree', '-r', 'HEAD')):
+        result = git(top, '--literal-pathspecs', *listing, '-z', '--', specs.split('/', 1)[0])
+        if result.returncode:
+            return f'the gate cannot read the state of the delta specs: {result.stderr.strip()}'
+        for entry in result.stdout.split('\0'):
+            meta, _, path = entry.partition('\t')
+            if meta.startswith('160000 ') and (f'{specs}/'.startswith(f'{path}/') or path.startswith(f'{specs}/')):
+                modules.append(path)
+            elif listing[0] == 'ls-tree' and path.startswith(f'{specs}/') and path.lower().endswith('.md'):
+                name = unicodedata.normalize('NFC', path)
+                if name in committed:
+                    twice.append(name)
+                committed[name] = meta.split()[2]
+    if modules:
+        return (f'The delta specs are in or hold a submodule or a nested repository ({", ".join(dict.fromkeys(modules))}), '
+                'which the gate does not read. Commit plain files in its place.')
+    files, links, doubled = files_on_disk(top, specs)
+    if twice or doubled:
+        return (f'The delta specs hold names that differ only in their Unicode form ({", ".join(sorted({*twice, *doubled}))}), '
+                'so the gate cannot tell which file is which. Rename one.')
+    result = git(root, 'status', '--porcelain', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all',
+                 '--', str(review.parent / 'specs'))
     if result.returncode:
         return f'the gate cannot read the state of the delta specs: {result.stderr.strip()}'
     paths = [entry[3:] for entry in result.stdout.split('\0') if entry]
-    return f'The delta specs have edits that are not committed: {", ".join(paths)}. Commit them first.' if paths else None
+    if paths:
+        return uncommitted.format(', '.join(paths))
+    if links:
+        return f'The delta specs hold a link or a special file ({", ".join(links)}), whose content the review does not cover.'
+    paths = sorted(path for path in {*committed, *files} if not same_content(files.get(path), committed.get(path)))
+    return uncommitted.format(', '.join(paths)) if paths else None
+
+
+def files_on_disk(top: Path, specs: str) -> tuple[dict[str, Path], list[str], list[str]]:
+    """The Markdown files under SPECS, a path from TOP, by that path in NFC, each path that is a link or no plain file,
+    and each NFC path that two files have. No index, ignore rule or setting takes part."""
+    files, links, twice, start = {}, [], [], top / specs
+    if start.is_symlink():
+        return files, [specs], twice
+
+    def fail(error: OSError):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    for folder, folders, names in os.walk(start, onerror=fail):
+        for name in [*folders, *names]:
+            entry = Path(folder) / name
+            path = unicodedata.normalize('NFC', entry.relative_to(top).as_posix())
+            if entry.is_symlink() or not (entry.is_dir() or entry.is_file()):
+                links.append(path)
+            elif entry.is_file() and name.lower().endswith('.md'):
+                if path in files:
+                    twice.append(path)
+                files[path] = entry
+    return files, sorted(links), twice
+
+
+def same_content(file: Path | None, blob: str | None) -> bool:
+    """True when FILE holds the content of BLOB, as it is or with each CRLF as LF, the form of a checkout that
+    converts line ends."""
+    if file is None or blob is None:
+        return False
+    data = file.read_bytes()
+    return any(hashlib.new('sha1' if len(blob) == 40 else 'sha256', b'blob %d\0' % len(form) + form).hexdigest() == blob
+               for form in (data, data.replace(b'\r\n', b'\n')))
 
 
 def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str | None, current_sha: str,
@@ -453,10 +528,13 @@ def proof_reason(root: Path, review: Path) -> str | None:
     row holds exit code 0 and the command that the task holds now, on a commit that descends from the landing commit and
     that the current commit descends from."""
     _, tasks_path = change_paths(root, review.parent)
-    shown = git(root, 'show', f'HEAD:{tasks_path}')
-    held, local = shown.stdout if shown.returncode == 0 else '', review.parent / 'tasks.md'
-    if shown.returncode and local.is_file() and proof_tasks_of(local.read_text()):
-        return f'the gate cannot read {tasks_path} at HEAD, which holds proof tasks on disk: {shown.stderr.strip()}'
+    try:
+        shown = committed_text(root, 'HEAD', tasks_path)
+    except ValueError as error:
+        return f'{review}: the gate cannot read the post-merge proofs: {error}'
+    held, local = shown or '', review.parent / 'tasks.md'
+    if shown is None and local.is_file() and proof_tasks_of(local.read_text()):
+        return f'the gate cannot read {tasks_path} at HEAD, which holds proof tasks on disk.'
     problems = post_merge_problems(held)
     if problems:
         return f'{tasks_path}: {problems[0]}. The gate cannot tell which proofs the change owes.'
@@ -499,6 +577,15 @@ def proof_reason(root: Path, review: Path) -> str | None:
 
 
 def review_reason(root: Path, change: str, check: bool = False) -> str | None:
+    """record_reason(), with each git call isolated from the configuration of the repository."""
+    with isolated_git():
+        try:
+            return record_reason(root, change, check)
+        except UnsafeRepository as error:
+            return f'the gate cannot read the repository of {root} safely: {error}.'
+
+
+def record_reason(root: Path, change: str, check: bool) -> str | None:
     """Why the review record of CHANGE does not allow an archive, else None.
 
     With CHECK, the rules of openspec_review_check.py: the record can name each phase of the schema, its lens map
@@ -558,6 +645,10 @@ def review_reason(root: Path, change: str, check: bool = False) -> str | None:
     return stale_reason(root, change, review, front.get('head'), phase, check) or (None if check else spec_edit_reason(root, review) or proof_reason(root, review))
 
 
+# The hook has 10 seconds, and a command runs when its hook runs out of time. This leaves room for the start.
+DECISION_SECONDS = 6
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--harness', choices=('claude', 'codex'), required=True)
@@ -575,7 +666,11 @@ def main(argv=None) -> int:
                 raise IMPORT_ERROR
             return 0
         cwd = str(event.get('cwd') or os.getcwd())
-        reason = decide(command, cwd, dict(os.environ))
+        with time_limit(DECISION_SECONDS):
+            reason = decide(command, cwd, dict(os.environ))
+    except subprocess.TimeoutExpired:
+        reason = (f'the git calls of one decision did not end in {DECISION_SECONDS} seconds, so the review is not '
+                  f'checked. Run the command again. Set {ESCAPE} to bypass the gate on purpose.')
     except Exception as error:  # fail closed: an error inside the decision denies
         reason = f'openspec review gate failed closed: {type(error).__name__}: {error}. Set {ESCAPE} to bypass the gate on purpose.'
     if reason:

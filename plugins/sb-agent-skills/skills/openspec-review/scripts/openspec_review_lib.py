@@ -9,16 +9,20 @@ Standard library only, because the gate and the hint import it inside a 10 secon
 from __future__ import annotations
 
 from collections.abc import Callable
+import contextlib
 import dataclasses
 from dataclasses import dataclass
 import hashlib
 import importlib.util
 import itertools
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 SUITE_REVIEW = HERE.parents[1] / 'suite-review' / 'scripts' / 'suite_review.py'
@@ -293,8 +297,8 @@ def proof_rows(text: str) -> list[dict] | None:
 def landing_commit(root: Path, branch: str, review: str, head: str) -> str | None:
     """The newest first-parent commit of BRANCH that added `head: HEAD` to the file REVIEW, a path from the top of the
     repository, else None. Raises ValueError when git cannot read BRANCH."""
-    found = git(git_top(root), 'log', '--first-parent', '--no-show-signature', '--format=%H', f'-Shead: {head}', branch,
-                '--', review)
+    found = git(git_top(root), 'log', '--first-parent', '--no-show-signature', '--no-textconv', '--no-ext-diff',
+                '--format=%H', f'-Shead: {head}', branch, '--', review)
     if found.returncode:
         raise ValueError(f'git log {branch} failed: {found.stderr.strip()}')
 
@@ -844,8 +848,175 @@ def set_frontmatter(text: str, key: str, value: str) -> str:
 GIT_TIMEOUT = 5  # seconds for one git call: the archive gate has 10 seconds in all
 
 
+# Inside isolated_git(), git reads no configuration of the repository: a setting there can name a program that git
+# starts. GIT_COMMON_DIR points at a temporary directory with links to the ref and info stores and a config of our
+# own, and GIT_OBJECT_DIRECTORY at the object store, so a relative path in objects/info/alternates still resolves.
+# The config of the user and of the system still counts, and so does GIT_CONFIG_* of the environment.
+# Each CARRIED key is taken over only with a value of its pattern: none can name a program or a path.
+BOOLEAN = re.compile(r'(?i)true|false|yes|no|on|off|1|0|')
+CARRIED = {
+    'core.autocrlf': re.compile(BOOLEAN.pattern + '|input'),
+    'core.checkstat': re.compile(r'(?i)default|minimal'),
+    'core.eol': re.compile(r'(?i)lf|crlf|native'),
+    'core.filemode': BOOLEAN,
+    'core.ignorecase': BOOLEAN,
+    'core.precomposeunicode': BOOLEAN,
+    'core.sparsecheckout': BOOLEAN,  # without it git trusts the skip-worktree bit of a file that is present
+    'core.symlinks': BOOLEAN,
+    'core.trustctime': BOOLEAN,
+}
+FORMATS = {'extensions.objectformat': ('sha1', 'sha256'), 'extensions.refstorage': ('files', 'reftable')}
+# Extensions that change nothing for reading the objects, the refs and the index.
+DROPPED_EXTENSIONS = frozenset(f'extensions.{name}' for name in (
+    'noop', 'noop-v1', 'partialclone', 'preciousobjects', 'relativeworktrees', 'submodulepathconfig', 'worktreeconfig'))
+LINKED_STORES = ('info', 'packed-refs', 'refs', 'reftable', 'shallow')
+DROPPED_ENV = ('GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_ATTR_SOURCE', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_DIR',
+               'GIT_EXTERNAL_DIFF', 'GIT_GRAFT_FILE', 'GIT_INDEX_FILE', 'GIT_NAMESPACE', 'GIT_OBJECT_DIRECTORY',
+               'GIT_SHALLOW_FILE', 'GIT_WORK_TREE')
+ISOLATED_OPTIONS = ('-c', 'core.fsmonitor=false', '-c', f'core.hooksPath={os.devnull}', '-c', 'core.untrackedCache=false',
+                    '-c', 'core.commitGraph=false', '-c', 'advice.graftFileDeprecated=false', '-c', 'log.showSignature=false', '-c', 'protocol.allow=never', '-c', 'status.submoduleSummary=false')
+
+
+_deadline: float | None = None  # inside time_limit(): the time.monotonic() at which the last git call has to end
+
+
+@contextlib.contextmanager
+def time_limit(seconds: float):
+    """The git calls in this block have SECONDS together. A call past that raises subprocess.TimeoutExpired."""
+    global _deadline
+    outer, _deadline = _deadline, time.monotonic() + seconds
+    try:
+        yield
+    finally:
+        _deadline = outer
+
+
+def call_timeout() -> float:
+    """The seconds that the next git call has."""
+    if _deadline is None:
+        return GIT_TIMEOUT
+    left = _deadline - time.monotonic()
+    if left <= 0:
+        raise subprocess.TimeoutExpired('git', 0)
+    return min(GIT_TIMEOUT, left)
+
+
+class UnsafeRepository(Exception):
+    """A repository that git cannot read with no configuration of its own."""
+
+
+_isolation: dict | None = None  # inside isolated_git(): {'directory': Path, 'environments': {work tree: env}}
+
+
+@contextlib.contextmanager
+def isolated_git():
+    """Each git() and patch_id() call in this block reads no configuration of the repository."""
+    global _isolation
+    with tempfile.TemporaryDirectory(prefix='openspec-git-') as directory:
+        outer, _isolation = _isolation, {'directory': Path(directory), 'environments': {}}
+        try:
+            yield
+        finally:
+            _isolation = outer
+
+
+def repository_of(start: Path) -> tuple[Path, Path] | None:
+    """The work tree and the git directory that hold START, found with no git call, else None."""
+    start = start.resolve()
+    for folder in (start, *start.parents):
+        dot = folder / '.git'
+        if dot.is_dir() and (dot / 'HEAD').exists():
+            return folder, dot
+        if dot.is_file():
+            key, _, value = dot.read_text().partition(':')
+            if key != 'gitdir' or not value.strip():
+                raise UnsafeRepository(f'{dot} names no git directory')
+            return folder, (folder / value.strip()).resolve()
+    return None
+
+
+def config_values(path: Path, env: dict) -> dict[str, str]:
+    """The settings of the config file PATH alone: a file that it includes is not read. Reading a file starts no
+    program."""
+    if not path.is_file():
+        return {}
+    directory = _isolation['directory']
+    result = subprocess.run(['git', 'config', '--file', str(path), '--no-includes', '--null', '--list'], capture_output=True,
+                            text=True, errors='replace', cwd=directory, env={**env, 'GIT_DIR': str(directory / 'none')},
+                            timeout=call_timeout())
+    if result.returncode:
+        raise UnsafeRepository(f'git cannot read {path}: {result.stderr.strip()}')
+    values = {}
+    for entry in result.stdout.split('\0'):
+        key, newline, value = entry.partition('\n')
+        if key:
+            values[key] = value if newline else 'true'
+    return values
+
+
+def isolated_env(root: Path) -> dict:
+    """The environment of a git call on the repository that holds ROOT. With no repository, git finds none."""
+    env = {key: value for key, value in os.environ.items() if key not in DROPPED_ENV}
+    # A replace ref or a graft of the repository would show another history than the one that the commits hold.
+    env.update(GIT_GRAFT_FILE=os.devnull, GIT_NO_LAZY_FETCH='1', GIT_NO_REPLACE_OBJECTS='1', GIT_OPTIONAL_LOCKS='0',
+               GIT_TERMINAL_PROMPT='0')
+    found = repository_of(Path(root))
+    if found is None:
+        return {**env, 'GIT_DIR': str(_isolation['directory'] / 'none')}
+    top, git_dir = found
+    if top not in _isolation['environments']:
+        shadow, objects = shadow_directory(top, git_dir, env)
+        _isolation['environments'][top] = {**env, 'GIT_DIR': str(git_dir), 'GIT_WORK_TREE': str(top),
+                                          'GIT_COMMON_DIR': str(shadow), 'GIT_OBJECT_DIRECTORY': str(objects)}
+    return _isolation['environments'][top]
+
+
+def shadow_directory(top: Path, git_dir: Path, env: dict) -> tuple[Path, Path]:
+    """The directory that stands in for the common git directory of GIT_DIR, and the object store. Raises
+    UnsafeRepository."""
+    pointer = git_dir / 'commondir'
+    common = (git_dir / pointer.read_text().strip()).resolve() if pointer.is_file() else git_dir
+    values = config_values(common / 'config', env)
+    own = {}
+    if values.get('extensions.worktreeconfig', '').lower() in ('true', 'yes', 'on', '1'):
+        own = config_values(git_dir / 'config.worktree', env)
+    for key, value in values.items():
+        if key.startswith('extensions.') and key not in DROPPED_EXTENSIONS and value.lower() not in FORMATS.get(key, ()):
+            raise UnsafeRepository(f'{common / "config"} sets {key}={value}, which the gate does not know')
+    # git ignores core.worktree of the common config in a linked worktree.
+    worktree = own.get('core.worktree', values.get('core.worktree') if git_dir == common else None)
+    if worktree is not None and (git_dir / worktree).resolve() != top:
+        raise UnsafeRepository(f'{git_dir} sets core.worktree={worktree}, which is not {top}')
+    # Only a CARRIED key of config.worktree counts: the extensions above are checked in the common config alone.
+    values.update({key: value for key, value in own.items() if key in CARRIED})
+    for key, pattern in CARRIED.items():
+        if key in values and not pattern.fullmatch(values[key]):
+            raise UnsafeRepository(f'{git_dir} sets {key} to {values[key]!r}, which the gate does not know')
+
+    def lines(keys) -> str:
+        return ''.join(f'\t{key.split(".", 1)[1]} = "{values[key].lower()}"\n' for key in keys if key in values)
+
+    extensions = lines(FORMATS)
+    text = (f'[core]\n\trepositoryformatversion = {1 if extensions else 0}\n\tbare = false\n{lines(CARRIED)}'
+            + (f'[extensions]\n{extensions}' if extensions else ''))
+    shadow = Path(tempfile.mkdtemp(dir=_isolation['directory']))
+    (shadow / 'config').write_text(text)
+    for name in LINKED_STORES:
+        if (common / name).exists():
+            (shadow / name).symlink_to(common / name)
+    return shadow, common / 'objects'
+
+
+def git_call(root: Path, args: tuple) -> tuple[list[str], dict | None]:
+    """The command line and the environment of one git call, isolated inside isolated_git()."""
+    if _isolation is None:
+        return ['git', '-C', str(root), *args], None
+    return ['git', *ISOLATED_OPTIONS, '-C', str(root), *args], isolated_env(root)
+
+
 def git(root: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    argv, env = git_call(root, args)
+    return subprocess.run(argv, capture_output=True, text=True, env=env, timeout=call_timeout())
 
 
 def resolve_commit(root: Path, rev: str) -> str | None:
@@ -961,6 +1132,17 @@ def merge_base(repo_root: Path, head: str, default_branch: str) -> str:
     return base.stdout.strip()
 
 
+def overridden_merge_base(repo_root: Path, head: str, default_branch: str) -> str | None:
+    """The merge base that the replace refs and grafts of the repository give, '' with none. None outside
+    isolated_git(), where each git call reads them."""
+    argv, env = git_call(repo_root, ('merge-base', head, default_branch))
+    if env is None:
+        return None
+    env = {key: value for key, value in env.items() if key not in ('GIT_GRAFT_FILE', 'GIT_NO_REPLACE_OBJECTS')}
+    result = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=call_timeout())
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
 def tracked_files(repo_root: Path, rev: str, folder: str) -> list[str]:
     """The files that REV holds under FOLDER, both from the top of the repository. Raises ValueError when git fails."""
     result = git(git_top(repo_root), 'ls-tree', '-r', '--name-only', '-z', rev, '--', folder)
@@ -1061,8 +1243,8 @@ def patch_id(repo_root: Path, base: str, head: str, path: str) -> str:
     """A hash of the patch of PATH from BASE to HEAD: its added and removed lines, its missing-newline lines and its
     file mode lines, so a line number or an unchanged line never counts. Empty text when there is no such line, and for
     a binary file: an empty patch would match each commit that does not edit the file. The diff is read as bytes, so a line ending or another encoding stays. Raises ValueError when git fails."""
-    result = subprocess.run(['git', '-C', str(git_top(repo_root)), *DIFF_ARGS, '--no-textconv', '--diff-algorithm=myers',
-                             base, head, '--', path], capture_output=True, timeout=GIT_TIMEOUT)
+    argv, env = git_call(git_top(repo_root), (*DIFF_ARGS, '--no-textconv', '--diff-algorithm=myers', base, head, '--', path))
+    result = subprocess.run(argv, capture_output=True, env=env, timeout=call_timeout())
     if result.returncode:
         raise ValueError(f'git diff {base} {head} failed: {result.stderr.decode(errors="replace").strip()}')
     kept, in_hunk = [], False
@@ -1104,14 +1286,30 @@ def comparable_tasks(text: str) -> str:
     return '\n'.join(lines)
 
 
+def shallow_advice(repo_root: Path) -> str:
+    """What to do about a clone whose history is cut, else ''."""
+    if git(repo_root, 'rev-parse', '--is-shallow-repository').stdout.strip() == 'false':
+        return ''
+    return 'The clone is shallow, so its history is cut: run `git fetch --unshallow`.'
+
+
+def committed_text(repo_root: Path, rev: str, path: str) -> str | None:
+    """The text of PATH at REV, or None when REV holds no such file. Raises ValueError when REV holds it and git
+    cannot read it, as with a missing object of a partial clone."""
+    shown = git(repo_root, 'show', f'{rev}:{path}')
+    if shown.returncode == 0:
+        return shown.stdout
+    if git(repo_root, 'rev-parse', '--verify', '--quiet', f'{rev}:{path}').returncode == 0:
+        raise ValueError(f'git cannot read {path} at {rev}: {shown.stderr.strip()}')
+    return None
+
+
 def content_id(repo_root: Path, rev: str, path: str, marks: bool = False) -> str:
     """The content of PATH at REV: its blob id, or with MARKS the SHA-256 of its comparable_tasks() text,
     or ABSENT when REV holds no such file."""
     if marks:
-        shown = git(repo_root, 'show', f'{rev}:{path}')
-        if shown.returncode:
-            return ABSENT
-        return 'sha256:' + hashlib.sha256(comparable_tasks(shown.stdout).encode()).hexdigest()
+        text = committed_text(repo_root, rev, path)
+        return ABSENT if text is None else 'sha256:' + hashlib.sha256(comparable_tasks(text).encode()).hexdigest()
     blob = git(repo_root, 'rev-parse', '--verify', '--quiet', f'{rev}:{path}')
     return blob.stdout.strip() if blob.returncode == 0 else ABSENT
 
@@ -1140,16 +1338,31 @@ def covered_files(repo_root: Path, change_root: Path, rev: str, default_branch: 
                   strict: bool = False) -> list[str]:
     """The files that the content rule covers at REV, in path order, the change's review.md left out: the files of
     the change against DEFAULT_BRANCH, the files under the change root at REV and at each commit of ROOTS,
-    openspec/review.json, and the paths of ALSO. With no merge base, the change adds no files, or with STRICT it
-    raises ValueError. Raises ValueError when git fails."""
+    openspec/review.json, and the paths of ALSO. With no merge base, the change adds no files; with STRICT, or in a
+    shallow clone, whose history is cut, it raises ValueError. So it does when a replace ref or a graft changes the
+    merge base. Raises ValueError when git fails, the diff from the merge base included."""
     review, _ = change_paths(repo_root, change_root)
     folder = review.rsplit('/', 1)[0]
     try:
-        change = change_files(repo_root, rev, default_branch)
-    except ValueError:
+        base = merge_base(repo_root, rev, default_branch)
+    except ValueError as error:
+        base, failure = '', error
+    else:
+        failure = None
+    if overridden_merge_base(repo_root, rev, default_branch) not in (None, base):
+        raise ValueError(f'the replace refs or grafts of the repository change the merge base with {default_branch}, '
+                         'and the gate does not read them. Remove them: `git replace -l` lists the refs, and the grafts '
+                         'are in info/grafts of the git directory.')
+    if failure:
+        error = failure
         if strict:
-            raise
+            raise error
+        advice = shallow_advice(repo_root)
+        if advice:
+            raise ValueError(f'there is no merge base with {default_branch} ({error}). {advice}') from None
         change = []
+    else:
+        change = diff_names(repo_root, base, rev)
     under = [path for commit in (rev, *roots) for path in tracked_files(repo_root, commit, folder)]
     return sorted({*change, *under, EXEMPT_FILE, *also} - {review})
 
