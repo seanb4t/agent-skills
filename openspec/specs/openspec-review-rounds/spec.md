@@ -134,7 +134,7 @@ The disposition `fixed` SHALL need `--evidence` that `git rev-parse --verify <ev
 - **THEN** `R-3` and `R-4` both show `fixed` with the full id of `abc1234`
 
 ### Requirement: A duplicate points at a live row
-The triage command SHALL refuse four `duplicate` cases. The target is the row itself, or the ledger does not hold it, or it is a `duplicate`. Or another row already names this row as its target.
+The triage command SHALL refuse five `duplicate` cases. The target is the row itself, or the ledger does not hold it, or it is a `duplicate`, or it holds nothing. A target holds while it is `accepted`, `deferred` or `refuted`, or while `## Findings` lists it. Or another row already names this row as its target.
 
 #### Scenario: Self duplicate
 - **WHEN** the author runs `triage` on `R-4` with `duplicate --evidence R-4`
@@ -151,6 +151,22 @@ The triage command SHALL refuse four `duplicate` cases. The target is the row it
 #### Scenario: A target becomes a duplicate
 - **WHEN** `R-5` is a `duplicate` of `R-2` and the author marks `R-2` as a `duplicate` of `R-7`
 - **THEN** the command exits 2 and names `R-5`
+
+#### Scenario: A resolved target
+- **WHEN** `R-2` is `resolved` and the author marks `R-1` as a `duplicate` of `R-2`
+- **THEN** the command exits 2 and names `R-2`, and `review.md` is unchanged
+
+#### Scenario: An open target of an earlier round
+- **WHEN** `R-2` has no disposition, the latest round did not raise it, and the author marks `R-1` as a `duplicate` of `R-2`
+- **THEN** the command exits 2 and names `R-2`
+
+#### Scenario: A target that the operator closed
+- **WHEN** `R-2` is `accepted`, `deferred` or `refuted`, and the author marks `R-1` as a `duplicate` of `R-2`
+- **THEN** the command records `duplicate`
+
+#### Scenario: A rerun no longer raises the target
+- **WHEN** a round resolved the `fixed` row `R-2`, a rerun of that round gives it `fixed` again and does not list it in `## Findings`, and the author marks `R-1` as a `duplicate` of `R-2`
+- **THEN** the command exits 2 and names `R-2`
 
 ### Requirement: Every row can be closed, and a closed blocker is an override
 `accepted`, `deferred`, `refuted` and `duplicate` SHALL apply to a row of any severity and any scope. If the row is a `blocker`, the ledger SHALL set its override mark to `operator override`. `review.md` SHALL list every `accepted` and `deferred` row under `## Accepted`, with its severity, its reason and its ticket.
@@ -261,7 +277,7 @@ If no action row is untriaged, `prior` SHALL write `prior.json` with each ledger
 - **THEN** each prompt file holds exactly one `prior:` line
 
 ### Requirement: Closed rows are not re-reported
-A closed row is an `accepted`, `deferred`, `refuted` or `duplicate` row. A repeat is a finding with three properties. It carries the row's id. Its key is the same location as the row's key. Its severity ranks no higher than the row's. A repeat SHALL appear under `## Repeats`, not under `## Findings`, and SHALL not change the verdict.
+A closed row is an `accepted`, `deferred`, `refuted` or `duplicate` row. A repeat is a finding with three properties. It carries the row's id. Its key is the same location as the row's key. Its severity ranks no higher than the row's. A sighting of a `duplicate` row is a repeat only if its target is raised in the same round, or the target is `accepted`, `deferred` or `refuted`. A repeat SHALL appear under `## Repeats`, not under `## Findings`, and SHALL not change the verdict.
 
 #### Scenario: Refuted row raised again
 - **WHEN** a lens tags a finding `prior: R-4`, `R-4` is `refuted`, and the location key matches the ledger row
@@ -270,6 +286,19 @@ A closed row is an `accepted`, `deferred`, `refuted` or `duplicate` row. A repea
 #### Scenario: A closed note comes back as a blocker
 - **WHEN** `R-4` is an `accepted` `note` and a finding tags it as a `blocker` at the same location
 - **THEN** the `R-4` row of `## Findings` has `mark` `new-evidence` and severity `blocker`, and the verdict is `changes-requested`
+
+#### Scenario: A duplicate whose target is raised
+- **WHEN** `R-1` is a `duplicate` of `R-2`, and a round raises `R-2` again and sights `R-1`
+- **THEN** `## Repeats` lists `R-1`
+
+#### Scenario: A duplicate whose target was resolved
+- **WHEN** `R-1` is the `ctl-verify` row of a failed test, a `duplicate` of the `ctl-requirement` row `R-2`, and `R-2` is `fixed`
+- **AND** the retry grades the requirement `MET`, and the test still fails
+- **THEN** `## Findings` holds `R-1` with the mark `new-evidence`, its basis says `reopened from duplicate`, and the verdict is `changes-requested`
+
+#### Scenario: A rerun after a duplicate triage
+- **WHEN** the author records a row of the latest round as a `duplicate` of a row of that round, and a rerun sights the first and no longer raises the second
+- **THEN** the first row is open, and the second stays in the ledger
 
 ### Requirement: New evidence reopens a closed row
 If a finding carries the id of a closed row and is not a repeat, the merge SHALL reopen the row. Of several findings with that id, one that is not a repeat SHALL reopen the row. It SHALL clear the disposition and the override mark, and write `reopened from <disposition>` in the basis. The row's severity SHALL become the higher of its own and the finding's. It SHALL set the `mark` cell of the `## Findings` row to `new-evidence`. The row SHALL count in the verdict of the merge and of the gate.
@@ -310,7 +339,7 @@ A round SHALL be named by its phase, its head and its digest. If a merge has all
 - **THEN** `## Rounds` holds two lines with different digests
 
 ### Requirement: A rerun replaces the round cleanly
-A replacing merge SHALL first give each row that the replaced round reopened or regressed its earlier disposition back, from the basis. It SHALL then match each finding to a row of the replaced round by `prior` id, then by location. A matched row SHALL keep its id. A row that the replaced round listed in `## Findings` SHALL keep any disposition, unless the finding has a higher severity. Every other matched row SHALL pass the repeat, reopen and regression rules again.
+A replacing merge SHALL first give each row that the replaced round reopened or regressed its earlier disposition back, from the basis. It SHALL then match each finding to a row of the replaced round by `prior` id, then by location. A matched row SHALL keep its id. A row that the replaced round listed in `## Findings` SHALL keep any disposition, unless the finding ranks higher or a `duplicate` lost its target. Every other matched row SHALL pass the repeat, reopen and regression rules again.
 
 #### Scenario: A rerun undoes a reopen
 - **WHEN** round 2 reopened the `deferred` row `R-4`, and a rerun of round 2 does not report `R-4`
@@ -331,6 +360,10 @@ A replacing merge SHALL first give each row that the replaced round reopened or 
 #### Scenario: A row closed between two runs comes back higher
 - **WHEN** the author accepts the note `R-1` after a round, and a rerun of that round reports a blocker at `R-1`
 - **THEN** `R-1` is open with the mark `new-evidence`, and the verdict is `changes-requested`
+
+#### Scenario: A rerun no longer raises the target of a duplicate
+- **WHEN** the author records a row of the latest round as a `duplicate` of another row of that round, and a rerun reports the first and not the second
+- **THEN** the first row is open, and the verdict counts it
 
 ### Requirement: A rerun drops a row that it no longer reports
 In a replacing merge, a row that the replaced round first raised, with no match, no disposition and no `duplicate` row that names it, SHALL leave the ledger, and its id SHALL not be given again. A row of an earlier round with no match, and a replaced row with no match and a disposition, SHALL stay in the ledger.
@@ -406,7 +439,7 @@ The merge SHALL ask at most 60 questions per run. It SHALL skip a question whose
 - **THEN** the merge reads every judge cell as empty and exits 0
 
 ### Requirement: A verify retry reads only what failed
-After the author fixes the `blocker` rows of a verify pass, the controller SHALL run the failed verification commands again and then start one `osr-verify` retry. The retry prompt SHALL name the requirements graded `PARTIAL` or `NOT MET`, and the `false-test` rows, of the last pass. The retry SHALL grade only those items. The merge SHALL keep the `MET` entries of the last pass. A retry SHALL need a commit after the last pass.
+After the author fixes the `blocker` rows of a verify pass, the controller SHALL run the failed verification commands again and then start one `osr-verify` retry, or the pass of "A retry with nothing to grade is a pass". The retry prompt SHALL name the requirements graded `PARTIAL` or `NOT MET`, and the `false-test` rows, of the last pass. The retry SHALL grade only those items. The merge SHALL keep the `MET` entries of the last pass. A retry SHALL need a commit after the last pass.
 
 #### Scenario: A retry of two requirements
 - **WHEN** the last pass graded two requirements `NOT MET` and three `MET`, and the author committed the fixes
@@ -925,10 +958,10 @@ WHEN a `ctl-lens` row of `verify` is open and older than a narrow round, the mer
 - **THEN** no `ctl-lens` row is open, and the verdict is `approve`
 
 ### Requirement: A narrow round starts a count of retries
-WHEN a narrow round asks for a change, the next round SHALL be a retry, and two retries SHALL be allowed after the narrow round. A retry before the narrow round SHALL not count. IF the author recorded a fix and the head did not move, THEN the next round SHALL be refused.
+WHEN a narrow round asks for a change, the next round SHALL be a retry, or the pass of "A retry with nothing to grade is a pass", and two retries SHALL be allowed after the narrow round. A retry before the narrow round SHALL not count. IF the author recorded a fix and the head did not move, THEN the next round SHALL be refused.
 
 #### Scenario: A failure after two earlier retries
-- **WHEN** round 1 is a pass, rounds 2 and 3 are its two retries, round 3 approved, round 4 is a narrow round that asks for a change, and the author commits a fix
+- **WHEN** round 1 is a pass, rounds 2 and 3 are its two retries, round 3 approved, round 4 is a narrow round that leaves a requirement below `MET`, and the author commits a fix
 - **THEN** round 5 is retry 1 of 2
 
 #### Scenario: A fix that is not committed
@@ -945,3 +978,57 @@ WHEN a merge replaces a narrow round, the round SHALL stay of the kind `narrow`.
 #### Scenario: A rerun after a partial envelope
 - **WHEN** a narrow round left a requirement `not graded`, and the rerun grades it `MET` with its matrix rows
 - **THEN** the ledger holds no open `ctl-ungraded` row for that requirement, and the verdict is `approve`
+
+### Requirement: A cut quote of a failed run keeps a hash
+IF the quote of a `ctl-verify` or `ctl-unmatched` row is longer than 200 characters, THEN the merge SHALL cut it and end it with a hash of the whole text, within 200 characters. A quote of 200 characters or fewer SHALL stay as it is.
+
+#### Scenario: Two long commands
+- **WHEN** round 1 recorded a failed run of a command, the operator accepted its row, and round 2 records a failed run of another command with the same first 200 characters
+- **THEN** round 2 raises a new `ctl-unmatched` `blocker`, and the verdict is `changes-requested`
+
+#### Scenario: The same long command again
+- **WHEN** the operator accepted the row of a long command, and the next round records a failed run of the same command
+- **THEN** `## Repeats` lists that row
+
+#### Scenario: The limit of the cut
+- **WHEN** one failed command has 200 characters and another has 201
+- **THEN** the quote of the first is the whole command, and the quote of the second has at most 200 characters and ends in the hash
+
+#### Scenario: Two long verification rows
+- **WHEN** two matrix rows with failed runs have `<scenario>: <covered_by>` texts that share their first 200 characters
+- **THEN** the ledger holds two `ctl-verify` rows
+
+#### Scenario: A row of an older version
+- **WHEN** the ledger holds an accepted row whose quote is the first 200 characters of a long command, and a round records a failed run of that command
+- **THEN** the merge raises a new row for it
+
+### Requirement: A retry with nothing to grade is a pass
+IF the round would be a verify retry and no row of `## Requirements` in `review.md` is below `MET`, THEN the round SHALL be a pass. The refusals of a retry SHALL apply first. This SHALL hold for a rerun of a retry too. That pass SHALL carry the live failed runs of the earlier rounds, a rerun those of the replaced run too, and no passed one, and its merge SHALL need a run of each `Verify with` command.
+
+#### Scenario: The only blocker was refuted
+- **WHEN** a verify pass graded each requirement `MET` with one `blocker` finding, the operator refuted it, and a commit follows
+- **THEN** the prior step plans a pass, and says that a retry has nothing to grade
+
+#### Scenario: A plan check before the retry
+- **WHEN** a verify pass asked for a change, a plan check then wrote `review.md` with no `## Requirements` table, and a commit follows
+- **THEN** the next implementation round is a pass
+
+#### Scenario: A rerun of a retry that graded nothing
+- **WHEN** an older retry kept every requirement `MET` from an earlier round, and the prior step runs at its head again
+- **THEN** the round is a pass
+
+#### Scenario: A failed command that the pass does not run
+- **WHEN** a verify pass with each requirement `MET` recorded a failed run of a `Verify with` command, its row was recorded `fixed`, and `--runs` of the next pass holds no run of that command
+- **THEN** the merge exits 2 and names the command
+
+#### Scenario: A failed test that the new matrix no longer names
+- **WHEN** a verify pass recorded a failed run of the test of a matrix row, and the next pass names another test for that row and holds no run of the failed one
+- **THEN** `## Verification runs` still holds the failed run, and the verdict is `changes-requested`
+
+#### Scenario: A requirement below MET
+- **WHEN** one row of `## Requirements` is `NOT MET`
+- **THEN** the round is a retry
+
+#### Scenario: A file of the change is not committed
+- **WHEN** a pass with each requirement `MET` asked for a change, and the prior step runs while a file of the change is not committed
+- **THEN** the prior step exits 2, as for any retry
