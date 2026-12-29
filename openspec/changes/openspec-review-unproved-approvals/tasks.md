@@ -17,4 +17,4 @@
 ## 4. Skill text and checks
 
 - [x] 4.1 Say the three new rules in the skill text. Verify by a read of `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`: a retry with nothing to grade is a pass, triage refuses a duplicate of a row that holds nothing, and the gate refuses an ungraded requirement. Covers: none
-- [ ] 4.2 Run the full check. Verify with `mise run check`. Covers: none
+- [x] 4.2 Run the full check. Verify with `mise run check`. Covers: none
