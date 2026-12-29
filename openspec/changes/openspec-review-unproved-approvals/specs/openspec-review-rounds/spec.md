@@ -136,7 +136,7 @@ IF the quote of a `ctl-verify` or `ctl-unmatched` row is longer than 200 charact
 - **THEN** the merge raises a new row for it
 
 ### Requirement: A retry with nothing to grade is a pass
-IF the round would be a verify retry and no row of `## Requirements` in `review.md` is below `MET`, THEN the round SHALL be a pass. The refusals of a retry SHALL apply first. This SHALL hold for a rerun of a retry too. That pass SHALL carry the live failed runs of the earlier rounds, as a retry does.
+IF the round would be a verify retry and no row of `## Requirements` in `review.md` is below `MET`, THEN the round SHALL be a pass. The refusals of a retry SHALL apply first. This SHALL hold for a rerun of a retry too. That pass SHALL carry the live failed runs of the earlier rounds and no passed one, and its merge SHALL need a run of each `Verify with` command.
 
 #### Scenario: The only blocker was refuted
 - **WHEN** a verify pass graded each requirement `MET` with one `blocker` finding, the operator refuted it, and a commit follows
@@ -152,6 +152,10 @@ IF the round would be a verify retry and no row of `## Requirements` in `review.
 
 #### Scenario: A failed command that the pass does not run
 - **WHEN** a verify pass with each requirement `MET` recorded a failed run of a `Verify with` command, its row was recorded `fixed`, and `--runs` of the next pass holds no run of that command
+- **THEN** the merge exits 2 and names the command
+
+#### Scenario: A failed test that the new matrix no longer names
+- **WHEN** a verify pass recorded a failed run of the test of a matrix row, and the next pass names another test for that row and holds no run of the failed one
 - **THEN** `## Verification runs` still holds the failed run, and the verdict is `changes-requested`
 
 #### Scenario: A requirement below MET

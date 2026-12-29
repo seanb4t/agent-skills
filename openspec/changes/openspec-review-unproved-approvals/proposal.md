@@ -29,4 +29,4 @@ None.
 
 ## Impact
 
-`review_merge.py`, `openspec_review_gate.py`, `tests/test_openspec_review.py` and the `SKILL.md` of `openspec-review`. The scripts serve Claude Code and Codex alike. No site value is used. The change writes only code, tests, the skill text and these artifacts to the repository.
+`review_merge.py`, `openspec_review_lib.py`, `openspec_review_gate.py`, `tests/test_openspec_review.py` and the `SKILL.md` of `openspec-review`. The scripts serve Claude Code and Codex alike. No site value is used. The change writes only code, tests, the skill text and these artifacts to the repository.

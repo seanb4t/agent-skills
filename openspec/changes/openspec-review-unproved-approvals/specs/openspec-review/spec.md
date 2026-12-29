@@ -14,7 +14,7 @@ WHEN the `verified` cell of a coverage matrix row is `fail`, the merge SHALL add
 - **THEN** `## Findings` holds no `ctl-verify` row
 
 ### Requirement: The archive gate refuses an ungraded requirement
-IF the `## Requirements` table of an implementation record holds a row graded `not graded`, THEN the archive gate and `openspec_review_check.py` SHALL refuse the record and name each such requirement. No disposition of a ledger row SHALL change that.
+IF the `## Requirements` table of an implementation record holds a row whose grade is not `MET`, `PARTIAL` or `NOT MET`, as `not graded` is, THEN the archive gate and `openspec_review_check.py` SHALL refuse the record and name each such requirement. No disposition of a ledger row SHALL change that.
 
 #### Scenario: A pass that stopped early
 - **WHEN** an implementation `review.md` says `verdict: approve-with-notes`, lists `verify: partial`, and its `## Requirements` table shows `The tool prints help` as `not graded`

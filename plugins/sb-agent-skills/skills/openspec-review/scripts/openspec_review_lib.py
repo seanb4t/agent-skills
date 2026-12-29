@@ -1413,6 +1413,7 @@ def reviewed_file_rows(text: str) -> list[dict] | None:
 
 REQUIREMENT_COLUMNS = ('requirement', 'grade', 'evidence', 'reason', 'round')
 NOT_GRADED = 'not graded'  # the grade of a requirement that no agent graded
+GRADES = ('MET', 'PARTIAL', 'NOT MET')  # the grades of osr-verify
 
 
 def requirement_table(text: str | None) -> list[dict]:

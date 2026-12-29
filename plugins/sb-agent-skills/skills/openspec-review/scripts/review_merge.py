@@ -44,7 +44,8 @@ Commands:
         run failed or its command is a `Verify with` command. A failed run is free to leave when a
         new matrix row names another test that ran. After the last retry, RETRY_CAP of them, an
         open blocker that is no ctl-ungraded row makes the merge write `## Escalation`. A retry with no
-        requirement below MET is a pass, which carries the live failed runs as a retry does. In the implementation
+        requirement below MET is a pass, which carries the live failed runs of earlier rounds, no passed one, and
+        needs a run of each `Verify with` command. In the implementation
         phase a narrow round drops the grades and the matrix rows of the requirements it grades, keeps the rest,
         carries no run, and refuses when --runs holds no run of a `Verify with` command of a task
         that is no proof task. A `ctl-lens` row of osr-verify that is older than the narrow round stays
@@ -106,8 +107,8 @@ Commands:
   triage --change-root <dir> (<id>... <disposition> | --accept-open [--severity <word>] | --defer-open)
         [--evidence <rev or id>] [--reason <text>] [--ticket gh|beads|none] [--repo-root <dir>]
         Record fixed (--evidence <commit>), accepted or deferred (--reason, --ticket), refuted
-        (--reason) or duplicate (--evidence <R-id>) on one or more ledger rows, and recompute the
-        verdict. One command opens one ticket, which lists every row, and records the rows only
+        (--reason) or duplicate (--evidence <R-id>, a row that `## Findings` lists or that is
+        accepted, deferred or refuted) on one or more ledger rows, and recompute the verdict. One command opens one ticket, which lists every row, and records the rows only
         after it exists. --accept-open accepts every open row of the latest round, or only those
         of --severity. --defer-open defers every open row that decide logs, with one ticket
         (--ticket gh|beads).
@@ -543,7 +544,8 @@ def refuse_lost_runs(leaving: list[tuple[int, str]], new: list[tuple[int, str]],
                       'so no review.md was written. Run each one again, then merge again:\n  ' + '\n  '.join(lost))
 
 
-def refuse_missing_runs(change_root: Path, runs: list[tuple[int, str]]) -> None:
+def refuse_missing_runs(change_root: Path, runs: list[tuple[int, str]],
+                        why: str = 'a narrow round keeps grades of an earlier round') -> None:
     """Refuse when RUNS holds no run of a `Verify with` command of a task that is no proof task. RUNS comes from
     read_runs() with no filter, because two commands that the filter hides read the same. Only the message is filtered."""
     path = change_root / 'tasks.md'
@@ -552,7 +554,7 @@ def refuse_missing_runs(change_root: Path, runs: list[tuple[int, str]]) -> None:
     missing = [f'{filtered(command)} (task {task.number})' for task in tasks if not task.proof
                for command in verify_commands_of(task.body) if command not in ran]
     if missing:
-        raise Refusal('a narrow round keeps grades of an earlier round, so each Verify with command must run again, and --runs holds no run '
+        raise Refusal(f'{why}, so each Verify with command must run again, and --runs holds no run '
                       'of each command below. No review.md was written. Run each one, then merge again:\n  ' + '\n  '.join(missing))
 
 
@@ -1001,8 +1003,8 @@ def proof_table_rows(change_root: Path) -> list[dict]:
 
 
 def cut_quote(text: str) -> str:
-    """TEXT, the quote of a failed run, within QUOTE_CHARS: a longer one is cut and ends in a hash of the whole of it, so
-    two commands with one long prefix keep two ledger rows."""
+    """TEXT, the quote of a failed run, within QUOTE_CHARS. A longer one is squashed, and if still too long it is cut
+    and ends in a hash of the squashed whole, so two commands with one long prefix keep two ledger rows."""
     whole = text if len(text) <= QUOTE_CHARS else squash(text)
     if len(whole) <= QUOTE_CHARS:
         return whole
@@ -1086,8 +1088,8 @@ def duplicate_problem(ledger: list[dict], ident: str, target: str) -> str | None
 
 
 def target_holds(target: dict | None, raised) -> bool:
-    """Whether a duplicate of TARGET can stay closed: the operator closed TARGET, or its id is in RAISED, the rows that
-    the verdict reads."""
+    """Whether a duplicate of TARGET can stay closed: TARGET is accepted, deferred or refuted, or its id is in RAISED,
+    the rows that the caller raised: assign() gives the matched rows, triage the ids of `## Findings`."""
     return target is not None and (target['disposition'] in TRIAGE_CLOSED - {'duplicate'} or target['id'] in raised)
 
 
@@ -1166,7 +1168,8 @@ def assign(rows: list[dict], ledger: list[dict], round_no: int, next_id: int, re
     TRIAGE_CLOSED at the row's place, with no higher severity, is a repeat. Any other sighting of such a row reopens it,
     and a sighting of a fixed row is a regression. Each sighting of a resolved row reopens it. KEPT holds the ids that a
     replaced round listed as open findings: such a row keeps the disposition that the author recorded between the two
-    runs, unless the finding has a higher severity. A resolved gap row takes the severity and the consequence of the
+    runs, unless the finding has a higher severity. A duplicate whose target does not hold (target_holds()) is neither
+    a repeat nor kept: it reopens. A resolved gap row takes the severity and the consequence of the
     sighting. Any other reopened row, and a regressed row, takes the higher severity in `## Findings` too, and the
     consequence that goes with it: the ledger row's when the ledger row has the higher severity and a consequence, else
     the finding's, else PLAIN_CONSEQUENCE."""
@@ -1604,7 +1607,7 @@ def carried_decision(decision: str) -> str:
 
 def after_failed_round(rounds: list[dict], round_no: int, change_root: Path) -> bool:
     """Whether the latest verify round before ROUND_NO asked for a change on the delta specs that CHANGE_ROOT holds now.
-    A pass without --full after such a round is the one that a retry with nothing to grade became."""
+    A pass without --full after such a round stands for a retry with nothing to grade, or reruns a --full pass."""
     run = verify_run([row for row in rounds if row['round'] < round_no and row['phase'] == 'implementation'])
     return bool(run) and run[-1]['verdict'] == 'changes-requested' and run[-1]['specs'] == specs_digest(change_root)
 
@@ -1684,12 +1687,17 @@ def merge(args) -> int:
         else:
             rows_of_round = [dict(row, added=str(round_no)) for row in verify['matrix']]
             if not args.full and after_failed_round(rounds, round_no, change_root):
-                # the pass that stands for a retry with nothing to grade: a failed run stays live, as in a retry
-                old = carried_runs(text)
-                run_rounds.update({command: recorded for _, command, recorded in old})
-                run_rounds.update({command: str(round_no) for _, command in runs})
-                runs = joined_runs(live_runs([(code, command) for code, command, _ in old], rows_of_round,
-                                             task_verify_commands(change_root)), runs)
+                # The pass that stands for a retry. No run of an earlier head proves anything here, so only the failed
+                # ones are carried, and a plan round can have erased them, so each task command must run again.
+                refuse_missing_runs(change_root, read_runs(Path(args.runs), secrets=False), 'this pass stands for a retry')
+                old = [(code, command, recorded) for code, command, recorded in carried_runs(text)
+                       if code != 0 and recorded != str(round_no)]
+                failed = [(code, command) for code, command, _ in old]
+                if not replacing:  # a rerun keeps what the first run of this pass judged live
+                    failed = live_runs(failed, carried_matrix(text) + rows_of_round, task_verify_commands(change_root))
+                for _, command, recorded in old:
+                    run_rounds.setdefault(command, recorded)
+                runs = joined_runs(failed, runs)
         requirements = graded_requirements(verify, change_root, text, plan)
     matrix, matched = verify_rows(rows_of_round, runs, args.phase, repo_root)
     incomplete = incomplete_lenses({lens: statuses[lens] for lens in agents}, envelopes)
@@ -1840,7 +1848,7 @@ def plan_of(args, change_root: Path, repo_root: Path, text: str | None, ledger: 
         raise Refusal(str(error)) from None
     if plan.kind == RETRY and not failed_requirements(text, plan):
         plan = dataclasses.replace(plan, kind=PASS, attempt=1,
-                                   reason='every requirement is MET, so a retry has nothing to grade')
+                                   reason='review.md holds no requirement below MET, so a retry has nothing to grade')
     if size is not None and size.gap:
         print(f'change size: {size.gap} failed, so the change counts as not small', file=sys.stderr)
     return dataclasses.replace(plan, reason=reason) if reason else plan
@@ -2119,10 +2127,12 @@ def decide(args) -> int:
     plan_phase = read_frontmatter(text).get('phase') == 'plan'
     if plan_phase:
         what = 'spec_check.py alone, after the fix of '
-    elif any(row['grade'] != 'MET' for row in requirement_table(text)):
-        what = 'a retry of osr-verify, after the fix of '
     else:
-        what = 'a verify pass, since no requirement is below MET, after the fix of '
+        try:
+            unmet = any(row['grade'] != 'MET' for row in requirement_table(text))
+        except ValueError as error:
+            raise Refusal(f'review.md: the Requirements table does not parse: {error}') from None
+        what = ('a retry of osr-verify' if unmet else 'a verify pass, since no requirement is below MET') + ', after the fix of '
     print(f"new pass: {what + ', '.join(fixes) if fixes else 'no, no open blocker'}")
     return 0
 

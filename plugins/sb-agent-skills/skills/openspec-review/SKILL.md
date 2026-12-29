@@ -53,9 +53,10 @@ A change goes through twelve stages, in this order:
 10. The verify pass: `osr-verify` grades every requirement, steps 1 to 6,
     then Decide and Record again.
 11. The verify retries: after the `blocker` fixes are committed, `osr-verify`
-    grades again only what failed, at most twice.
-12. The archive gate, or the escalation: after a round with no open
-    `blocker`, `/opsx:archive`. After the second failed retry the merge
+    grades again only what failed, at most twice. With nothing below `MET`, the
+    next round is a pass.
+12. The archive gate, or the escalation: after a round with no open `blocker`
+    and no `not graded` requirement, `/opsx:archive`. After the second failed retry the merge
     escalates to the operator, who picks whether the spec, the code or the
     test is wrong. If a commit changes a reviewed file after the approval, the
     gate stops, and the next round is a narrow round or a pass.
@@ -118,8 +119,9 @@ merge. It starts the one plan pass, and is refused once a pass has run. In the i
 round is a retry of `osr-verify`, after the author committed the fixes of
 the round before. After a round that asked for no change, it is a narrow round
 or a pass, as "A narrow round" below says. A retry with nothing to grade, because
-each requirement is `MET`, is a pass. It carries the failed runs that are still
-live, as a retry does.
+`review.md` holds no requirement below `MET`, is a pass. It starts the count of
+retries again. It carries the failed runs that are still live, and no passed one,
+and its merge needs a run of each `Verify with` command.
 
 In the implementation phase, run the tests first (step 5, before the
 agent), and add `--runs <handoff-dir>/verification-runs.txt` to the prior
@@ -247,8 +249,8 @@ reason:
 - The head of the round before is no commit of this repository.
 - Two narrow rounds ran since the latest pass.
 
-If a narrow round asks for a change, the next round is a retry, and two retries
-are allowed after it. `--full --reason <why>` still starts a pass.
+If a narrow round asks for a change, the next round is a retry, or a pass when no
+requirement is below `MET`. Two retries are allowed after a narrow round. `--full --reason <why>` still starts a pass.
 
 If `osr-verify` was `partial` in an earlier round, its `ctl-lens` row stays open
 in a narrow round and in its retries, so the verdict is at most
@@ -518,7 +520,8 @@ Report a refusal as it is.
 For each requirement graded `PARTIAL` or `NOT MET`, the merge adds a
 `ctl-requirement` `blocker`. A `MET` grade with no evidence counts as
 `NOT MET`. A matrix row graded `missing` or `partial` adds no row of its
-own: the grade of its requirement carries it. A retry and a
+own: the grade of its requirement carries it, except that a failed run of the row is
+a `blocker` of its own. A retry and a
 narrow round keep the grades and the matrix rows of the requirements that they
 did not grade again.
 
@@ -688,7 +691,8 @@ before. With no requirement below `MET`, it is a pass.
 
 After a plan round with no open `blocker`, recommend the implementation:
 `/opsx:apply`, then the implementation phase of this review. After an
-implementation round with no open `blocker`, recommend the archive gate. Never
+implementation round with no open `blocker`, recommend the archive gate. With a
+`not graded` requirement the gate refuses, so recommend a verify pass then. Never
 recommend a second pass. The operator can ask for one with
 `--full --reason <why>`.
 
