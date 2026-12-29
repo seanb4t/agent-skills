@@ -139,7 +139,7 @@ from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
-    scope_words, shown, task_verify_commands, uncommitted, verify_run, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
+    scope_words, shown, task_verify_commands, uncommitted, verify_run, strict_loads, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
 LOW_CONFIDENCE = 0.7
@@ -279,7 +279,7 @@ def load_envelopes(handoff: Path, change: str, phase: str, head: str, change_roo
             raise Refusal(f'{file.name} is not valid JSON: {error}') from None
         if problems:
             raise Refusal(f'{file.name} fails handoff_check.py:\n  ' + '\n  '.join(problems))
-        data = json.loads(file.read_text())
+        data = strict_loads(file.read_text())
         mismatch = check.identity_problems(data, change, phase, head)
         if mismatch:
             raise Refusal(f'{file.name} names another change, phase or head:\n  ' + '\n  '.join(mismatch))
@@ -2314,7 +2314,7 @@ def deep(args) -> int:
     agents' family, and a report that did not finish."""
     report_path = Path(args.report)
     try:
-        report = json.loads(report_path.read_text())
+        report = strict_loads(report_path.read_text())
     except (OSError, ValueError) as error:
         raise Refusal(f'{report_path} is unreadable: {error}') from None
     if not isinstance(report, dict) or not isinstance(report.get('findings', []), list) \

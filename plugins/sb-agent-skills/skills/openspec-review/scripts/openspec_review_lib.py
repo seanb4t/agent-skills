@@ -16,6 +16,7 @@ import hashlib
 import importlib.util
 import itertools
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -126,6 +127,20 @@ def secret_quote() -> 'SecretQuote':
 def handoff_schema() -> dict:
     """review_handoff_schema.json beside this file: the lens names, the phases and the status and severity words."""
     return json.loads(SCHEMA_PATH.read_text())
+
+
+class NonFiniteNumber(ValueError):
+    """A JSON text holds NaN, Infinity, -Infinity or a number too large for a float."""
+
+
+def strict_loads(text: str):
+    """json.loads that takes finite numbers only. Every comparison with NaN is false, so NaN passes a range check."""
+    def finite(literal: str) -> float:
+        value = float(literal)
+        if not math.isfinite(value):
+            raise NonFiniteNumber(f'{literal[:40]} is not a finite number')
+        return value
+    return json.loads(text, parse_constant=finite, parse_float=finite)
 
 
 def delta_scenarios(change_root: Path) -> list[str]:

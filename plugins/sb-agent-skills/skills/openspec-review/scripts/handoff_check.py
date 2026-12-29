@@ -52,7 +52,6 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
-import json
 from pathlib import Path
 import re
 import sys
@@ -63,8 +62,8 @@ from jsonschema.exceptions import best_match
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
-    PLAN_BASIS, PriorUnreadable, artifact_text, delta_requirements, delta_scenarios, dependency_text, envelope_batch, handoff_schema, heading_line, prior_ids_of,
-    quote_present, scope_words, secret_quote, squash, task_read_checks,
+    PLAN_BASIS, NonFiniteNumber, PriorUnreadable, artifact_text, delta_requirements, delta_scenarios, dependency_text, envelope_batch, handoff_schema, heading_line, prior_ids_of,
+    quote_present, scope_words, secret_quote, squash, strict_loads, task_read_checks,
 )
 
 QUOTE_LIMIT = 200
@@ -402,7 +401,10 @@ def rule_problems(data: dict, stem: str, change_root: Path | None, secret=None, 
 
 def check(path: Path, change_root: Path | None, change: str | None = None, phase: str | None = None,
           head: str | None = None, prior_ids: set[str] | None = None) -> list[str]:
-    data = json.loads(path.read_text())
+    try:
+        data = strict_loads(path.read_text())
+    except NonFiniteNumber as error:
+        return [f'non-finite: {error}']
     schema = handoff_schema()
     problems = schema_problems(data, schema)
     if not isinstance(data, dict):

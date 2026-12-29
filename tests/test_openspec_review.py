@@ -2172,6 +2172,19 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('schema', rules, out)
 
+    def test_a_non_finite_number_is_a_problem_line(self):
+        text = json.dumps(self.valid)
+        for literal in ('NaN', 'Infinity', '-Infinity', '1e999'):
+            with self.subTest(literal=literal):
+                data = json.loads(text)
+                data['findings'][0]['confidence'] = 'HERE'
+                path = self.write(data)
+                path.write_text(path.read_text().replace('"HERE"', literal))
+                result = run_check(path, HONEST)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(result.stdout, f'non-finite: {literal} is not a finite number\n')
+                self.assertNotIn('Traceback', result.stderr)
+
     def test_the_stem_must_equal_the_agent(self):
         result = run_check(self.write(self.valid, 'osr-plan-approach.json'), HONEST)
         self.assertEqual(result.returncode, 1)
@@ -2885,6 +2898,14 @@ class MergeTests(MergeBase):
     def test_a_missing_directory_refuses(self):
         shutil.rmtree(self.handoff)
         self.assertEqual(self.merge().returncode, 2)
+
+    def test_a_nan_confidence_refuses_the_merge(self):
+        unsure = finding('app-1', 'approach', quote='no such text', confidence=float('nan'))
+        self.write(*self.full(approach=envelope('approach', findings=[unsure])))
+        result = self.merge()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('non-finite: NaN is not a finite number', result.stderr)
+        self.assertFalse((self.change / 'review.md').exists())
 
     def test_low_confidence_findings_are_reread_and_dropped(self):
         kept = finding('app-1', 'approach', artifact='design.md', heading='Decisions', quote='Each error path prints and exits', confidence=0.6)
@@ -9051,6 +9072,11 @@ class DeepTests(RoundsBase):
                 report.write_text(json.dumps(body))
                 self.refused(self.deep(report), 'is not a second-opinion cycle report')
                 self.assertFalse((self.handoff / 'osr-second-opinion.json').exists())
+
+    def test_deep_non_finite_report(self):
+        report = self.report(dict(self.sr(1, 'major', 'tool/version.py', 12), line=float('nan')))
+        self.refused(self.deep(report), 'is unreadable', 'NaN is not a finite number')
+        self.assertFalse((self.handoff / 'osr-second-opinion.json').exists())
 
     def test_deep_in_a_check_round_is_refused(self):
         # a deep pass belongs to a pass: a plan check round starts no agent
