@@ -29,7 +29,7 @@ IF the `## Requirements` table of an implementation record holds a row graded `n
 - **THEN** the hook allows the command
 
 #### Scenario: A record with no table
-- **WHEN** an approving implementation `review.md` of an earlier form has no `## Requirements` section
+- **WHEN** an approving implementation `review.md` of an earlier version has no `## Requirements` section
 - **THEN** the hook allows the command
 
 #### Scenario: The record command
