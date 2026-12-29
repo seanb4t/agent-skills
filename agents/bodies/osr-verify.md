@@ -50,7 +50,7 @@ A requirement that the code breaks is never `MET` with a finding beside it. Lowe
 
 Write one `matrix` row for each `#### Scenario:` heading of the requirements you grade, by the table under `# Envelope`.
 
-A proof task can supply a test that only the merged change can run, such as a check against a running system. A scenario that a test can check before the merge never gets a `post-merge` row: its missing test is a gap, and the grade is `PARTIAL`. When the only missing part of a scenario is a test that a proof task covers, write its matrix row with status `post-merge`, and put the task number alone in `covered_by`. The `Covers:` line of that task names the requirement. Grade the code as for any other requirement. When the code holds and each untested scenario has a `post-merge` row, the grade is `MET`, and the line of the proof task is the test evidence.
+A proof task can supply a test that only the merged change can run, such as a check against a running system. A scenario that a test can check before the merge never gets a `post-merge` row: its missing test is a gap, and the grade is `PARTIAL`. When the only missing part of a scenario is a test that a proof task covers, write its matrix row with status `post-merge`, and put one item in its `covered_by`: `{"task": "<number>"}`. The `Covers:` line of that task names the requirement. Grade the code as for any other requirement. When the code holds and each untested scenario has a `post-merge` row, the grade is `MET`, and the line of the proof task is the test evidence.
 
 ## Coherence
 

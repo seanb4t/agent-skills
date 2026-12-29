@@ -119,8 +119,8 @@ REPORT = {
                       {'path': 'tests/test_bookings.py', 'line': 13, 'quote': 'assert days([]) == []'}]},
     ],
     'matrix': [
-        {'scenario': 'Two bookings for one day', 'covered_by': 'tests/test_bookings.py: test_two_bookings_for_one_day', 'status': 'covered'},
-        {'scenario': 'No booking', 'covered_by': 'tests/test_bookings.py: test_no_booking', 'status': 'covered'},
+        {'scenario': 'Two bookings for one day', 'covered_by': [{'file': 'tests/test_bookings.py', 'test': 'test_two_bookings_for_one_day'}], 'status': 'covered'},
+        {'scenario': 'No booking', 'covered_by': [{'file': 'tests/test_bookings.py', 'test': 'test_no_booking'}], 'status': 'covered'},
     ],
     'findings': [
         {'id': 'ver-1', 'lens': 'verify', 'severity': 'blocker', 'consequence': 'wrong-behaviour', 'scope': 'in-change',

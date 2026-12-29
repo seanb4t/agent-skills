@@ -34,7 +34,9 @@ quote-length and secret rules hold for the basis too, with --prior every `prior`
 of that JSON array (prior), a not-applicable envelope is empty, a partial envelope names at least one gap (partial-gaps),
 `generated_at` is an RFC 3339 time with the offset Z or +00:00 (generated-at), a plan-phase row
 carries no `verified`, with --change-root every matrix scenario is a `#### Scenario:` heading of the
-change's delta specs, and no quote, claim, action, notes or gaps entry or matrix cell holds a secret
+change's delta specs, the `covered_by` of a row is a list of items of one form each, its `test` names one test,
+its task item belongs to a post-merge row alone, and each run number names a line of the verification-runs.txt
+beside the envelope (covered-by), and no quote, claim, action, notes or gaps entry, matrix cell or item holds a secret
 (secret_quote() in openspec_review_lib: an assignment to a key-like name, a bearer token, a long
 base64 or hex run, or a shape from suite_review's credential table; a path, an rg pattern, a long name
 with no digit and a Go test function name are not one). Each --expect value given must equal the
@@ -62,8 +64,8 @@ from jsonschema.exceptions import best_match
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
-    PLAN_BASIS, NonFiniteNumber, PriorUnreadable, artifact_text, delta_requirements, delta_scenarios, dependency_text, envelope_batch, handoff_schema, heading_line, prior_ids_of,
-    quote_present, scope_words, secret_quote, squash, strict_loads, task_read_checks,
+    ENVELOPE_ITEM_FORMS, TEST_FILE, PLAN_BASIS, NonFiniteNumber, PriorUnreadable, artifact_text, delta_requirements, delta_scenarios, dependency_text, envelope_batch, handoff_schema, heading_line, prior_ids_of,
+    quote_present, run_lines, scope_words, secret_quote, squash, strict_loads, task_read_checks,
 )
 
 QUOTE_LIMIT = 200
@@ -379,9 +381,10 @@ def rule_problems(data: dict, stem: str, change_root: Path | None, secret=None, 
     if problem:
         problems.append(problem)
     for row in matrix:
-        for field in ('scenario', 'covered_by', 'reason'):
+        for field in ('scenario', 'reason'):
             if secret.search(text(row.get(field))):
                 problems.append(f'secret: matrix row {row.get("scenario")!r} holds a secret-looking string in {field}')
+        problems.extend(covered_by_problems(row, secret))
     if data.get('status') == 'not-applicable' and (findings or matrix):
         problems.append('not-applicable: a not-applicable envelope must have no findings and no matrix rows')
     if data.get('status') == 'partial' and not any(gap.strip() for gap in strings(data.get('gaps'))):
@@ -399,6 +402,76 @@ def rule_problems(data: dict, stem: str, change_root: Path | None, secret=None, 
     return problems
 
 
+ITEM_HELP = ('covered_by is a list of items, such as [{"file": "tests/t.py", "test": "ATests::test_a"}, {"run": 9}]. '
+             'An item is {"file"} with an optional "test", {"run": <line of verification-runs.txt>}, or {"task"} in a post-merge row')
+IDENTIFIER_START = re.compile(r'[A-Za-z_][\w.:/-]*')
+
+
+def identifier(text: str) -> bool:
+    """Whether TEXT starts with a test identifier: a word with `_`, `::` or an inner `.`, or `test` and then a
+    capital, a digit or `_`. A test title of another runner, such as `login and logout`, starts with none."""
+    found = IDENTIFIER_START.match(text)
+    word = found[0] if found else ''
+    return '_' in word or '::' in word or '.' in word.strip('.') or bool(re.match(r'[Tt]est[A-Z0-9_]', word))
+
+
+def name_problem(name: str) -> str | None:
+    """What to write in place of the `test` NAME, or None for a name of one test."""
+    name = name.strip()
+    outside, count = name, 1
+    while count:
+        outside, count = re.subn(r'\[[^\[\]]*\]', '', outside)
+    parts = [part.strip() for part in re.split(r'[,|+&]|\s(?:and|or)\s', outside)]
+    if ';' in name or (len(parts) > 1 and all(identifier(part) for part in parts)):
+        return 'write one item for each test'
+    if identifier(name) and re.search(r'\[[^\]]*[,|]', name):
+        return 'write one item for each case, or name the function without brackets'
+    if identifier(name) and re.match(r'[\w.:/-]+(\[.*\])?\s+\(', name):
+        return 'name the test alone, and put the note in `reason`'
+    if re.match(r'(?i)runs?\s+\d', name):
+        return 'write a recorded run as its own item {"run": <line number>}'
+    if re.match(TEST_FILE.pattern + r'(::|: )', name):
+        return 'put the path in "file" and the name of the test in "test"'
+    return None
+
+
+def covered_by_problems(row: dict, secret) -> list[str]:
+    """The rules of the items of one matrix row."""
+    where = f'matrix row {row.get("scenario")!r}'
+    covered_by = row.get('covered_by')
+    if not isinstance(covered_by, list):
+        return [f'covered-by: {where}: {ITEM_HELP}'] + (
+            [f'secret: {where} holds a secret-looking string in covered_by'] if secret.search(text(covered_by)) else [])
+    problems = []
+    for item in covered_by:
+        if not isinstance(item, dict) or set(item) not in ENVELOPE_ITEM_FORMS:
+            problems.append(f'covered-by: {where}: {ITEM_HELP}')
+            continue
+        for field in ('file', 'test', 'task'):
+            if secret.search(text(item.get(field))):
+                problems.append(f'secret: {where} holds a secret-looking string in covered_by {field}')
+        file = text(item.get('file'))
+        if any(mark in file for mark in ('::', ': ', ';', ',')) or len(TEST_FILE.findall(file)) > 1:
+            problems.append(f'covered-by: {where}: a "file" holds one path; put the name of a test in "test", '
+                            'and write one item for each test')
+        wrong = name_problem(text(item.get('test')))
+        if wrong:
+            problems.append(f'covered-by: {where}: the test {item["test"]!r}: {wrong}')
+    tasks = [item for item in covered_by if isinstance(item, dict) and 'task' in item]
+    post_merge = row.get('status') == 'post-merge'
+    if (post_merge and not (len(covered_by) == 1 and tasks)) or (not post_merge and tasks):
+        problems.append(f'covered-by: {where}: a post-merge row holds one {{"task"}} item, and no other row holds one')
+    return problems
+
+
+def run_number_problems(data: dict, runs: Path) -> list[str]:
+    """Each `run` item of DATA whose number names no line of the runs file RUNS."""
+    numbers = {number for number, _ in run_lines(runs.read_text(errors='replace'))}
+    return [f'covered-by: matrix row {row.get("scenario")!r} names line {item["run"]} of {runs.name}, which holds no run'
+            for row in dicts(data.get('matrix')) for item in dicts(row.get('covered_by'))
+            if isinstance(item.get('run'), int) and item['run'] not in numbers]
+
+
 def check(path: Path, change_root: Path | None, change: str | None = None, phase: str | None = None,
           head: str | None = None, prior_ids: set[str] | None = None) -> list[str]:
     try:
@@ -413,6 +486,9 @@ def check(path: Path, change_root: Path | None, change: str | None = None, phase
         problems += rule_problems(data, path.stem, change_root, schema=schema, prior_ids=prior_ids)
     except Exception as error:  # a rule that meets a shape it did not expect is a problem line, never a traceback
         problems.append(f'internal: a rule failed on this envelope ({type(error).__name__}: {error})')
+    runs = path.parent / 'verification-runs.txt'
+    if runs.is_file():
+        problems += run_number_problems(data, runs)
     return problems + identity_problems(data, change, phase, head)
 
 

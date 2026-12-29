@@ -265,7 +265,7 @@ class SuiteAgentTemplateTests(unittest.TestCase):
         _, body = self.claude('osr-verify')
         text = ' '.join(body.split())
         self.assertEqual(body.count('| phase | `covered_by` | `status` is `covered` when |'), 1)
-        self.assertIn('| implementation | `<path>: <method or case>` | the assertion checks the THEN condition | the test runs '
+        self.assertIn('| implementation | the items of the tests and runs that prove it | the assertion checks the THEN condition | the test runs '
                       'the `WHEN` step and asserts something weaker than the `THEN` step | no test touches the behavior |', body)
         self.assertIn('It is never a boolean, and no key is named `covered`.', text)
         self.assertIn('A scenario is not covered because a test has its name.', text)

@@ -528,6 +528,33 @@ def read_frontmatter(text: str) -> dict:
     raise ValueError('frontmatter block is not closed')
 
 
+# ------------------------------------------------------------------ covered_by and the runs file
+
+TEST_NAME = re.compile(r'\btest_\w+')
+TEST_FILE = re.compile(r'(\S+\.(?:py|go|ts|js|kt|java|rb|sh|bats))\b')
+ENVELOPE_ITEM_FORMS = ({'file'}, {'file', 'test'}, {'run'}, {'task'})
+CELL_ITEM_FORMS = (*ENVELOPE_ITEM_FORMS, {'command'})  # the merge writes the command of a run in place of its number
+
+
+def run_lines(text: str) -> list[tuple[int, str]]:
+    """Each line of a runs file that holds a run, with its line number from 1, which a `run` item names."""
+    return [(number, line.strip()) for number, line in enumerate(text.splitlines(), 1) if line.strip()]
+
+
+def cell_items(cell: str) -> list[dict] | None:
+    """The items of a `covered by` cell, or None for the text cell of an older review."""
+    if not cell.startswith('[{'):
+        return None
+    try:
+        items = json.loads(cell)
+    except (ValueError, RecursionError):
+        return None
+    known = isinstance(items, list) and all(isinstance(item, dict) and set(item) in CELL_ITEM_FORMS
+                                            and all(isinstance(value, int if key == 'run' else str) for key, value in item.items())
+                                            for item in items)
+    return items if known else None
+
+
 def squash(text: str) -> str:
     return ' '.join(text.split())
 

@@ -56,12 +56,12 @@
   "matrix": [
     {
       "scenario": "Version flag",
-      "covered_by": "1.1",
+      "covered_by": [{"file": "1.1"}],
       "status": "covered"
     },
     {
       "scenario": "Unknown flag",
-      "covered_by": "1.2",
+      "covered_by": [{"file": "1.2"}],
       "status": "partial"
     }
   ],

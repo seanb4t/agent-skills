@@ -132,10 +132,10 @@ REPORT = {
                       {'path': 'tests/test_first.py', 'line': 9, 'quote': 'assert first([]) is None'}]},
     ],
     'matrix': [
-        {'scenario': 'Two bookings for one day', 'covered_by': 'tests/test_days.py: test_two_bookings_for_one_day',
+        {'scenario': 'Two bookings for one day', 'covered_by': [{'file': 'tests/test_days.py', 'test': 'test_two_bookings_for_one_day'}],
          'status': 'covered'},
-        {'scenario': 'Two bookings', 'covered_by': 'tests/test_first.py: test_two_bookings', 'status': 'covered'},
-        {'scenario': 'No booking', 'covered_by': 'tests/test_first.py: test_no_booking', 'status': 'covered'},
+        {'scenario': 'Two bookings', 'covered_by': [{'file': 'tests/test_first.py', 'test': 'test_two_bookings'}], 'status': 'covered'},
+        {'scenario': 'No booking', 'covered_by': [{'file': 'tests/test_first.py', 'test': 'test_no_booking'}], 'status': 'covered'},
     ],
     'findings': [],
 }

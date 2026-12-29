@@ -469,13 +469,25 @@ The tests run twice, and you write every run to
    with status `covered` or `partial` whose test has no run yet, and run it.
    The merge marks a `covered` row whose test has no run `not-run`.
 
-Group the `covered_by` values by test runner. Run
-each row's test at `head` with the repository's one-test command for that
-runner. Give it the exact test id the row names (for pytest,
-`<file>::<Class>::<test>`). When a row names several tests, run each one
-alone: the row passes only when each named test has a run. The commands come from the `context` field of
-`openspec/config.yaml` (`apply.json` holds it). Without them, ask once and
-record the answer in the review's `## Verification runs`.
+Each row's `covered_by` is a list of items, or, in the `review.md` of an
+older version, a text. Handle each item by its form:
+
+| item | what you run |
+|---|---|
+| `file` and `test` | that one test at `head`, with the repository's one-test command for its runner. For pytest, `<file>::<Class>::<test>`. A bare name needs the whole function, and a case such as `test_a[x]` needs the case or the whole function |
+| `file` alone | the whole file |
+| `run` | nothing: the number is the line of a run that the file already holds |
+| `command`, in `review.md` | that command again, exactly as written |
+| `task` | nothing: a proof task runs after the merge |
+
+Run each test alone: the row passes only when each item has a run. The
+commands come from the `context` field of `openspec/config.yaml`
+(`apply.json` holds it). Without them, ask once and record the answer in the
+review's `## Verification runs`.
+
+A `run` item names a line number. So once an agent started, only add lines at
+the end of `verification-runs.txt`. Never change, move or remove a line: the
+number would then name another run.
 
 A run that collects no test is a failed run, whatever its exit code:
 `python -m unittest -k <name>` exits 0 after running nothing, and pytest
