@@ -357,7 +357,7 @@ class KeptDecisions(GateRepo):
         for rev in (head, 'HEAD'):
             blob = self.git('rev-parse', f'{rev}:openspec/changes/alpha/tasks.md')
             (self.work / '.git/objects' / blob[:2] / blob[2:]).unlink()
-        self.assert_denied('cannot read')
+        self.assert_denied('cannot read openspec/changes/alpha/tasks.md')
 
     def test_missing_tree_of_the_merge_base_denies(self):
         """A diff that fails is never the same as a change with no files."""
@@ -498,17 +498,17 @@ class KeptDecisions(GateRepo):
     def test_openspec_as_a_submodule_is_denied(self):
         self.change_in_a_submodule('openspec')
         self.write(SPEC, 'edited\n')
-        self.assert_denied('submodule')
+        self.assert_denied('submodule', str(self.work / 'openspec'))
 
     def test_change_directory_as_a_submodule_is_denied(self):
         self.change_in_a_submodule('openspec/changes/alpha')
         self.write(SPEC, 'edited\n')
-        self.assert_denied('submodule')
+        self.assert_denied('submodule', str(self.work / 'openspec/changes/alpha'))
 
     def test_change_directory_as_an_untracked_repository_is_denied(self):
         self.change_in_a_submodule('openspec/changes/alpha', link=False)
         self.write(SPEC, 'edited\n')
-        self.assert_denied('nested repository')
+        self.assert_denied('nested repository', str(self.work / 'openspec/changes/alpha'))
 
     def test_sparse_checkout_of_a_linked_worktree(self):
         """git sparse-checkout keeps its setting in config.worktree."""
@@ -596,6 +596,17 @@ class EditsThatGitStatusMisses(GateRepo):
         self.review()
         self.assert_denied('link', 'linked.md')
 
+    def test_linked_directory_in_the_delta_specs(self):
+        """No comparison of content sees a linked directory, so only the link check denies it."""
+        outside = self.tmp / 'outside'
+        outside.mkdir()
+        (outside / 'spec.md').write_text('text\n')
+        link = 'openspec/changes/alpha/specs/other'
+        (self.work / link).parent.mkdir(parents=True, exist_ok=True)
+        (self.work / link).symlink_to(outside, target_is_directory=True)
+        self.review()
+        self.assert_denied('hold a link or a special file', link)
+
     def test_replace_ref(self):
         self.review()
         reviewed = self.git('rev-parse', 'HEAD')
@@ -659,6 +670,7 @@ class CutHistoryAndNames(GateRepo):
         with lib.isolated_git(), mock.patch.object(gate.os, 'walk', return_value=walk):
             reason = gate.spec_edit_reason(self.work, folder.parent / 'review.md')
         self.assertIn('Unicode', reason or 'allowed')
+        self.assertIn('openspec/changes/alpha/specs/cap/\u00e9.md', reason)
 
     def test_two_committed_names_of_one_unicode_form(self):
         self.review()
@@ -676,7 +688,7 @@ class CutHistoryAndNames(GateRepo):
         head = self.git('rev-parse', 'HEAD')
         self.write('openspec/changes/alpha/review.md',
                    GOOD_REVIEW.replace('head: 0123456789abcdef0123456789abcdef01234567', f'head: {head}'))
-        self.assert_denied('Unicode')
+        self.assert_denied('Unicode', 'openspec/changes/alpha/specs/cap/\u00e9.md')
 
 
 class TimeLimit(GateRepo):
