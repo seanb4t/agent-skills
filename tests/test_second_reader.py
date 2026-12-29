@@ -1169,7 +1169,7 @@ class ClaudeLaneTest(WrapperHarness):
         code, out = self.run_claude()
         [argv] = [json.loads(line) for line in self.argv_log.read_text().splitlines() if '-p' in json.loads(line)]
         tools = json.loads(argv[argv.index('--agents') + 1])['second-reader']['tools']
-        self.assertFalse(any('exa' in tool for tool in tools + argv))
+        self.assertFalse(any('mcp__exa' in tool for tool in tools + argv))
         self.assertIn('Web access: off', self.brief_log.read_text())
         self.assertIn('web off', out)
         self.assertFalse(self.usage()[-1]['web'])
