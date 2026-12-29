@@ -22,9 +22,9 @@ A word is an identifier when it holds `_`, `::` or an inner `.`, or starts with 
 - it starts with an identifier with brackets that hold `,` or `|`
 - it starts with an identifier and then ` (`
 - it starts with `run <n>` or `runs <n>`
-- it starts with a file name of a test followed by `::` or `: `
+- it starts with a source file name, alone or followed by `::` or `: `
 
-It refuses a `file` that holds `::`, `: `, `;`, `,` or two test files.
+It refuses a `file` that holds `::`, `: `, `;`, `,` or two source files.
 
 ### D2: The cell is compact JSON
 The merge turns each envelope list into one ASCII JSON text with sorted keys at once, before any reader of rows runs, so a row keeps one string. An empty list is an empty cell. `cell()` and `split_row()` already escape the pipe and the backslash. A text that is no JSON list of known items is a text cell of an older review. Each reader that looks inside a cell decodes it first: `verify_rows`, `live_runs`, `unproven_rows` and `narrow_scope`. The narrow round compares a changed path with the decoded `file` and `command` of each item, so a path with a letter outside ASCII still matches.
@@ -33,9 +33,9 @@ The merge turns each envelope list into one ASCII JSON text with sorted keys at 
 The number is the line number of `verification-runs.txt`, counted from 1. One reader in `openspec_review_lib.py` gives each run with its line number, and the checker and `read_runs` both use it. The number stays right only while the controller adds lines at the end, so `SKILL.md` tells it never to change, move or remove a line once an agent started. The checker reads the file beside the envelope, so an agent repairs a wrong number, and the merge of a handoff with one refuses. With `--runs` at another place, the number stays `{"run": n}`, which no run proves. The merge resolves only the rows of an envelope, never a carried row.
 
 ### D4: Matching by item
-A run names a test item when the command holds its name as a whole word. The `.` and `::` spellings apply only to the part before the first `[`, and so does the check that the file defines the name.
+A run names a test item when the command holds its name as a whole word. The `.` and `::` spellings apply only to the part before the first `[`, and so does the check that a `.py` or `.rb` file defines the name.
 
-A passed run proves a bare name only where no `[`, `::` or `/` follows the name. It proves a case by the case itself or by the bare function. When the command holds the name in a `<file>::` id, that file has to be the file of the item. A command that names no file matches by name alone. A failed run that names the function or the class in any form fails the item, whatever the file.
+A passed run proves a bare name only where no `[`, `::` or `/` follows the name. It proves a case by the case itself or by the bare function. When the command holds the name in a `<file>::` id of a test file, that file has to be the file of the item, and the name has to be the whole part after it. A command that names no file matches by name alone. A failed run that names the function or the class in any form fails the item, whatever the file.
 
 A file item is proved by a command that names the file with no `::` after it, and failed by any command that names the file. A run item compares the whole command.
 

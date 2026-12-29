@@ -1684,18 +1684,20 @@ class CoveredByCheckerTests(unittest.TestCase):
                            ('ATests.test_a or ATests.test_b', 'one item for each'),
                            ('test_a[failed,missing]', 'each case'), ('test_a[failed|missing]', 'each case'),
                            ('game_a (A.b via c())', '`reason`'), ('run 20', '{"run"'), ('runs 9 and 10', '{"run"'),
-                           ('tests/t.py::test_a', '"file"'), ('tests/t.py: test_a', '"file"')):
+                           ('tests/t.py::test_a', '"file"'), ('tests/t.py: test_a', '"file"'), ('tests/t.py', '"file"'),
+                           ('src/lib.rs::test_a', '"file"')):
             with self.subTest(name=name):
                 self.assertIn(word, self.lines([{'file': 'tests/t.py', 'test': name}]))
 
     def test_a_file_that_holds_more_than_a_path_is_refused(self):
-        for name in ('tests/t.py::test_a', 'tests/t.py: test_a', 'tests/a.py, tests/b.py', 'tests/a.py and tests/b.py'):
+        for name in ('tests/t.py::test_a', 'tests/t.py: test_a', 'tests/a.py, tests/b.py', 'tests/a.py and tests/b.py',
+                     'src/a.rs and src/b.rs'):
             with self.subTest(name=name):
                 self.assertIn('"file"', self.lines([{'file': name}]))
 
     def test_a_legal_name_stays_legal(self):
         for name in ('login and logout', 'parse (empty input)', 'test_a[dir/f.py]', 'TestParse/empty', 'test_a[x-1.5]',
-                     'adds, then removes', 'a test of x + y'):
+                     'adds, then removes', 'a test of x + y', 'ATests.test_a', 'module::tests::test_a'):
             with self.subTest(name=name):
                 self.assertEqual(self.lines([{'file': 'tests/t.py', 'test': name}]), '')
 
@@ -2700,6 +2702,44 @@ class CoveredByTests(MergeBase):
             'a test the file does not define': ([self.item('test_ghost')], [f'0 {t}::test_ghost'], 'not-run'),
         })
 
+    def test_a_run_of_another_test_of_the_file_proves_no_bare_name(self):
+        t = 'pytest tests/test_t.py'
+        self.assert_judged({
+            'a method of a class': ([self.item('test_a')], [f'0 {t}::ToolTests::test_a'], 'not-run'),
+            'a case id of another test': ([self.item('test_a')], [f'0 {t}::test_b[test_a]'], 'not-run'),
+            'the whole id of the method': ([self.item('ToolTests::test_a')], [f'0 {t}::ToolTests::test_a'], 'pass'),
+            'a quoted id': ([self.item('test_a')], [f"0 pytest 'tests/test_t.py::test_a'"], 'pass'),
+            'a module path of another runner': ([self.item('test_a', 'src/lib.rs')], ['0 cargo test tests::test_a'], 'pass'),
+        })
+
+    def test_a_definition_is_looked_for_only_where_def_defines(self):
+        (self.repo / 'src').mkdir()
+        (self.repo / 'src/lib.rs').write_text('#[test]\nfn test_cut() {}\n')
+        self.assert_judged({'rust': ([self.item('test_cut', 'src/lib.rs')], ['0 cargo test test_cut'], 'pass')})
+
+    def test_runner_keys_of_an_item(self):
+        self.assert_judged({
+            'Class.method': ([self.item('ToolTest.unknownFlag', 'T.kt')], ['1 ./gradlew test --tests ToolTest.unknownFlag'], 'fail'),
+            'a suite file below a directory': ([self.item(file='version-test.yaml')],
+                                               ['0 helm unittest -f tests/version-test.yaml chart'], 'pass'),
+            'a longer file name': ([self.item(file='flags-test.yaml')], ['0 helm unittest -f tests/notflags-test.yaml c'], 'not-run'),
+            'a longer test name': ([self.item('test_ver')], ['0 pytest tests/test_t.py::test_version'], 'not-run'),
+        })
+
+    def test_the_reason_of_the_merge_stands_before_the_note_of_the_agent(self):
+        hidden = MERGE_MODULE.filtered('curl -H token=abcdef123456')
+        for cell, runs, said in (
+                ([self.item('test_a'), self.item('test_b')], ['0 pytest tests/test_t.py::test_a'], 'no verification run proves test_b'),
+                ([{'run': 1}], [f'0 {hidden}'], 'the secret filter hides'),
+                ([{'run': 7}], ['0 true'], 'run 7 (no line of the runs file)')):
+            with self.subTest(said=said):
+                stored = MERGE_MODULE.items_cell(cell, {1: hidden})
+                pairs = [(int(code), command) for code, command in (run.split(' ', 1) for run in runs)]
+                (row,), _ = MERGE_MODULE.verify_rows([{'scenario': 's', 'covered_by': stored, 'status': 'covered', 'reason': 'a note'}],
+                                                     pairs, 'implementation', self.repo)
+                self.assertIn(said, row['reason'])
+                self.assertTrue(row['reason'].endswith('; a note'), row['reason'])
+
     def test_a_case_id_with_dots_slashes_or_a_test_word(self):
         t = 'pytest tests/test_t.py'
         self.assert_judged({
@@ -2749,10 +2789,6 @@ class CoveredByTests(MergeBase):
         rows = self.merge_rows([{'scenario': 'Version flag', 'covered_by': [{'run': 3}], 'status': 'covered'}], ['0 true', '0 true'])
         self.assertEqual(rows['Version flag']['verified'], 'not-run')
         self.assertIn('- Version flag: no verification run proves run 3 (no line of the runs file)', self.review())
-
-    def test_a_changed_file_with_a_name_outside_ascii(self):
-        cell = MERGE_MODULE.items_cell([{'file': 'tests/t_\u00e9.py', 'test': 'test_a'}], {})
-        self.assertTrue(MERGE_MODULE.names_path(MERGE_MODULE.cell_text(cell), 'tests/t_\u00e9.py'))
 
     def test_a_run_number_with_no_line_beside_the_envelope_refuses(self):
         (self.handoff / 'verification-runs.txt').write_text('0 true\n')
@@ -6974,6 +7010,15 @@ class NarrowTests(VerifyBase):
         head = self.late('tests/test_b.py')
         self.assertIn('verdict: approve\n', self.ok(self.merge_at(head, 'b')).stdout)
         self.assertIn(f'| Does A | {old} | covered | pass | 1 |', record.read_text())
+
+    def test_a_changed_test_file_with_a_name_outside_ascii(self):
+        name = 'tests/test_\u00e9.py'
+        (self.repo / name).write_text('class ATests:\n    def test_a(self):\n        assert True\n')
+        self.a = self.commit()
+        matrix = [*self.matrix('a', a=[{'file': name, 'test': 'ATests.test_a'}]), *self.matrix('bcde')]
+        runs = (self.ALL, *self.runs(), f'0 run {name}::ATests::test_a')
+        self.approve(matrix=matrix, runs=runs)
+        self.assert_narrow(self.late(name), 'a', name)
 
     def test_a_matrix_row_outside_the_round(self):
         self.approve()

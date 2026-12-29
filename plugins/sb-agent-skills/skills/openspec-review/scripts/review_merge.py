@@ -910,6 +910,10 @@ def run_key_groups(covered_by: str) -> list[list[str]]:
     return groups
 
 
+HIDDEN_LABEL = 'a hidden command'
+HIDDEN_REASON = 'the secret filter hides the command of a run item, so no run can prove it: name a test instead'
+
+
 def items_cell(items: list[dict], commands: dict[int, str]) -> str:
     """The cell of the items of an envelope row: compact JSON, with the command of COMMANDS in place of a run number,
     or '' for no item. A number with no line stays, and no run proves it."""
@@ -931,7 +935,7 @@ def same_file(named: str, file: str) -> bool:
 
 def proves_test(command: str, spellings: set[str], param: str, file: str) -> bool:
     """Whether COMMAND runs the whole test or case: the name with no `[`, `::` or `/` after it, or the case itself. A
-    `<file>::` id that holds the name must be an id of FILE."""
+    `<file>::` id that holds the name must be an id of FILE with the name as its whole part after the file."""
     keys = [re.escape(name) + r'(?![\w.\[/:-])' for name in spellings]
     keys += [re.escape(name + param) + r'(?![\w.\[/:-])' for name in spellings if param]
     for key in keys:
@@ -939,7 +943,9 @@ def proves_test(command: str, spellings: set[str], param: str, file: str) -> boo
             before = command[:found.start()].split()
             token = '' if not before or command[found.start() - 1].isspace() else before[-1]
             named = token.split('::', 1)[0].strip('\'"') if '::' in token else ''
-            if not (TEST_FILE.fullmatch(named) and not same_file(named, file)):
+            if not TEST_FILE.fullmatch(named):
+                return True
+            if same_file(named, file) and token.split('::', 1)[1] == '':
                 return True
     return False
 
@@ -950,7 +956,7 @@ def item_runs(item: dict, runs: list[tuple[int, str]]) -> tuple[str, set[int], s
     if 'command' in item:
         same = {i for i, (_, command) in enumerate(runs) if command == item['command']}
         if item['command'] == load_module('suite_review', SUITE_REVIEW).DROPPED:  # two hidden commands read the same, so a pass proves nothing
-            return 'a command that the secret filter hides', {i for i in same if runs[i][0] != 0}, set()
+            return HIDDEN_LABEL, {i for i in same if runs[i][0] != 0}, set()
         return item['command'], same, same
     if 'file' not in item:
         return f'run {item.get("run")} (no line of the runs file)', set(), set()
@@ -989,7 +995,8 @@ def missing_test(covered_by: str, repo_root: Path) -> str | None:
     if items is None:
         parts = [(found[1], part[found.end():]) for part in covered_by.split(';') if (found := TEST_FILE.search(part))]
     else:  # the brackets of a case hold parameter values, and no function name
-        parts = [(item['file'], item['test'].partition('[')[0]) for item in items if 'test' in item]
+        parts = [(item['file'], item['test'].partition('[')[0]) for item in items
+                 if 'test' in item and item['file'].endswith(('.py', '.rb'))]  # only there does `def` define a test
     for file, named in parts:
         if not (repo_root / file).is_file():
             continue
@@ -1012,7 +1019,8 @@ def verify_rows(matrix: list[dict], runs: list[tuple[int, str]], phase: str, rep
         absent = missing_test(row.get('covered_by', ''), repo_root)
         if absent:  # a runner that collects no test exits 0, so the name is checked here
             row['verified'] = 'not-run'
-            row['reason'] = f'{absent} is not defined in the named file'
+            said = f'{absent} is not defined in the named file'
+            row['reason'] = '; '.join(filter(None, (said, row.get('reason') if cell_items(row['covered_by']) else None)))
             continue
         items = cell_items(row.get('covered_by', ''))
         if items is not None:
@@ -1023,8 +1031,9 @@ def verify_rows(matrix: list[dict], runs: list[tuple[int, str]], phase: str, rep
                 row['verified'] = 'fail'
                 matched.update(hits)
             elif unrun:
-                row['verified'] = 'not-run'
-                row.setdefault('reason', f'no verification run proves {unrun}')
+                row['verified'] = 'not-run'  # the reason of the merge first: a note of the agent must not hide it
+                said = 'no verification run proves ' + unrun if unrun != HIDDEN_LABEL else HIDDEN_REASON
+                row['reason'] = '; '.join(filter(None, (said, row.get('reason'))))
             else:
                 row['verified'] = 'pass'
                 matched.update(hits)

@@ -64,7 +64,7 @@ from jsonschema.exceptions import best_match
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
-    ENVELOPE_ITEM_FORMS, TEST_FILE, PLAN_BASIS, NonFiniteNumber, PriorUnreadable, artifact_text, delta_requirements, delta_scenarios, dependency_text, envelope_batch, handoff_schema, heading_line, prior_ids_of,
+    ENVELOPE_ITEM_FORMS, PLAN_BASIS, NonFiniteNumber, PriorUnreadable, artifact_text, delta_requirements, delta_scenarios, dependency_text, envelope_batch, handoff_schema, heading_line, prior_ids_of,
     quote_present, run_lines, scope_words, secret_quote, squash, strict_loads, task_read_checks,
 )
 
@@ -405,6 +405,8 @@ def rule_problems(data: dict, stem: str, change_root: Path | None, secret=None, 
 ITEM_HELP = ('covered_by is a list of items, such as [{"file": "tests/t.py", "test": "ATests::test_a"}, {"run": 9}]. '
              'An item is {"file"} with an optional "test", {"run": <line of verification-runs.txt>}, or {"task"} in a post-merge row')
 IDENTIFIER_START = re.compile(r'[A-Za-z_][\w.:/-]*')
+# wider than TEST_FILE of the merge, which reads the text cells of older reviews: a path in a name is no name
+SOURCE_FILE = re.compile(r'\S+\.(?:py|go|ts|tsx|js|jsx|mjs|kt|java|rb|sh|bats|rs|c|cc|cpp|cs|swift|php|exs|yaml|yml)\b')
 
 
 def identifier(text: str) -> bool:
@@ -430,7 +432,7 @@ def name_problem(name: str) -> str | None:
         return 'name the test alone, and put the note in `reason`'
     if re.match(r'(?i)runs?\s+\d', name):
         return 'write a recorded run as its own item {"run": <line number>}'
-    if re.match(TEST_FILE.pattern + r'(::|: )', name):
+    if re.match(SOURCE_FILE.pattern + r'(::|: |$)', name):
         return 'put the path in "file" and the name of the test in "test"'
     return None
 
@@ -451,7 +453,7 @@ def covered_by_problems(row: dict, secret) -> list[str]:
             if secret.search(text(item.get(field))):
                 problems.append(f'secret: {where} holds a secret-looking string in covered_by {field}')
         file = text(item.get('file'))
-        if any(mark in file for mark in ('::', ': ', ';', ',')) or len(TEST_FILE.findall(file)) > 1:
+        if any(mark in file for mark in ('::', ': ', ';', ',')) or len(SOURCE_FILE.findall(file)) > 1:
             problems.append(f'covered-by: {where}: a "file" holds one path; put the name of a test in "test", '
                             'and write one item for each test')
         wrong = name_problem(text(item.get('test')))
