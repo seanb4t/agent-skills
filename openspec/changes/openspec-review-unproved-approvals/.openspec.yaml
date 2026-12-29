@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-12-29
+goal: "stop three ways that openspec-review approves unproved work (#82, #102, #112)"

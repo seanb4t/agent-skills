@@ -22,7 +22,7 @@ lens of the schema's `retired_lenses`, a record written before osr-verify replac
 lens cannot be not-applicable, and neither can a lens of the implementation phase outside such a record), a findings row has an unknown severity or an empty or unknown `scope` cell (a table
 with no `scope` column reads as all in-change), the `## Ledger` table does not parse, the verdict that
 verdict_of() computes from the findings table and the ledger's dispositions (a closed row does not count)
-differs from the frontmatter, or the
+differs from the frontmatter, an implementation record holds a row of `## Requirements` with no grade of GRADES, or the
 content of a covered file differs from its reviewed content (stale_reason). The covered files come
 from covered_files() of the lib, less the exempt paths. A file's reviewed content is its entry in
 `## Reviewed files`, else its content at the recorded `head`. With no table and a `head` that is no
@@ -58,7 +58,7 @@ try:
         handoff_schema, isolated_git, load_module,
         change_landing, descends, landing_commit, post_merge_problems, proof_rows, proof_tasks_of, squash, verify_commands_of,
         merge_base, patch_id, read_frontmatter, repository_of, resolve_commit, reviewed_file_rows, review_verdict, scope_words, shallow_advice, time_limit,
-        strip_heredocs,
+        strip_heredocs, GRADES, requirement_table,
     )
     IMPORT_ERROR = None
 except Exception as error:  # a broken lib or schema beside this file denies instead of crashing the hook
@@ -638,10 +638,15 @@ def record_reason(root: Path, change: str, check: bool) -> str | None:
             return f'{review} has the findings row {row.get("id")!r} with scope {row["scope"]!r}, which is not one of {", ".join(scopes)}.'
     try:
         computed = review_verdict(text)
+        requirements = requirement_table(text) if phase == 'implementation' else []
     except ValueError as error:
         return f'{review} has a table that does not parse: {error}'
     if computed != front.get('verdict'):
         return f'{review} says verdict {front.get("verdict")!r} but its findings table computes {computed!r}.'
+    ungraded = [row['requirement'] for row in requirements if row['grade'] not in GRADES]
+    if ungraded:
+        return (f'{review} has requirements with no grade: {"; ".join(ungraded)}. No disposition grades them: '
+                f'run {REVIEW_COMMAND} {change} implementation again.')
     return stale_reason(root, change, review, front.get('head'), phase, check) or (None if check else spec_edit_reason(root, review) or proof_reason(root, review))
 
 

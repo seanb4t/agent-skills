@@ -4374,6 +4374,203 @@ class VerifyBase(RoundsBase):
 
 
 @unittest.skipUnless(shutil.which('uv'), 'uv is required')
+class UnprovedApprovalTests(VerifyBase):
+    """A failed run stays in the verdict, a duplicate closes a row only while its target holds, and no retry grades
+    nothing."""
+
+    FAILED = ('1 check 1.1', '0 check 1.2')
+    COMMAND = 'pytest -k ' + 'x' * 220
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.commit()
+
+    def change_code(self):
+        with (self.repo / 'tool/version.py').open('a') as handle:
+            handle.write('# fix\n')
+        return git_commit(self.repo, 'fix')
+
+    def rows_of(self, category):
+        """The ids of the ledger rows that the merge made under CATEGORY, in id order."""
+        return [ident for ident, row in self.ledger().items() if row['location'][1] == ('review', category)]
+
+    def open_in_findings(self, ident):
+        return ident in self.ids() and not self.ledger()[ident]['disposition']
+
+    # ---- ctl-verify
+
+    def test_a_missing_row_whose_test_fails_blocks(self):
+        matrix = [dict(MATRIX[0], status='missing'), MATRIX[1]]
+        result = self.ok(self.round_at(self.a, matrix=matrix, runs=self.FAILED))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        ident, = self.rows_of('verification-failed')
+        self.assertIn("missing row 'Version flag'", self.ledger()[ident]['claim'])
+
+    def test_decide_names_the_kind_of_the_next_round(self):
+        for word, expected in (('MET', 'a verify pass, since no requirement is below MET, after the fix of '),
+                               ('NOT MET', 'a retry of osr-verify, after the fix of ')):
+            with self.subTest(word):
+                self.reset()
+                grades = [grade()] if word == 'MET' else [grade(word=word, evidence=(), reason='no flag')]
+                self.ok(self.round_at(self.a, self.f(1, 'blocker'), grades=grades))
+                self.assertIn(expected, self.ok(self.cli('decide', '--change-root', str(self.change))).stdout)
+
+    def test_a_duplicate_of_a_row_that_the_operator_closed_stays_closed(self):
+        for disposition, extra in (('accepted', ('--ticket', 'none')), ('refuted', ())):
+            with self.subTest(disposition):
+                self.reset()
+                self.ok(self.merge_round(self.f(1, 'blocker'), self.f(2, 'blocker')))
+                self.ok(self.triage('R-2', disposition, '--reason', 'the operator closed it', *extra))
+                self.ok(self.merge_round(self.f(1, 'blocker', prior='R-1')))
+                self.ok(self.triage('R-1', 'duplicate', '--evidence', 'R-2'))
+                self.ok(self.merge_round(self.f(1, 'blocker', prior='R-1')))
+                self.assertEqual([row['id'] for row in self.table('Repeats')], ['R-1'])
+
+    def test_a_missing_row_whose_test_passes_adds_no_row(self):
+        matrix = [dict(MATRIX[0], status='missing'), MATRIX[1]]
+        self.ok(self.round_at(self.a, matrix=matrix))
+        self.assertEqual(self.rows_of('verification-failed'), [])
+
+    # ---- duplicates
+
+    def duplicated_failure(self):
+        """A pass whose failed run is recorded as a duplicate of its fixed ctl-requirement row. Returns both ids and the
+        head of the fix."""
+        self.ok(self.round_at(self.a, grades=[grade(word='NOT MET', evidence=(), reason='no flag')], runs=self.FAILED))
+        failed, = self.rows_of('verification-failed')
+        target, = self.rows_of('requirement')
+        self.ok(self.triage(failed, 'duplicate', '--evidence', target))
+        head = self.change_code()
+        self.ok(self.triage(target, 'fixed', '--evidence', head))
+        return failed, target, head
+
+    def test_a_duplicate_of_a_resolved_row_counts_again(self):
+        failed, target, head = self.duplicated_failure()
+        result = self.ok(self.round_at(head, runs=self.FAILED))
+        self.assertEqual(self.ledger()[target]['disposition'], 'resolved')
+        self.assertIn('verdict: changes-requested', result.stdout)
+        self.assertTrue(self.open_in_findings(failed))
+        self.assertEqual(self.ledger()[failed]['basis'], f'reopened from duplicate: {target}')
+        self.assertEqual(self.row(failed)[7], 'new-evidence')
+        self.refused(self.triage(failed, 'duplicate', '--evidence', target), target)
+
+    def test_a_duplicate_of_a_raised_row_is_a_repeat(self):
+        self.ok(self.round_at(self.a, grades=[grade(word='NOT MET', evidence=(), reason='no flag')], runs=self.FAILED))
+        failed, = self.rows_of('verification-failed')
+        target, = self.rows_of('requirement')
+        self.ok(self.triage(failed, 'duplicate', '--evidence', target))
+        self.ok(self.round_at(self.change_code(), grades=[grade(word='NOT MET', evidence=(), reason='no flag')], runs=self.FAILED))
+        self.assertIn(failed, [row['id'] for row in self.table('Repeats')])
+
+    def test_triage_refuses_a_duplicate_of_an_open_row_of_an_earlier_round(self):
+        self.ok(self.merge_round(self.f(1), self.f(2)))
+        self.ok(self.merge_round(self.f(1, prior='R-1')))
+        self.refused(self.triage('R-1', 'duplicate', '--evidence', 'R-2'), 'R-2')
+
+    def test_triage_refuses_a_target_that_a_rerun_no_longer_raises(self):
+        self.ok(self.merge_round(self.f(1, 'blocker'), self.f(2, 'blocker')))
+        self.ok(self.triage('R-2', 'fixed', '--evidence', self.commit()))
+        first = self.f(1, 'blocker', prior='R-1')
+        self.ok(self.merge_round(first))
+        partial = envelope('fit', findings=[first], status='partial', gaps=['one file'])
+        self.ok(self.merge_round(new=False, fit=partial))
+        self.assertEqual(self.ledger()['R-2']['disposition'], 'fixed')
+        self.assertNotIn('R-2', self.ids())
+        self.refused(self.triage('R-1', 'duplicate', '--evidence', 'R-2'), 'R-2')
+
+    def test_a_rerun_that_drops_the_target_opens_the_duplicate(self):
+        self.ok(self.merge_round(self.f(1, 'blocker'), self.f(2, 'blocker')))
+        self.ok(self.triage('R-1', 'duplicate', '--evidence', 'R-2'))
+        result = self.ok(self.merge_round(self.f(1, 'blocker'), new=False))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        self.assertTrue(self.open_in_findings('R-1'))
+        self.assertIn('R-2', self.ledger())
+
+    # ---- long commands
+
+    def accepted_long_failure(self, command):
+        self.ok(self.round_at(self.a, runs=(*self.RUNS, f'1 {command}')))
+        ident, = self.rows_of('unmatched-failure')
+        self.ok(self.triage(ident, 'accepted', '--reason', 'a known flaky command', '--ticket', 'none'))
+        return ident
+
+    def next_pass(self, command):
+        return self.ok(self.round_at(self.change_code(), runs=(*self.RUNS, f'1 {command}'), extra=FULL))
+
+    def test_two_commands_with_one_long_prefix_have_a_row_each(self):
+        first = self.accepted_long_failure(f'{self.COMMAND} first')
+        self.assertIn('verdict: changes-requested', self.next_pass(f'{self.COMMAND} second').stdout)
+        self.assertEqual(len(self.rows_of('unmatched-failure')), 2)
+        self.assertNotIn(first, self.ids())
+
+    def test_the_same_long_command_is_a_repeat(self):
+        first = self.accepted_long_failure(f'{self.COMMAND} first')
+        self.assertIn('verdict: approve\n', self.next_pass(f'{self.COMMAND} first').stdout)
+        self.assertEqual([row['id'] for row in self.table('Repeats')], [first])
+
+    def test_a_row_of_the_old_form_does_not_match(self):
+        command = f'{self.COMMAND} first'
+        first = self.accepted_long_failure(command)
+        self.rewrite_ledger({first: {'location': ('artifact', ('review', 'unmatched-failure'), command[:200])}})
+        self.assertIn('verdict: changes-requested', self.next_pass(command).stdout)
+        self.assertEqual(len(self.rows_of('unmatched-failure')), 2)
+
+    def test_the_limit_of_the_cut(self):
+        whole, cut = 'ab ' * 66 + 'ab', 'cd ' * 66 + 'cde'
+        self.assertEqual((len(whole), len(cut)), (200, 201))
+        self.ok(self.round_at(self.a, runs=(*self.RUNS, f'1 {whole}', f'1 {cut}')))
+        quotes = sorted(self.ledger()[ident]['location'][2] for ident in self.rows_of('unmatched-failure'))
+        self.assertEqual(quotes[0], whole)
+        self.assertLessEqual(len(quotes[1]), 200)
+        self.assertRegex(quotes[1], r'^(cd )+c?d? … [0-9a-f]{12}$')
+
+    def test_two_long_verification_rows_have_a_row_each(self):
+        matrix = [dict(MATRIX[0], covered_by=f'1.1 ({"x" * 220} {end})') for end in ('first', 'second')] + [MATRIX[1]]
+        self.ok(self.round_at(self.a, matrix=matrix, runs=self.FAILED))
+        quotes = {self.ledger()[ident]['location'][2] for ident in self.rows_of('verification-failed')}
+        self.assertEqual(len(quotes), 2)
+
+    # ---- a retry with nothing to grade
+
+    def refuted_blocker(self):
+        """A pass with each requirement MET and one blocker finding, which the operator refutes."""
+        self.ok(self.round_at(self.a, self.f(1, 'blocker')))
+        ident, = self.ids()
+        self.ok(self.triage(ident, 'refuted', '--reason', 'the cited line is a test'))
+
+    def round_line(self, head, returncode=0):
+        self.prompts('osr-verify')
+        result = self.verify_prior(head)
+        self.assertEqual(result.returncode, returncode, result.stdout + result.stderr)
+        return (result.stdout or result.stderr).splitlines()[0]
+
+    def test_a_refuted_blocker_leads_to_a_pass(self):
+        self.refuted_blocker()
+        line = self.round_line(self.change_code())
+        self.assertIn('round 2: pass', line)
+        self.assertIn('nothing to grade', line)
+
+    def test_a_retry_with_nothing_to_grade_still_needs_a_commit(self):
+        self.refuted_blocker()
+        head = self.change_code()
+        with (self.change / 'tasks.md').open('a') as handle:
+            handle.write('- [ ] 9.9 not committed\n')
+        self.assertIn('commit the change first', self.round_line(head, returncode=2))
+
+    def test_a_rerun_of_a_retry_that_graded_nothing_is_a_pass(self):
+        self.ok(self.round_at(self.a, grades=[grade(word='NOT MET', evidence=(), reason='no flag')]))
+        head = self.change_code()
+        ident, = self.rows_of('requirement')
+        self.ok(self.triage(ident, 'fixed', '--evidence', head))
+        self.ok(self.round_at(head))
+        text = self.review()
+        rows = [dict(row, round='1') for row in self.table('Requirements')]
+        table = LIB.table_lines(tuple(rows[0]), rows)
+        (self.change / 'review.md').write_text(LIB.replace_section(text, '## Requirements', ['', *table, '']))
+        self.assertIn('round 2: pass', self.round_line(head))
+
+
+@unittest.skipUnless(shutil.which('uv'), 'uv is required')
 class VerifyTests(VerifyBase):
     """The implementation phase: the tests run first, one osr-verify grades each requirement with evidence, a retry
     grades only what failed, and the second failed retry escalates."""
@@ -5230,13 +5427,15 @@ class VerifyTests(VerifyBase):
 
     # ---- a retry carries an old failed run only while it is live
 
-    def carried_pass(self, command, extra_runs=()):
+    UNMET = (grade(word='NOT MET', evidence=(), reason='no flag'),)  # a retry needs a requirement to grade
+
+    def carried_pass(self, command, extra_runs=(), grades=UNMET):
         """Round 1 at A: tasks.md holds the Verify with COMMAND, its run fails, and the ctl-unmatched row of that run is
         fixed by a commit B that writes tasks.md again. Returns the row's id."""
         tasks = self.change / 'tasks.md'
         tasks.write_text(f'# Tasks\n\n## 1. Work\n\n- [ ] 1.1 Check the flag. Verify with `{command}`. Covers: none\n')
         self.a = self.commit()
-        self.ok(self.round_at(self.a, grades=[grade()], runs=(*self.RUNS, *extra_runs, f'1 {command}')))
+        self.ok(self.round_at(self.a, grades=grades, runs=(*self.RUNS, *extra_runs, f'1 {command}')))
         ident, = [row[0] for row in self.rows() if row[0] in self.ledger() and self.ledger()[row[0]]['claim'].startswith(
             'a verification run failed and matches no matrix row')]
         return ident
@@ -5254,7 +5453,7 @@ class VerifyTests(VerifyBase):
     def test_carried_run_dropped_after_new_command(self):
         ident = self.carried_pass("rg -n 'Verdict' review.md")
         b = self.fix_tasks(ident, "rg -n '^verdict: approve' review.md")
-        self.ok(self.round_at(b, grades=[], runs=(*self.RUNS, "0 rg -n '^verdict: approve' review.md")))
+        self.ok(self.round_at(b, grades=[grade()], runs=(*self.RUNS, "0 rg -n '^verdict: approve' review.md")))
         self.assertEqual(self.last_round()['kind'], 'retry')
         self.assertFalse(any("'Verdict'" in line for line in self.run_lines()), self.run_lines())
         self.assertNotIn(ident, [row[0] for row in self.rows()])
@@ -5264,17 +5463,17 @@ class VerifyTests(VerifyBase):
     def test_carried_run_kept_while_command_stays(self):
         ident = self.carried_pass('rg -n flag tool/version.py')
         b = self.fix_tasks(ident, 'rg  -n flag tool/version.py')
-        self.ok(self.round_at(b, grades=[], runs=self.RUNS))
+        self.ok(self.round_at(b, grades=[grade()], runs=self.RUNS))
         self.assertTrue(any('rg -n flag tool/version.py' in line for line in self.run_lines()), self.run_lines())
         self.assertIn(ident, [row[0] for row in self.rows()])
         self.assertNotEqual(self.ledger()[ident]['disposition'], 'resolved')
 
     def test_carried_run_kept_for_matrix_row(self):
-        self.ok(self.round_at(self.a, grades=[grade()], runs=('0 check 1.1', '1 check 1.2')))
+        self.ok(self.round_at(self.a, grades=self.UNMET, runs=('0 check 1.1', '1 check 1.2')))
         ident, = [row[0] for row in self.rows() if row[0] in self.ledger() and "'Unknown flag'" in self.ledger()[row[0]]['claim']]
         b = self.code(20)
         self.ok(self.triage(ident, 'fixed', '--evidence', b))
-        self.ok(self.round_at(b, grades=[], runs=('0 check 1.1',)))
+        self.ok(self.round_at(b, grades=[grade()], runs=('0 check 1.1',)))
         self.assertIn('- exit 1: `check 1.2` (round 1)', self.run_lines())
         unknown, = [row for row in self.table('Coverage matrix') if row['scenario'] == 'Unknown flag']
         self.assertEqual(unknown['verified'], 'fail')
@@ -5282,18 +5481,66 @@ class VerifyTests(VerifyBase):
     def test_carried_run_pass_kept(self):
         ident = self.carried_pass('rg -n old tool/version.py', extra_runs=('0 uname -a',))
         b = self.fix_tasks(ident, 'rg -n new tool/version.py')
-        self.ok(self.round_at(b, grades=[], runs=(*self.RUNS, '0 rg -n new tool/version.py')))
+        self.ok(self.round_at(b, grades=[grade()], runs=(*self.RUNS, '0 rg -n new tool/version.py')))
         self.assertIn('- exit 0: `uname -a` (round 1)', self.run_lines())
         self.assertFalse(any('rg -n old' in line for line in self.run_lines()), self.run_lines())
 
     def test_carried_run_replaced_by_rerun(self):
         ident = self.carried_pass('rg -n flag tool/version.py')
         b = self.fix_tasks(ident, 'rg -n flag tool/version.py')
-        self.ok(self.round_at(b, grades=[], runs=(*self.RUNS, '0 rg -n flag tool/version.py')))
+        self.ok(self.round_at(b, grades=[grade()], runs=(*self.RUNS, '0 rg -n flag tool/version.py')))
         flag = [line for line in self.run_lines() if 'rg -n flag tool/version.py' in line]
         self.assertEqual(len(flag), 1, self.run_lines())
         self.assertEqual(flag, ['- exit 0: `rg -n flag tool/version.py` (round 2)'])
         self.assertEqual(self.ledger()[ident]['disposition'], 'resolved')
+
+    def test_the_pass_that_replaces_a_retry_needs_each_verify_command(self):
+        command = 'rg -n flag tool/version.py'
+        ident = self.carried_pass(command, grades=[grade()])
+        b = self.fix_tasks(ident, command)
+        self.refused(self.round_at(b, grades=[grade()], runs=self.RUNS), command)
+        self.assertIn('verdict: approve\n', self.ok(self.round_at(b, grades=[grade()], runs=(*self.RUNS, f'0 {command}'))).stdout)
+
+    def test_the_pass_that_replaces_a_retry_needs_it_after_a_plan_check(self):
+        command = 'rg -n flag tool/version.py'
+        ident = self.carried_pass(command, grades=[grade()])
+        b = self.fix_tasks(ident, command)
+        self.ok(self.merge_round(phase='plan', new=False))
+        self.refused(self.round_at(b, grades=[grade()], runs=self.RUNS), command)
+
+    def test_the_pass_that_replaces_a_retry_keeps_a_failed_matrix_run(self):
+        self.ok(self.round_at(self.a, grades=[grade()], runs=('1 check 1.1', '0 check 1.2')))
+        ident, = self.ids()
+        b = self.code(20)
+        self.ok(self.triage(ident, 'fixed', '--evidence', b))
+        other = [dict(MATRIX[0], covered_by='1.2'), MATRIX[1]]  # the new matrix no longer names the failed test
+        for rerun in (1, 2):
+            with self.subTest(rerun=rerun):
+                result = self.ok(self.round_at(b, grades=[grade()], matrix=other, runs=('0 check 1.2',)))
+                self.assertEqual((self.last_round()['kind'], self.last_round()['round']), ('pass', '2'))
+                self.assertIn('verdict: changes-requested', result.stdout)
+                self.assertIn('- exit 1: `check 1.1` (round 1)', self.run_lines())
+        self.assertIn('verdict: approve\n',
+                      self.ok(self.round_at(b, grades=[grade()], matrix=other, runs=('0 check 1.1', '0 check 1.2'))).stdout)
+
+    def test_a_rerun_of_that_pass_keeps_its_own_failed_run(self):
+        self.ok(self.round_at(self.a, self.f(1, 'blocker'), grades=[grade()]))
+        ident, = self.ids()
+        b = self.code(20)
+        self.ok(self.triage(ident, 'fixed', '--evidence', b))
+        self.ok(self.round_at(b, grades=[grade()], runs=('1 check 1.1', '0 check 1.2')))
+        result = self.ok(self.round_at(b, grades=[grade()], runs=('0 check 1.2',)))
+        self.assertIn('verdict: changes-requested', result.stdout)
+        self.assertIn('- exit 1: `check 1.1` (round 2)', self.run_lines())
+
+    def test_the_pass_that_replaces_a_retry_carries_no_passed_run(self):
+        self.ok(self.round_at(self.a, self.f(1, 'blocker'), grades=[grade()], runs=('0 check 1.1 1.2',)))
+        ident, = self.ids()
+        b = self.code(20)
+        self.ok(self.triage(ident, 'fixed', '--evidence', b))
+        self.ok(self.round_at(b, grades=[grade()], runs=('0 check 1.1',)))
+        unknown, = [row for row in self.table('Coverage matrix') if row['scenario'] == 'Unknown flag']
+        self.assertEqual(unknown['verified'], 'not-run')
 
     # ---- a retry that replaces a retry keeps nothing that the replaced one wrote
 
@@ -5691,7 +5938,7 @@ class VerifyTests(VerifyBase):
                 ident, = self.ids()
                 b = self.code(line + 5)
                 self.ok(self.triage(ident, 'fixed', '--evidence', b))
-                self.ok(self.round_at(b, grades=[]))
+                self.ok(self.round_at(b, grades=[grade()]))  # every requirement was MET, so this is a pass
                 self.assertEqual(self.ledger()[ident]['disposition'], 'resolved')
                 self.ok(self.round_at(self.code(line + 10), dict(bug, prior=ident, severity=severity)))
                 self.reopened(ident, 'blocker')
@@ -6571,9 +6818,9 @@ class NarrowTests(VerifyBase):
         ident, = [row[0] for row in self.rows() if 'is NOT MET' in row[4]]
         self.ok(self.triage(ident, 'fixed', '--evidence', fixed))
         self.plan_round(fixed)
-        # a plan round keeps no grade, so the retry grades nothing and cannot approve
-        self.assertIn('verdict: changes-requested\n', self.ok(self.merge_at(fixed, '')).stdout)
-        self.assertEqual([row['kind'] for row in self.table('Rounds')], ['pass', 'pass', 'check', 'retry'])
+        # a plan round keeps no grade, so a retry has nothing to grade, and the round is a pass
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(fixed)).stdout)
+        self.assertEqual([row['kind'] for row in self.table('Rounds')], ['pass', 'pass', 'check', 'pass'])
 
     def test_a_gap_of_the_narrow_round_closes_in_a_rerun(self):
         self.approve()
@@ -7024,6 +7271,36 @@ class GateTests(unittest.TestCase):
         self.write_review()
         self.assertIsNone(self.decision('openspec archive alpha --yes'))
         self.assertIsNone(self.decision('mv openspec/changes/alpha openspec/changes/archive/2026-11-07-alpha'))
+
+    def graded_review(self, word, disposition=None):
+        """GOOD_REVIEW with one Requirements row of grade WORD, and with DISPOSITION a closed ctl-ungraded row."""
+        text = GOOD_REVIEW + ('\n## Requirements\n\n| requirement | grade | evidence | reason | round |\n|---|---|---|---|---|\n'
+                              f'| The tool prints help | {word} |  |  | 1 |\n')
+        if disposition:
+            entry = {'id': 'R-9', 'first': 1, 'last': 1, 'severity': 'should-fix', 'scope': 'in-change', 'consequence': '',
+                     'location': LIB.location_text(('artifact', ('review', 'ungraded'), 'The tool prints help')),
+                     'disposition': disposition, 'basis': 'ticket: none; reason: ran out of turns', 'fixed_after': '',
+                     'override': '', 'judge': '', 'claim': 'ungraded'}
+            text += '\n## Ledger\n\n' + '\n'.join(LIB.table_lines(LIB.LEDGER_COLUMNS, [entry])) + '\n'
+        return text
+
+    def test_a_requirement_with_no_grade_is_denied(self):
+        for disposition in (None, 'accepted'):
+            with self.subTest(disposition=disposition):
+                self.write_review(self.graded_review('not graded', disposition))
+                reason = self.decision('openspec archive alpha')
+                self.assertIsNotNone(reason)
+                self.assertIn('The tool prints help', reason)
+
+    def test_a_grade_that_is_no_grade_is_denied(self):
+        for word in ('', 'Not Graded', 'met'):
+            with self.subTest(word=word):
+                self.write_review(self.graded_review(word))
+                self.assertIn('The tool prints help', self.decision('openspec archive alpha'))
+
+    def test_graded_requirements_are_allowed(self):
+        self.write_review(self.graded_review('MET'))
+        self.assertIsNone(self.decision('openspec archive alpha'))
 
     def test_the_gate_decides_the_same_in_codex(self):
         self.assertIn('review.md is missing', self.decision('openspec archive alpha', harness='codex'))
@@ -8228,6 +8505,11 @@ class CheckTests(unittest.TestCase):
     def test_a_current_implementation_record_passes(self):
         self.record(GOOD_REVIEW)
         self.passes()
+
+    def test_a_requirement_with_no_grade_fails(self):
+        self.record(GOOD_REVIEW + '\n## Requirements\n\n| requirement | grade | evidence | reason | round |\n'
+                    '|---|---|---|---|---|\n| The tool prints help | not graded |  |  | 1 |\n')
+        self.fails('The tool prints help', 'no grade')
 
     def test_a_missing_record_names_the_change_and_the_plan_review(self):
         self.fails('review.md is missing', '/sb-agent-skills:openspec-review alpha plan')
