@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A matrix row lists one test or run in each item
-The envelope checker SHALL require `covered_by` to be a list whose items each have one form: a test with `file` and an optional `test`, a run with the line number `run`, or a proof task with `task`. A task item SHALL appear only as the one item of a `post-merge` row. Each problem line SHALL say what to write.
+The envelope checker SHALL require `covered_by` to be a list whose items each have one form: a test with `file` and an optional `test`, a run with the line number `run`, or a proof task with `task`. A task item SHALL be the one item of a `post-merge` row. The secret rule SHALL read each field. Each problem line SHALL say what to write.
 
 #### Scenario: A list of items
 - **WHEN** an envelope row holds a test item, a file item and a run item
@@ -30,15 +30,23 @@ The envelope checker SHALL require `covered_by` to be a list whose items each ha
 - **THEN** the checker prints a line that names the two fields
 
 #### Scenario: A run number with no line
-- **WHEN** `verification-runs.txt` lies beside the envelope and a run item names a line that it does not hold
-- **THEN** the checker prints a line that names the number
+- **WHEN** `verification-runs.txt` of 2 lines lies beside the envelope, and a run item names 0, -1, 3 or a blank line
+- **THEN** the checker prints a line that names the number, and a merge of that handoff writes no review
+
+#### Scenario: Names that stay legal
+- **WHEN** the `test` of an item is `login and logout`, `parse (empty input)`, `test_a[dir/f.py]` or `TestParse/empty`
+- **THEN** the checker prints no line for the name
+
+#### Scenario: A secret in an item
+- **WHEN** the `file` or the `test` of an item holds a secret-looking string
+- **THEN** the checker prints a `secret:` line for the row
 
 #### Scenario: A task item outside a post-merge row
 - **WHEN** a `covered` row holds a task item, or a `post-merge` row holds another item
 - **THEN** the checker prints a line for the row
 
 ### Requirement: The review record keeps the items of a row
-The merge SHALL write the `covered by` cell of a new row as the JSON list of its items, with each run number replaced by the command of that line. The cell SHALL read back unchanged. IF a run number names no line of the runs file, THEN the row SHALL be `not-run`.
+The merge SHALL write the `covered by` cell of a new row as the JSON list of its items, with each run number replaced by the command of that line. The cell SHALL read back unchanged. IF a run number names no line of a `--runs` file that does not lie beside the envelope, THEN the row SHALL be `not-run`.
 
 #### Scenario: A run number becomes its command
 - **WHEN** a row names run 2, and line 2 of the runs file is `0 jq -e .ok out.json`
@@ -49,15 +57,15 @@ The merge SHALL write the `covered by` cell of a new row as the JSON list of its
 - **THEN** the cell of `review.md` reads back as that same command
 
 #### Scenario: A run number with no line
-- **WHEN** a row names run 9, and the runs file has 2 lines
-- **THEN** the row is `not-run` with a reason that names run 9
+- **WHEN** a row names run 3, `--runs` has 2 lines and lies outside the handoff directory
+- **THEN** the row is `not-run` with a reason that names run 3
 
 #### Scenario: A text cell of an older review
 - **WHEN** a later round keeps a row whose cell is the text `tests/t.py: ATests.test_a`
 - **THEN** the merge reads the row as before, and the cell stays as it is
 
 ### Requirement: A test item is proved by a run of its test
-A row SHALL be `fail` if a failed run names a test of one of its items, `not-run` if an item has no run that proves it, and else `pass`. A passed run of the bare function proves the function and each of its cases. A passed run of one case proves only that case. A failed run of the function or of any case fails an item of either.
+A row SHALL be `fail` if a failed run names one of its items, else `not-run` if it has no item or an item has no passed run that proves it, and else `pass`. A passed run of a whole function or class proves it and each case of it, and a run of a part proves only that part. A failed run of any part fails an item of the whole or of that part.
 
 #### Scenario: A case and a run of the whole function
 - **WHEN** an item names `test_a[missing]`, and the only run is a passed run of `tests/t.py::test_a`
@@ -78,6 +86,30 @@ A row SHALL be `fail` if a failed run names a test of one of its items, `not-run
 #### Scenario: One test of two has no run
 - **WHEN** two items name two tests, and one has no run
 - **THEN** the row is `not-run` with a reason that names it
+
+#### Scenario: A covered row with an empty list
+- **WHEN** a `covered` row holds an empty `covered_by` list
+- **THEN** the row is `not-run`
+
+#### Scenario: A part of a class or of a Go test
+- **WHEN** an item names `ToolTests` or `TestParse`, and the only run is a passed run of `ToolTests::test_version` or of `TestParse/empty`
+- **THEN** the row is `not-run`
+
+#### Scenario: A failed part
+- **WHEN** an item names `TestParse`, a run of it passed and a run of `TestParse/empty` failed
+- **THEN** the row is `fail`
+
+#### Scenario: A failed run beside a missing run
+- **WHEN** a row has two items, a run of one failed and the other has no run
+- **THEN** the row is `fail`
+
+#### Scenario: A case id with dots and slashes
+- **WHEN** an item names `ToolTests.test_a[1.5]` or `test_a[a/b]`, and a run of that case passed
+- **THEN** the row is `pass`
+
+#### Scenario: A node id of another file
+- **WHEN** an item names `test_a` of `tests/t.py`, and the only run is a passed run of `tests/other.py::test_a`
+- **THEN** the row is `not-run`
 
 #### Scenario: A file item
 - **WHEN** an item names only the file `tests/smoke.sh`, and the only run is a passed run of `tests/smoke.sh::one`

@@ -13,26 +13,43 @@ Non-goals: a change to how text cells of an older `review.md` are read, the gate
 ## Decisions
 
 ### D1: A list of items in the envelope
-`covered_by` is a list. An item is `{"file": ...}` with an optional `test`, `{"run": n}` or `{"task": "n.m"}`. The schema states the four keys, and `handoff_check.py` states which keys go together and what a name can hold, because the checker must say what to write. A string with a stricter grammar was the other option. It still needs a splitter. The envelope keeps `schema_version` 2, because the checker names the new form in its line.
+`covered_by` is a list. An item is `{"file": ...}` with an optional `test`, `{"run": n}` with `n` of 1 or more, or `{"task": "n.m"}`. The schema states the four keys, and `handoff_check.py` states which keys go together and what a name can hold, because the checker must say what to write. Its secret rule reads `file`, `test` and `task` of each item. A string with a stricter grammar was the other option. It still needs a splitter. The envelope keeps `schema_version` 2, because the checker names the new form in its line.
 
-The checker refuses a name only when it is clear that it packs more than one thing. It refuses `;` in any name. It splits at `,`, `|`, `+`, `&`, ` and ` and ` or ` outside brackets, and refuses the name only if each part starts like a test identifier, so a test title of another runner stays legal.
+A word is an identifier when it holds `_`, `::` or an inner `.`, or starts with `test` or `Test` and then a capital, a digit or `_`. The checker refuses a `test` in these cases, and no other, so a test title of another runner stays legal:
+
+- it holds `;`
+- it splits, outside brackets, at `,`, `|`, `+`, `&`, ` and ` or ` or ` into parts that each start with an identifier
+- it starts with an identifier with brackets that hold `,` or `|`
+- it starts with an identifier and then ` (`
+- it starts with `run <n>` or `runs <n>`
+- it starts with a file name of a test followed by `::` or `: `
+
+It refuses a `file` that holds `::`, `: `, `;`, `,` or two test files.
 
 ### D2: The cell is compact JSON
-The merge turns each envelope list into one ASCII JSON text at once, before any reader of rows runs, so the other code keeps one string per row. An empty list is an empty cell. `cell()` and `split_row()` already escape the pipe and the backslash. A text that is no JSON list of known items is a text cell of an older review.
+The merge turns each envelope list into one ASCII JSON text with sorted keys at once, before any reader of rows runs, so a row keeps one string. An empty list is an empty cell. `cell()` and `split_row()` already escape the pipe and the backslash. A text that is no JSON list of known items is a text cell of an older review. Each reader that looks inside a cell decodes it first: `verify_rows`, `live_runs`, `unproven_rows` and `narrow_scope`. The narrow round compares a changed path with the decoded `file` and `command` of each item, so a path with a letter outside ASCII still matches.
 
 ### D3: A run number is resolved in the merge
-The number is the line number of `verification-runs.txt`, counted as `read_runs` counts it. The controller only appends lines, so the number that the agent read stays right until the merge. A number with no line stays `{"run": n}`, which no run proves.
+The number is the line number of `verification-runs.txt`, counted from 1. One reader in `openspec_review_lib.py` gives each run with its line number, and the checker and `read_runs` both use it. The number stays right only while the controller adds lines at the end, so `SKILL.md` tells it never to change, move or remove a line once an agent started. The checker reads the file beside the envelope, so an agent repairs a wrong number, and the merge of a handoff with one refuses. With `--runs` at another place, the number stays `{"run": n}`, which no run proves. The merge resolves only the rows of an envelope, never a carried row.
 
 ### D4: Matching by item
-A test item uses the whole-word rule of today on its name, in the `.` and the `::` spelling. The file of a test item does not have to stand in the command, as today, because some runners name no file. A bare name is proved only where no `[` follows it, and failed by any run that names it. A case is proved by itself or by the bare function, and failed by any run that names the function. A file item is proved by a command that names the file with no `::` after it, and failed by any command that names the file. A run item compares the whole command.
+A run names a test item when the command holds its name as a whole word. The `.` and `::` spellings apply only to the part before the first `[`, and so does the check that the file defines the name.
 
-A failed run wins over a missing run, so the row is `fail` even when another item has no run.
+A passed run proves a bare name only where no `[`, `::` or `/` follows the name. It proves a case by the case itself or by the bare function. When the command holds the name in a `<file>::` id, that file has to be the file of the item. A command that names no file matches by name alone. A failed run that names the function or the class in any form fails the item, whatever the file.
+
+A file item is proved by a command that names the file with no `::` after it, and failed by any command that names the file. A run item compares the whole command.
+
+A failed run wins over a missing run, so the row is `fail` even when another item has no run. A row with no item is `not-run`.
 
 ### D5: A command that the secret filter changes proves nothing
 The filter turns each secret-looking command into one fixed marker, so two such commands read the same. A run item with the marker is never proved. A failed run with the marker fails the row, so a failure is not lost. A hash of the command was the other option, and a hash of a secret does not belong in a public repository.
 
 ### D6: Both harnesses read one agent source
 `agents/bodies/` gets the new form, and `mise run render` writes the Claude Code and the Codex files. `SKILL.md` says how the controller runs each item.
+
+## Degraded behavior
+
+The change reads and writes local files only. An unreachable engram, codegraph or GitHub changes nothing in it.
 
 ## Requirement map
 
@@ -49,18 +66,23 @@ The filter turns each secret-looking command into one fixed marker, so two such 
 
 - The item reader and matcher follow `run_matches` and `verify_rows` of `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`.
 - The cell escaping is `cell` and `split_row` of `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
+- The test-file and test-name patterns move from `review_merge.py` to `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`, and the checker and the merge both import them.
+- The numbered reader of the runs file goes into the same `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py`.
 - The item rules follow `verify_problems` of `plugins/sb-agent-skills/skills/openspec-review/scripts/handoff_check.py`.
 
 ## Invariants
 
 - I1: A row with a failed run of one of its tests or commands is never `pass`. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`. Test: `tests/test_openspec_review.py::CoveredByTests::test_a_failed_run_is_never_a_pass`.
 - I2: A row with an item that no run proves is never `pass`. Enforced: `plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py`. Test: `tests/test_openspec_review.py::CoveredByTests::test_an_unproved_item_is_never_a_pass`.
+- I3: A run number names the line that the agent read. Enforced: `plugins/sb-agent-skills/skills/openspec-review/SKILL.md`. Test: none: the controller is a model.
 
 ## Not covered
 
+- A `test` with a legal comma in the brackets, such as `test_a[a,b]`, is refused. The agent cites the bare function.
+- A runner that selects by line, such as `tests/a.py:12`, counts as a run of the file.
 - A run that names a whole function or a file but selects a part of it, such as `-k`, counts as a run of the whole, as today. The command text does not show what the runner selected.
 - A made-up case id passes when a run of the whole function passed. Only the runner knows the real ids.
-- A test of another file with the same name proves a test item, as today.
+- A test of another file with the same name proves a test item when the command names no file, as `-k` does.
 - A title of another runner that packs two tests without a test identifier is not refused. It matches no run, so the row is `not-run`.
 - A retry after the upgrade can keep a text row beside its new row, or raise a failed row under a new `R-` id. Both block more.
 - No test shows that the model writes the new form. An eval run needs the operator.

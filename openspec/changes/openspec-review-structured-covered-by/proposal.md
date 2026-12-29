@@ -31,4 +31,4 @@ None.
 
 ## Impact
 
-`review_merge.py`, `handoff_check.py` and `review_handoff_schema.json` of `openspec-review`, the `osr-verify` agent sources under `agents/`, `SKILL.md`, and the tests. No external action and no change that must merge first.
+`review_merge.py`, `handoff_check.py` and `review_handoff_schema.json` of `openspec-review`, the `osr-verify` agent sources under `agents/`, `SKILL.md`, `openspec_review_lib.py`, the tests, and the `fixture.py` files of the eval cases `osr-verify-narrow-late-break` and `osr-verify-retry-still-broken`. No external action and no change that must merge first.
