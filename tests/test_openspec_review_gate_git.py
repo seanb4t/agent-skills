@@ -357,7 +357,7 @@ class KeptDecisions(GateRepo):
         for rev in (head, 'HEAD'):
             blob = self.git('rev-parse', f'{rev}:openspec/changes/alpha/tasks.md')
             (self.work / '.git/objects' / blob[:2] / blob[2:]).unlink()
-        self.assert_denied('cannot read')
+        self.assert_denied('cannot read openspec/changes/alpha/tasks.md')
 
     def test_missing_tree_of_the_merge_base_denies(self):
         """A diff that fails is never the same as a change with no files."""
@@ -659,6 +659,7 @@ class CutHistoryAndNames(GateRepo):
         with lib.isolated_git(), mock.patch.object(gate.os, 'walk', return_value=walk):
             reason = gate.spec_edit_reason(self.work, folder.parent / 'review.md')
         self.assertIn('Unicode', reason or 'allowed')
+        self.assertIn('openspec/changes/alpha/specs/cap/\u00e9.md', reason)
 
     def test_two_committed_names_of_one_unicode_form(self):
         self.review()
@@ -676,7 +677,7 @@ class CutHistoryAndNames(GateRepo):
         head = self.git('rev-parse', 'HEAD')
         self.write('openspec/changes/alpha/review.md',
                    GOOD_REVIEW.replace('head: 0123456789abcdef0123456789abcdef01234567', f'head: {head}'))
-        self.assert_denied('Unicode')
+        self.assert_denied('Unicode', 'openspec/changes/alpha/specs/cap/\u00e9.md')
 
 
 class TimeLimit(GateRepo):
