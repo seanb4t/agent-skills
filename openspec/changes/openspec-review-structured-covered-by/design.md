@@ -35,7 +35,7 @@ The number is the line number of `verification-runs.txt`, counted from 1. One re
 ### D4: Matching by item
 A run names a test item when the command holds its name as a whole word. The `.` and `::` spellings apply only to the part before the first `[`, and so does the check that a `.py` or `.rb` file defines the name.
 
-A passed run proves a bare name only where no `[`, `::` or `/` follows the name. It proves a case by the case itself or by the bare function. When the command holds the name in a `<file>::` id of a test file, that file has to be the file of the item, and the name has to be the whole part after it. A command that names no file matches by name alone. A failed run that names the function or the class in any form fails the item, whatever the file.
+A passed run proves a bare name or a case only where it ends at the end of the command, a space, a quote or a `)`, each also after the `$` of a pattern, and only outside an open `[`. The list names what may follow, because each runner has its own character for a part of a test (`/`, `[`, `#`, `::`, `.`). An unusual command reads `not-run`, the safe side. It proves a case by the case itself or by the bare function. When the command holds the name in a `<file>::` id of a test file, that file has to be the file of the item, and the name has to be the whole part after it. A command that names no file matches by name alone. A failed run that names the function or the class in any form, `Class.method` also, fails the item, whatever the file. A file name such as `test_a.py` does not name `test_a`.
 
 A file item is proved by a command that names the file with no `::` after it, and failed by any command that names the file. A run item compares the whole command.
 

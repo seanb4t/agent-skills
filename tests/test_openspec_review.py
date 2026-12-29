@@ -2712,6 +2712,29 @@ class CoveredByTests(MergeBase):
             'a module path of another runner': ([self.item('test_a', 'src/lib.rs')], ['0 cargo test tests::test_a'], 'pass'),
         })
 
+    def test_a_passed_run_proves_a_name_only_where_the_name_ends(self):
+        go, java = self.item('TestParse', 'p_test.go'), self.item('ToolTest', 'ToolTest.java')
+        a = self.item('test_a')
+        self.assert_judged({
+            'a go subtest in a pattern': ([go], ["0 go test -run '^TestParse$/^empty$'"], 'not-run'),
+            'a java method': ([java], ['0 mvn test -Dtest=ToolTest#unknownFlag'], 'not-run'),
+            'a case id with a space': ([a], ["0 pytest 'tests/test_t.py::test_b[x test_a]'"], 'not-run'),
+            'a case id that starts with the name': ([a], ["0 pytest 'tests/test_t.py::test_b[test_a x]'"], 'not-run'),
+            'a case id with the name between': ([a], ["0 pytest 'tests/test_t.py::test_b[x test_a y]'"], 'not-run'),
+            'another character': ([go], ['0 go test -run TestParse,TestOther'], 'not-run'),
+            'a whole go pattern': ([go], ["0 go test -run '^TestParse$' ./..."], 'pass'),
+            'an escaped end of a go pattern': ([go], ['0 go test -run "^TestParse\\$"'], 'pass'),
+            'a whole java class': ([java], ['0 mvn test -Dtest=ToolTest'], 'pass'),
+            'a java method by its name': ([self.item('unknownFlag', 'ToolTest.java')], ['0 mvn test -Dtest=ToolTest#unknownFlag'], 'pass'),
+            'after a test in brackets': ([a], ['0 [ -f x ] && pytest tests/test_t.py::test_a'], 'pass'),
+        })
+
+    def test_a_failed_run_of_a_method_fails_its_class(self):
+        kt = self.item('ToolTest', 'T.kt')
+        for failed in ('ToolTest.unknownFlag', 'com.example.ToolTest.unknownFlag', 'ToolTest#unknownFlag'):
+            with self.subTest(failed=failed):
+                self.assertEqual(self.judged([kt], ['0 gradlew test --tests ToolTest', f'1 gradlew test --tests {failed}']), 'fail')
+
     def test_a_definition_is_looked_for_only_where_def_defines(self):
         (self.repo / 'src').mkdir()
         (self.repo / 'src/lib.rs').write_text('#[test]\nfn test_cut() {}\n')
@@ -2723,7 +2746,7 @@ class CoveredByTests(MergeBase):
             'a suite file below a directory': ([self.item(file='version-test.yaml')],
                                                ['0 helm unittest -f tests/version-test.yaml chart'], 'pass'),
             'a longer file name': ([self.item(file='flags-test.yaml')], ['0 helm unittest -f tests/notflags-test.yaml c'], 'not-run'),
-            'a longer test name': ([self.item('test_ver')], ['0 pytest tests/test_t.py::test_version'], 'not-run'),
+            'a longer test name': ([self.item('test_a')], ['0 pytest tests/test_t.py::test_abc'], 'not-run'),
         })
 
     def test_the_reason_of_the_merge_stands_before_the_note_of_the_agent(self):
@@ -2731,7 +2754,8 @@ class CoveredByTests(MergeBase):
         for cell, runs, said in (
                 ([self.item('test_a'), self.item('test_b')], ['0 pytest tests/test_t.py::test_a'], 'no verification run proves test_b'),
                 ([{'run': 1}], [f'0 {hidden}'], 'the secret filter hides'),
-                ([{'run': 7}], ['0 true'], 'run 7 (no line of the runs file)')):
+                ([{'run': 7}], ['0 true'], 'run 7 (no line of the runs file)'),
+                ([self.item('test_b'), {'run': 1}], [f'0 {hidden}'], 'no verification run proves test_b; the secret filter hides')):
             with self.subTest(said=said):
                 stored = MERGE_MODULE.items_cell(cell, {1: hidden})
                 pairs = [(int(code), command) for code, command in (run.split(' ', 1) for run in runs)]

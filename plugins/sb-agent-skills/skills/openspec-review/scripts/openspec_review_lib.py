@@ -530,6 +530,7 @@ def read_frontmatter(text: str) -> dict:
 
 # ------------------------------------------------------------------ covered_by and the runs file
 
+SOURCE_SUFFIXES = 'py|go|ts|tsx|js|jsx|mjs|kt|java|rb|sh|bats|rs|c|cc|cpp|cs|swift|php|exs|yaml|yml'
 TEST_NAME = re.compile(r'\btest_\w+')
 TEST_FILE = re.compile(r'(\S+\.(?:py|go|ts|js|kt|java|rb|sh|bats))\b')
 ENVELOPE_ITEM_FORMS = ({'file'}, {'file', 'test'}, {'run'}, {'task'})

@@ -140,7 +140,7 @@ sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
-    NOT_GRADED, REQUIREMENT_COLUMNS, requirement_table, PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, TEST_FILE, TEST_NAME, cell_items, run_lines, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
+    NOT_GRADED, REQUIREMENT_COLUMNS, requirement_table, PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, TEST_FILE, TEST_NAME, SOURCE_SUFFIXES, cell_items, run_lines, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
     scope_words, shown, task_verify_commands, uncommitted, verify_run, strict_loads, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
@@ -933,14 +933,24 @@ def same_file(named: str, file: str) -> bool:
     return a.endswith(b) or b.endswith(a)
 
 
+# A passed run proves a name only where the name ends: at the end of the command, a space, a quote or a `)`, each also after
+# the `$` of a pattern. Each runner has its own characters for a part of a test, so this lists what may follow.
+NAME_END = r'(?=(?:\\?\$)?(?:[\s\'")]|$))'
+# A failed run is read loosely: `Class.method` names the class, and `test_a.py` does not name `test_a`.
+NAMED_END = rf'(?![\w-])(?!\.(?:{SOURCE_SUFFIXES})\b)'
+
+
 def proves_test(command: str, spellings: set[str], param: str, file: str) -> bool:
-    """Whether COMMAND runs the whole test or case: the name with no `[`, `::` or `/` after it, or the case itself. A
-    `<file>::` id that holds the name must be an id of FILE with the name as its whole part after the file."""
-    keys = [re.escape(name) + r'(?![\w.\[/:-])' for name in spellings]
-    keys += [re.escape(name + param) + r'(?![\w.\[/:-])' for name in spellings if param]
+    """Whether COMMAND runs the whole test or case: the name, or the case itself, ends where NAME_END allows and stands
+    in no open `[`. A `<file>::` id that holds the name must be an id of FILE with the name as its whole part after the
+    file."""
+    keys = [re.escape(name) for name in spellings] + [re.escape(name + param) for name in spellings if param]
     for key in keys:
-        for found in re.finditer(r'(?<![\w.-])' + key, command):
-            before = command[:found.start()].split()
+        for found in re.finditer(r'(?<![\w.-])' + key + NAME_END, command):
+            head = command[:found.start()]
+            if head.count('[') > head.count(']'):  # inside the case id of another test
+                continue
+            before = head.split()
             token = '' if not before or command[found.start() - 1].isspace() else before[-1]
             named = token.split('::', 1)[0].strip('\'"') if '::' in token else ''
             if not TEST_FILE.fullmatch(named):
@@ -967,7 +977,7 @@ def item_runs(item: dict, runs: list[tuple[int, str]]) -> tuple[str, set[int], s
     bare, bracket, rest = item['test'].partition('[')
     spellings = {bare} if '/' in bare else {bare, bare.replace('.', '::'), bare.replace('::', '.')}
     named = {i for i, (_, command) in enumerate(runs)
-             if any(re.search(r'(?<![\w.-])' + re.escape(name) + r'(?![\w.-])', command) for name in spellings)}
+             if any(re.search(r'(?<![\w-])' + re.escape(name) + NAMED_END, command) for name in spellings)}
     return item['test'], named, {i for i in named if proves_test(runs[i][1], spellings, bracket + rest, file)}
 
 
@@ -1026,14 +1036,14 @@ def verify_rows(matrix: list[dict], runs: list[tuple[int, str]], phase: str, rep
         if items is not None:
             found = [item_runs(item, runs) for item in items]
             hits = {i for _, named, _ in found for i in named}
-            unrun = next((label for label, _, proved in found if not any(runs[i][0] == 0 for i in proved)), None)
+            unrun = [label for label, _, proved in found if not any(runs[i][0] == 0 for i in proved)]
             if any(runs[i][0] != 0 for i in hits):
                 row['verified'] = 'fail'
                 matched.update(hits)
             elif unrun:
                 row['verified'] = 'not-run'  # the reason of the merge first: a note of the agent must not hide it
-                said = 'no verification run proves ' + unrun if unrun != HIDDEN_LABEL else HIDDEN_REASON
-                row['reason'] = '; '.join(filter(None, (said, row.get('reason'))))
+                said = [HIDDEN_REASON if label == HIDDEN_LABEL else f'no verification run proves {label}' for label in unrun]
+                row['reason'] = '; '.join(filter(None, (*said, row.get('reason'))))
             else:
                 row['verified'] = 'pass'
                 matched.update(hits)

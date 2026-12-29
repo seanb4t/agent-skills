@@ -64,7 +64,7 @@ from jsonschema.exceptions import best_match
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
-    ENVELOPE_ITEM_FORMS, PLAN_BASIS, NonFiniteNumber, PriorUnreadable, artifact_text, delta_requirements, delta_scenarios, dependency_text, envelope_batch, handoff_schema, heading_line, prior_ids_of,
+    ENVELOPE_ITEM_FORMS, PLAN_BASIS, SOURCE_SUFFIXES, NonFiniteNumber, PriorUnreadable, artifact_text, delta_requirements, delta_scenarios, dependency_text, envelope_batch, handoff_schema, heading_line, prior_ids_of,
     quote_present, run_lines, scope_words, secret_quote, squash, strict_loads, task_read_checks,
 )
 
@@ -406,7 +406,7 @@ ITEM_HELP = ('covered_by is a list of items, such as [{"file": "tests/t.py", "te
              'An item is {"file"} with an optional "test", {"run": <line of verification-runs.txt>}, or {"task"} in a post-merge row')
 IDENTIFIER_START = re.compile(r'[A-Za-z_][\w.:/-]*')
 # wider than TEST_FILE of the merge, which reads the text cells of older reviews: a path in a name is no name
-SOURCE_FILE = re.compile(r'\S+\.(?:py|go|ts|tsx|js|jsx|mjs|kt|java|rb|sh|bats|rs|c|cc|cpp|cs|swift|php|exs|yaml|yml)\b')
+SOURCE_FILE = re.compile(rf'\S+\.(?:{SOURCE_SUFFIXES})\b')
 
 
 def identifier(text: str) -> bool:
