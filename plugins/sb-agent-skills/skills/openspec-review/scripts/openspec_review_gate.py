@@ -29,6 +29,11 @@ from covered_files() of the lib, less the exempt paths. A file's reviewed conten
 commit, it denies. Uncommitted edits are not looked at here; spec_edit_reason() looks at those of the delta specs.
 Last, it asks for the post-merge proofs (proof_reason): it denies while a proof task of tasks.md at HEAD, or one that
 review.md lists, has no passing proof.
+Before all of that it reads the command a second time, with each shell expansion marked, and expands
+none. It denies an archive stage whose directory or change name holds one, and names the word. A
+directory denies whatever the session directory holds, also after `cd -`. A name denies where the
+reviewed schema applies. An `mv` from a change directory to an unreadable place, or into the archive
+from an unreadable source, denies in the same way. The second reading only adds denials.
 Every git call reads no configuration of the repository (isolated_git() of the lib), because a setting there can name a
 program that git starts. A repository that git cannot read that way denies.
 Every exception inside the decision denies with the error text. Standard library only.
@@ -54,7 +59,7 @@ sys.path.insert(0, str(HERE))
 try:
     from openspec_review_lib import (  # noqa: E402
         HEREDOC, SCHEMA_NAME, UnsafeRepository, active_changes, change_dir_files, change_paths,
-        change_schema, committed_text, content_id, covered_files, default_branch, exempt_paths, find_root, findings_table, git, git_top,
+        change_schema, committed_text, config_schema, content_id, covered_files, default_branch, exempt_paths, find_root, findings_table, git, git_top,
         handoff_schema, isolated_git, load_module,
         change_landing, descends, post_merge_problems, proof_rows, proof_tasks_of, squash, verify_commands_of,
         read_frontmatter, repository_of, resolve_commit, reviewed_file_rows, review_verdict, scope_words, shallow_advice, time_limit,
@@ -78,6 +83,75 @@ SHELLS = {'bash', 'sh', 'zsh', 'dash', 'ksh', 'fish'}
 
 def hooklib():
     return load_module('rg_hooklib', RG_HOOKLIB)
+
+
+BRACE_LIST = re.compile(r'\{[^\s{}]*(?:,|\.\.)[^\s{}]*\}')
+VARIABLE = re.compile(r'\$(?:[A-Za-z_]\w*|[0-9@*#?$!-])', re.ASCII)
+WORD_REST = re.compile(r'[^\s;|&]*')
+TILDE = re.compile(r'~[^/\s;|&()<>\'"]*')
+
+
+def closing(text: str, start: int, opening: str, closer: str) -> int:
+    """The index after the CLOSER that ends the substitution opened before START, else the length of TEXT."""
+    depth = 1
+    for i, char, quote, syntax in hooklib().quote_states(text, start):
+        if quote or syntax:
+            continue
+        depth += (char == opening) - (char == closer)
+        if not depth:
+            return i + 1
+    return len(text)
+
+
+def expansion_end(text: str, i: int, quote: str | None) -> int | None:
+    """The end of the shell expansion that starts at TEXT[i], which stands in QUOTE, else None."""
+    char = text[i]
+    if char == '`':
+        end = text.find('`', i + 1)
+        while end > 0 and text[end - 1] == '\\':
+            end = text.find('`', end + 1)
+        return len(text) if end < 0 else end + 1
+    if char == '$':
+        following = text[i + 1:i + 2]
+        if following in ('(', '{'):
+            return closing(text, i + 2, following, ')' if following == '(' else '}')
+        match = VARIABLE.match(text, i)
+        if match:
+            return match.end()
+        return i + 1 if not quote and following in ('"', "'") else None  # $'...' and $"..."
+    if quote:
+        return None
+    if char in '*?':
+        return i + 1
+    if char == '[':
+        word = WORD_REST.match(text, i + 1).group(0)
+        return i + 1 if ']' in word and not word.startswith('[') else None
+    if char == '{':
+        match = BRACE_LIST.match(text, i)
+        return match.end() if match else None
+    if char == '~' and (not i or text[i - 1] in ' \t\n;|&(='):
+        word = TILDE.match(text, i).group(0)
+        return i + len(word) if os.path.expanduser(word) == word else None  # `~` and a known user resolve
+    return None
+
+
+def mark_expansions(command: str) -> tuple[str, list[tuple[str, str]]]:
+    """COMMAND with each expansion marked, and (marked text, body) for each command substitution."""
+    out, bodies, position, quote = [], [], 0, None
+    while position < len(command):
+        for i, char, inside, syntax in hooklib().quote_states(command, position, quote):
+            end = None if syntax or inside == "'" else expansion_end(command, i, inside)
+            if end is None:
+                continue
+            found = command[i:end]
+            out += [command[position:i], hooklib().marked(found)]
+            if found.startswith('$(') or found.startswith('`'):
+                bodies.append((out[-1], found[2 if found[0] == '$' else 1:-1]))
+            position, quote = end, inside
+            break
+        else:
+            break
+    return ''.join(out) + command[position:], bodies
 
 
 def shell_stages(command: str) -> list[str]:
@@ -109,8 +183,8 @@ def command_tokens(stage: str, current: Path) -> tuple[list[str], Path]:
     tokens = tokens_of(stage)
     index, stage_dir = hooklib().command_start(tokens, str(current))
     if index is None:
-        return [], Path(stage_dir).resolve()
-    rest, stage_dir = tokens[index:], Path(stage_dir).resolve()
+        return [], real(stage_dir)
+    rest, stage_dir = tokens[index:], real(stage_dir)
     if runner_call(rest) is None:  # a `-c <shell command>` runner stage is read by archive_targets as a script
         rest = package_runner_target(rest)
     if rest and Path(rest[0]).name == 'git':
@@ -234,32 +308,48 @@ def shell_heredoc_bodies(command: str) -> list[str]:
     return bodies
 
 
+def real(path: str) -> Path:
+    """PATH resolved. An unreadable path stays as it is, because `..` would drop the unreadable part."""
+    return Path(path) if hooklib().unreadable(path) else Path(path).resolve()
+
+
 def resolve_dir(base: Path, target: str) -> Path:
-    return Path(hooklib().resolve_dir(str(base), target)).resolve()
+    return real(hooklib().resolve_dir(str(base), target))
 
 
-def archive_targets(command: str, cwd: Path) -> list[dict]:
+def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict]:
     """One entry per archive stage: {'form', 'change' or None, 'help', 'cwd' (the directory the stage runs in),
-    and for mv the resolved 'source' and 'target'}. `cd` stages move the effective directory."""
+    and for mv the resolved 'source' and 'target'}. `cd` stages move the effective directory.
+
+    With MARKING, each shell expansion is marked first, so a word or a path that holds one is unreadable."""
     targets = []
     current = Path(cwd)
-    for stage in shell_stages(strip_heredocs(command)):
+    text, substitutions = strip_heredocs(command), []
+    if marking:
+        text, substitutions = mark_expansions(text)
+    for stage in shell_stages(text):
+        for found, body in substitutions:
+            if found in stage:
+                targets.extend(archive_targets(body, current, marking))
         tokens, stage_dir = command_tokens(stage, current)
         if not tokens:
             continue
         name = Path(tokens[0]).name
         if name in ('cd', 'pushd'):
             operands = [t for t in tokens[1:] if not t.startswith('-') or t == '-']
+            if marking and operands[:1] == ['-']:  # the directory before this one, which the text does not say
+                current = current / hooklib().marked(f'{name} -')
+                continue
             current = resolve_dir(current, operands[0]) if operands and operands[0] != '-' else (current if operands else Path.home())
             continue
         if name in SHELLS:
             script = shell_script(tokens)
             if script is not None:
-                targets.extend(archive_targets(script, stage_dir))
+                targets.extend(archive_targets(script, stage_dir, marking))
                 continue
         call = runner_call(tokens)
         if call is not None:
-            targets.extend(archive_targets(call, stage_dir))  # npx [flags] -c "<shell command>"
+            targets.extend(archive_targets(call, stage_dir, marking))  # npx [flags] -c "<shell command>"
             continue
         if name.split('@', 1)[0] == 'openspec':  # the command word only: `echo openspec archive` is not an archive
             after = [t for t in tokens[1:] if not t.startswith('-')]  # a global option may precede the subcommand
@@ -289,14 +379,82 @@ def archive_targets(command: str, cwd: Path) -> list[dict]:
                 targets.append({'form': 'mv', 'change': None, 'help': False, 'cwd': stage_dir,
                                 'source': resolve_dir(stage_dir, source), 'target': resolve_dir(stage_dir, destination)})
     for body in shell_heredoc_bodies(command):
-        targets.extend(archive_targets(body, cwd))
+        targets.extend(archive_targets(body, cwd, marking))
     return targets
+
+
+def is_change_dir(path: Path) -> bool:
+    """Names compare case-insensitively: APFS keeps the typed case, so openspec/Changes/ is openspec/changes/."""
+    return path.parent.name.lower() == 'changes' and path.parent.parent.name.lower() == 'openspec' and path.name.lower() != 'archive'
+
+
+def archive_place(path: Path) -> Path | None:
+    """The directory that holds openspec/, when PATH is its archive directory or a path in it, else None."""
+    parts = [part.lower() for part in path.parts]
+    for i in range(len(parts) - 2):
+        if parts[i:i + 3] == ['openspec', 'changes', 'archive']:
+            return Path(*path.parts[:i])
+    return None
+
+
+def reviewed_root(root: Path) -> bool:
+    """True when the reviewed schema applies in ROOT: in its configuration, or in an active change."""
+    return (root / 'openspec' / 'config.yaml').is_file() and (
+        config_schema(root) == SCHEMA_NAME or any(change_schema(root, c) == SCHEMA_NAME for c in active_changes(root)))
+
+
+def cannot_read(kind: str, word: str) -> str:
+    asked = 'the literal change name' if kind == 'change name' else 'the literal path'
+    return (f'the gate cannot read the {kind} `{hooklib().unmark(word)}`: the shell expands it, and the gate expands nothing. '
+            f'Write {asked} in the command.')
+
+
+def unreadable_path(kind: str, path: Path) -> str:
+    """The reason for PATH, which names its first unreadable component."""
+    return cannot_read(kind, next(part for part in path.parts if hooklib().unreadable(part)))
+
+
+def unreadable_reason(target: dict) -> str | None:
+    """Why the gate cannot read the archive stage TARGET of the marked reading, else None."""
+    unreadable = hooklib().unreadable
+    if target['form'] == 'openspec':
+        if unreadable(str(target['cwd'])):
+            return unreadable_path('directory', target['cwd'])
+        change = target['change']
+        if change and unreadable(change):
+            root = find_root(target['cwd'])
+            if root and reviewed_root(root):
+                return cannot_read('change name', change)
+        return None
+    source, destination = target['source'], target['target']
+    place = archive_place(destination)
+    if is_change_dir(source):
+        root = source.parents[2]
+        if unreadable(str(root)):
+            moves = place == root or unreadable(str(destination))
+            return unreadable_path('directory', root) if moves else None
+        if unreadable(source.name):
+            moves = place == root or unreadable(str(destination))
+            return cannot_read('change name', source.name) if moves and reviewed_root(root) else None
+        if (unreadable(str(destination)) and (root / 'openspec' / 'config.yaml').is_file()
+                and change_schema(root, source.name) == SCHEMA_NAME):
+            return unreadable_path('directory', destination)
+        return None
+    if place is None or not unreadable(str(source)) or archive_place(source) is not None:
+        return None
+    if unreadable(str(place)):
+        return unreadable_path('directory', place)
+    return unreadable_path('directory', source) if reviewed_root(place) else None
 
 
 def decide(command: str, cwd: str, env: dict) -> str | None:
     """None to allow, else the deny reason."""
     if env.get('OPENSPEC_REVIEW_GATE', '').lower() == 'off' or bypassed(command):
         return None  # the variable in the environment, or as a leading assignment of a stage
+    reasons = [reason for target in archive_targets(command, Path(cwd), marking=True)
+               if not target['help'] and (reason := unreadable_reason(target))]
+    if reasons:
+        return ' '.join(dict.fromkeys(reasons)) + f' Set {ESCAPE} to bypass the gate on purpose.'
     targets = [t for t in archive_targets(command, Path(cwd)) if not t['help']]
     if not targets:
         return None
@@ -306,8 +464,7 @@ def decide(command: str, cwd: str, env: dict) -> str | None:
             # The root is the directory above openspec/changes/ in the source path, never a walk from
             # inside the change directory, which a nested .git or openspec/ could cut short.
             source, destination = target['source'], target['target']
-            # Names compare case-insensitively: APFS keeps the typed case, so openspec/Changes/ is openspec/changes/.
-            if source.parent.name.lower() != 'changes' or source.parent.parent.name.lower() != 'openspec' or source.name.lower() == 'archive':
+            if not is_change_dir(source):
                 continue
             root = source.parents[2]
             if not (root / 'openspec' / 'config.yaml').is_file():
