@@ -10,4 +10,4 @@
 
 ## 3. Whole check
 
-- [ ] 3.1 Run each check of the repository. Make sure that each check passes. Verify with `mise run check`. Covers: none
+- [x] 3.1 Run each check of the repository. Make sure that each check passes. Verify with `mise run check`. Covers: none
