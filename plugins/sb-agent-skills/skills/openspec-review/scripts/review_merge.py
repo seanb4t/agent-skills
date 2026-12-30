@@ -1988,6 +1988,15 @@ def read_again(plan, rounds: list[dict], args, change_root: Path, repo_root: Pat
             pages = ()
         else:
             plan = dataclasses.replace(plan, reason=f'retry {plan.attempt - 1} of {RETRY_CAP}: osr-verify reads the changed documents')
+    if nothing and pages and plan.replaced is not None:
+        # A rerun cannot ask narrow_scope(), since review.md holds the content of this head. So it stays a retry only
+        # when every file that the fix changed is a page: an older version also merged a retry of nothing after code.
+        try:
+            fixed = [path for path in diff_names(repo_root, heads[-2], args.head) if path != change_paths(repo_root, change_root)[0]]
+            if documents(repo_root, change_root, args.head, fixed) != fixed:
+                pages = ()
+        except ValueError:
+            pages = ()
     if nothing and not pages:
         return dataclasses.replace(plan, kind=PASS, attempt=1,
                                    reason='review.md holds no requirement below MET, so a retry has nothing to grade')

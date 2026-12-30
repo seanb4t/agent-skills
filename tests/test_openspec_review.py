@@ -7237,6 +7237,20 @@ class NarrowTests(VerifyBase):
         self.assertEqual(self.plan(head), 'round 3: retry (a rerun of round 3)')
         self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
 
+    def test_a_rerun_of_an_older_ungraded_retry_reads_fixed_code(self):
+        self.approve(self.page())
+        head = self.late(self.PAGE, 'src/a.py')
+        self.ok(self.merge_at(head, 'a', grades=[self.grade('a', 'NOT MET')], matrix=[]))
+        self.commit()
+        fixed = self.late('src/a.py')
+        self.ok(self.triage(*[row[0] for row in self.rows() if 'is NOT MET' in row[4]], 'fixed', '--evidence', fixed))
+        self.ok(self.merge_at(fixed, 'a'))
+        rows = [dict(row, round='1') for row in self.table('Requirements')]  # as an older plugin wrote a retry of nothing
+        table = LIB.table_lines(tuple(rows[0]), rows)
+        (self.change / 'review.md').write_text(LIB.replace_section(self.review(), '## Requirements', ['', *table, '']))
+        self.assertIn(': pass (', self.plan(fixed))
+        self.assertEqual(self.unnamed(), [[]])
+
     def test_a_partial_verify_needs_a_round(self):
         self.ok(self.merge_at(self.a, 'abcde', status='partial', gaps=['a task is not read']))
         head = self.commit()
