@@ -5,7 +5,7 @@
 """Plan, merge and post a suite review of the current branch.
 
 Commands:
-  plan --base REF   detect the repository mode, classify the changed files, pick the lanes with a
+  plan --base REF   refuse untracked files (or, with --without-untracked, name them as not reviewed), detect the repository mode, classify the changed files, pick the lanes with a
                     reason for each, run the lint script, record the worktree, and print the plan as JSON
   merge RUN_DIR     validate each lane's report, merge them with their ids kept, and save the
                     report as JSON and Markdown outside the repository. tokens.json in RUN_DIR, if it is
@@ -67,6 +67,7 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -697,15 +698,50 @@ def estimate(lane):
     return sum(ESTIMATE[agent] for agent in agents if agent)
 
 
+def status_entries(root):
+    """(the porcelain entries of the worktree, the errors of git). Names keep their bytes, as os.fsdecode gives
+    them. LC_ALL=C, because untracked_files looks for the text of a warning."""
+    result = subprocess.run(['git', '-C', str(root), 'status', '--porcelain=v1', '-z', '--untracked-files=all',
+                             '--no-renames'], capture_output=True, env={**os.environ, 'LC_ALL': 'C'})
+    errors = (result.stderr or b'').decode(errors='replace').strip()
+    if result.returncode:
+        raise Failure(f'git status: {errors}')
+    return sorted(e for e in os.fsdecode(result.stdout).split('\0') if e), errors
+
+
+def untracked_names(entries):
+    """The untracked files of ENTRIES that git does not ignore. A name that ends with / is a nested repository."""
+    return [entry[3:] for entry in entries if entry.startswith('?? ')]
+
+
+def shown(name):
+    """NAME as one bash word on one line, which gives the same bytes back."""
+    if name.isprintable():
+        return shlex.quote(name)
+    plain = lambda byte: 32 <= byte < 127 and byte not in b"'\\"
+    return "$'" + ''.join(chr(b) if plain(b) else f'\\x{b:02x}' for b in os.fsencode(name)) + "'"
+
+
+def refuse_untracked(root, names):
+    """The failure of a plan that would leave the untracked NAMES out of each lane."""
+    files = [name for name in names if not name.endswith('/')]
+    nested = [name for name in names if name.endswith('/')]
+    lines = ['these untracked files are in no lane, so the plan stopped:', *(f'  {shown(n)}' for n in files)]
+    if files:
+        command = ['git', '-C', shown(str(root)), '--literal-pathspecs', 'add', '-N', '--', *map(shown, files)]
+        lines += ['Add them to the review:', '  ' + ' '.join(command)]
+    if nested:
+        lines += ['These are nested repositories. git add would record only their commit, so review each one in its '
+                  'own repository:', *(f'  {shown(n)}' for n in nested)]
+    lines += ['Or plan without them: pass --without-untracked. The report then lists them as not reviewed.']
+    return Failure('\n'.join(lines))
+
+
 def worktree_state(root, *, strict=False):
     """HEAD, the porcelain status, and content hashes of the diff and of each untracked file."""
     head = git(root, 'rev-parse', 'HEAD').strip()
-    # A rename or copy has a second path that can itself start with the untracked marker.
-    options = ['--no-renames'] if strict else []
-    status = git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all', *options, binary=strict)
-    # Strict snapshots must round-trip the original path bytes when opening untracked files.
-    entries = sorted(e for e in os.fsdecode(status).split('\0') if e)
-
+    # status_entries uses --no-renames: a rename has a second path that can itself start with the untracked marker.
+    entries = status_entries(root)[0]
     def diff_hash(*args):
         return hashlib.sha256(git(root, 'diff', *args, '--binary', '--no-ext-diff', '--no-textconv',
                                   binary=True)).hexdigest()
@@ -754,9 +790,17 @@ def branch_dir(state, repo, branch):
     return directory
 
 
-def plan(root, base, state, forced=False, no_judge=False, second_reader=False, judge=None, now=None):
+def plan(root, base, state, forced=False, no_judge=False, second_reader=False, judge=None, now=None,
+         without_untracked=False):
     """(the plan, the state of the worktree, the report of the lint lane or None when its agent writes it)."""
     root = Path(git(root, 'rev-parse', '--show-toplevel').strip())
+    entries, warnings = status_entries(root)
+    # git exits 0 when it cannot open a directory, and then no list can name the files in it.
+    if 'could not open directory' in warnings:
+        raise Failure(f'git cannot list each untracked file:\n{warnings}')
+    untracked = untracked_names(entries)
+    if untracked and not without_untracked:
+        raise refuse_untracked(root, untracked)
     mode = detect_mode(root)
     origin = subprocess.run(['git', '-C', str(root), 'remote', 'get-url', 'origin'], capture_output=True, text=True)
     repo = repo_id(origin.stdout) if origin.returncode == 0 else 'local/' + hashlib.sha256(str(root).encode()).hexdigest()[:12]
@@ -787,7 +831,8 @@ def plan(root, base, state, forced=False, no_judge=False, second_reader=False, j
          'reviewers': picks, 'codex': f'codex review --base {base}'},
         {'lane': 'security', 'runs': security, 'reason': security_reason, 'agent': 'fable-security-reviewer'},
         {'lane': 'second-reader', 'runs': second_reader,
-         'reason': 'asked (--second-reader)' if second_reader else 'not asked'},
+         'reason': ('asked (--second-reader)' + ('; reads commits only, not the uncommitted changes' if entries else '')
+                    if second_reader else 'not asked')},
     ]
     for lane in lanes:
         lane['estimate_tokens'] = estimate(lane)
@@ -795,7 +840,12 @@ def plan(root, base, state, forced=False, no_judge=False, second_reader=False, j
     run = branch_dir(state, repo, branch) / 'runs' / stamp
     result = {'mode': mode, 'repo': repo, 'branch': branch, 'base': base, 'head': git(root, 'rev-parse', 'HEAD').strip(),
               'root': str(root), 'run': str(run), 'stamp': stamp, 'files': files, 'lanes': lanes}
-    return result, worktree_state(root), None if score else lint
+    if untracked:
+        result['not_reviewed'] = [shown(name) for name in untracked]
+    worktree = worktree_state(root)
+    if untracked_names(worktree['entries']) != untracked:
+        raise Failure('the untracked files changed during the plan; run it again')
+    return result, worktree, None if score else lint
 
 
 def gate_check(gate_script, path, agent=None):
@@ -903,13 +953,19 @@ def merge(run, gate_script=GATE):
             findings += kept
     findings.sort(key=lambda f: (SEVERITY_ORDER.index(f['severity']), LANES.index(f['lane']),
                                  int(re.sub(r'\D', '', f['id']) or 0)))
-    changes = worktree_changes(before, worktree_state(root))
+    # A name that is not UTF-8 cannot be written to the report as it is.
+    changes = [c.encode(errors='backslashreplace').decode() for c in worktree_changes(before, worktree_state(root))]
     statuses = [entry['status'] for entry in lanes] + (['BLOCKED'] if changes else [])
+    not_reviewed = planned.get('not_reviewed', [])
+    if not_reviewed:
+        statuses.append('DONE_WITH_CONCERNS')
     overall = max(statuses, key=STATUS_ORDER.index) if statuses else 'DONE'
     report = {'repo': planned['repo'], 'branch': planned['branch'], 'base': planned['base'], 'head': planned['head'],
               'mode': planned['mode'], 'stamp': planned['stamp'], 'status': overall, 'lanes': lanes,
               'skipped': [{'lane': l['lane'], 'reason': l['reason']} for l in planned['lanes'] if not l['runs']],
               'worktree_changes': changes, 'findings': findings}
+    if not_reviewed:
+        report['not_reviewed'] = not_reviewed
     directory = run.parent.parent
     directory.mkdir(parents=True, exist_ok=True)
     json_path, md_path = directory / f'{planned["stamp"]}.json', directory / f'{planned["stamp"]}.md'
@@ -927,8 +983,12 @@ def home_relative(path):
 def render(report):
     lines = [f'# Suite review: {report["repo"]} `{report["branch"]}`', '',
              f'Base `{report["base"]}`, head `{report["head"][:12]}`, mode {report["mode"]}. '
-             f'Overall: **{report["status"]}**.', '',
-             '| Lane | Status | Why it ran | Tokens |', '|---|---|---|---|']
+             f'Overall: **{report["status"]}**.', '']
+    if report.get('not_reviewed'):
+        # An indented block takes each name as it is, with its backticks and other marks.
+        lines += ['## Not reviewed', '', 'These untracked files were in no lane:', '',
+                  *(f'    {name}' for name in report['not_reviewed']), '']
+    lines += ['| Lane | Status | Why it ran | Tokens |', '|---|---|---|---|']
     lines += [f'| {l["lane"]} | {l["status"]} | {l["reason"]} | '
               f'{"not reported" if l["tokens"] is None else format(l["tokens"], ",")} |' for l in report['lanes']]
     lines += [f'| {s["lane"]} | not run | {s["reason"]} | |' for s in report['skipped']]
@@ -1024,6 +1084,8 @@ def main(argv=None):
     plan_parser.add_argument('--no-judge', action='store_true',
                              help='never send the diff to the judge; unclassified diffs fire')
     plan_parser.add_argument('--second-reader', action='store_true', help='add the second-reader lane')
+    plan_parser.add_argument('--without-untracked', action='store_true',
+                             help='plan although untracked files are in no lane; the report names them')
     plan_parser.add_argument('--json', action='store_true', help='print JSON (the default output)')
     plan_parser.add_argument('--judge', help=argparse.SUPPRESS)
     merge_parser = commands.add_parser('merge', help='merge the lane reports of a run')
@@ -1038,7 +1100,7 @@ def main(argv=None):
     try:
         if args.command == 'plan':
             result, worktree, lint = plan('.', args.base, args.state_dir, args.security, args.no_judge, args.second_reader,
-                                          args.judge)
+                                          args.judge, without_untracked=args.without_untracked)
             run = Path(result['run'])
             run.mkdir(parents=True, exist_ok=True)
             (run / 'plan.json').write_text(json.dumps(result, indent=2) + '\n')

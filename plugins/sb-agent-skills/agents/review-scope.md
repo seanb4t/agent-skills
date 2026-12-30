@@ -51,7 +51,9 @@ With none of these, return `NEEDS_CONTEXT` with no findings, and say in
 
 ## What to find
 
-Read the whole diff (`git diff <base>...HEAD`) and `git diff --stat`.
+Read the whole diff (`git diff --merge-base <base>`) and its file list
+(`git diff --merge-base <base> --stat`). The diff holds the committed changes
+and the changes of the worktree. A file added with `git add -N` is in it too.
 
 - **Missing work.** For each task marked done, find the change that does it.
   When the diff touches none of the files the task names and nothing else
@@ -82,5 +84,5 @@ need fails. Put recall banners in `notes`.
 End your reply with the report in one ```` ```json ```` block:
 
 ```json
-{"status": "DONE_WITH_CONCERNS", "source": "openspec change example-change", "notes": "", "findings": [{"id": "SCOPE-1", "severity": "major", "confidence": "CONFIRMED", "path": "openspec/changes/agent-suite-phase-3/tasks.md", "line": 48, "claim": "Task 1.7 is marked done, and the diff does not change second_reader.py.", "evidence": "tasks.md:48 '- [x] 1.7 Set AGENT_SUITE_HEADLESS=1 ...'; git diff --stat main...HEAD lists no second_reader.py", "refute": "git diff main...HEAD -- scripts/second_reader.py shows the change."}]}
+{"status": "DONE_WITH_CONCERNS", "source": "openspec change example-change", "notes": "", "findings": [{"id": "SCOPE-1", "severity": "major", "confidence": "CONFIRMED", "path": "openspec/changes/agent-suite-phase-3/tasks.md", "line": 48, "claim": "Task 1.7 is marked done, and the diff does not change second_reader.py.", "evidence": "tasks.md:48 '- [x] 1.7 Set AGENT_SUITE_HEADLESS=1 ...'; git diff --merge-base main --stat lists no second_reader.py", "refute": "git diff --merge-base main -- scripts/second_reader.py shows the change."}]}
 ```
