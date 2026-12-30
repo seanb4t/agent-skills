@@ -35,3 +35,32 @@ The hook uses no engram, codegraph or GitHub. Text that the reader cannot follow
 - [Codex gives `/dev/null` or a terminal, by the DeepWiki answer on openai/codex; not tested] → In Codex a
   denial of a search with no path can stop a call that would have ended. The corrected command does the
   same search.
+
+## Requirement map
+
+| Requirement | Decision |
+|---|---|
+| The rg guard denies a search that would wait on standard input | Deny only where the input stays open; A new module; Report only a top-level simple command |
+| The grepping skill states how to keep rg from waiting | Deny only where the input stays open |
+
+## Reuse
+
+- `command_start` of `rg_hooklib.py` finds the command word after each wrapper. `shell_stages` does not fit:
+  it does not know comments, here-documents or compound commands, and the archive gate uses it.
+- `GuardIssue` and `log_decision` of `rg_hooklib.py` carry the denial and its log line.
+- The tests follow `HookTestCase` of `tests/grepping_hooks.py`, in `tests/test_grepping_rg_guard.py`.
+
+## Invariants
+
+- I1: Text that the reader cannot follow gives no denial. Enforced:
+  `plugins/sb-agent-skills/skills/grepping/hooks/rg_stdin.py`. Test: `test_allows_a_search_that_ends`.
+- I2: The archive gate reads commands as before, because `rg_hooklib.py` does not change. Enforced: the new
+  reader is its own file. Test: `tests/test_openspec_review.py`.
+
+## Not covered
+
+- A search with no path inside a group, a loop, a function, a substitution, a subshell or a `-c` script.
+- A command after a `case` statement or a `coproc`: the reader gives up on the whole text.
+- A flag that the reader does not know, and an argument that the shell splits.
+- A search with no path in a shell that leaves standard input open for each command.
+- A search whose input is fed by a command that never writes or ends.
