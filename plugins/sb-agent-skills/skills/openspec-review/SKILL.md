@@ -119,7 +119,8 @@ merge. It starts the one plan pass, and is refused once a pass has run. In the i
 round is a retry of `osr-verify`, after the author committed the fixes of
 the round before. After a round that asked for no change, it is a narrow round
 or a pass, as "A narrow round" below says. A retry with nothing to grade, because
-`review.md` holds no requirement below `MET`, is a pass. It starts the count of
+`review.md` holds no requirement below `MET`, is a pass, except after a narrow
+round, as "A narrow round" says. That pass starts the count of
 retries again. It carries the failed runs that are still live, and no passed one,
 and its merge needs a run of each `Verify with` command.
 
@@ -172,6 +173,8 @@ rounds. It adds these lines to each prompt file:
 - a `retry requirements:` and a `retry rows:` line, in a retry or a narrow
   round
 - a `changed files:` line, in a narrow round that replaces no round
+- an `unnamed files:` line, in a round that reads documentation pages for no
+  requirement
 - a `verify batch:` and a `verify requirements:` line, in each batch prompt
   of a verify round with more than one batch
 - an `instructions:` line, in a round that starts agents
@@ -223,12 +226,23 @@ file.
 ### A narrow round
 
 A narrow round follows an approval when a later commit changed a reviewed file.
-`osr-verify` grades only these requirements:
+A file changed when its content is not the reviewed one and no recorded patch
+keeps it current. The prior step and the archive gate use the same function for
+that, so a base edit to other lines of a file changes nothing. `osr-verify`
+grades only these requirements:
 
 - each one whose evidence, or a test of whose matrix rows, names a changed file.
   A file that the change never edited counts too, and so does a new file mode
 - each one whose grade is not `MET`
 - each one that shares a scenario name with a requirement of the round
+
+A changed documentation page (`.md`, `.mdx`, `.rst` or `.adoc`) that no
+requirement names adds no requirement. The `unnamed files:` line names it, and
+`osr-verify` reads the whole page. So a round can grade no requirement. A
+`SKILL.md` or another prompt text counts as such a page. A page of the change
+directory does not, and neither does a deleted page. If `verify` then reports
+`partial` or `blocked`, its `ctl-lens` row is a `blocker`. A rerun of the round,
+and a retry after it, read the pages that changed since the round before it.
 
 The merge keeps the grades and the matrix rows of the others. They rest on the
 tests, so in a narrow round you run each `Verify with` command and each test of
@@ -241,16 +255,25 @@ reason:
 - The delta specs changed, or the text of another file of the change directory
   changed. A checkbox mark of `tasks.md` does not count.
 - A file of the change directory is not committed.
-- A file is new, or no requirement names a changed file.
-- No reviewed file changed.
+- A file is new, or no requirement names a changed file that is no such page.
+  A code, test, configuration or `.txt` file therefore gets a pass.
+- No reviewed file changed, and a requirement is not graded, `verify` was not
+  `ok` or a run failed.
 - `review.md` holds no `## Reviewed files` table, or the file list against
   `--base` misses one of its files. After a squash merge, give `--base` the
   commit before the one that landed.
 - The head of the round before is no commit of this repository.
 - Two narrow rounds ran since the latest pass.
 
+If no reviewed file changed since an approval, each requirement has a grade,
+`verify` was `ok` and no run failed, the prior step exits 2: no round is needed,
+because the archive gate reads the record that exists. `--full --reason <why>`
+still starts a pass.
+
 If a narrow round asks for a change, the next round is a retry, or a pass when no
-requirement is below `MET`. Two retries are allowed after a narrow round. `--full --reason <why>` still starts a pass.
+requirement is below `MET`. With no requirement below `MET`, the round stays a
+retry that grades nothing when the files that changed since are only such pages.
+Two retries are allowed after a narrow round. `--full --reason <why>` still starts a pass.
 
 If `osr-verify` was `partial` in an earlier round, its `ctl-lens` row stays open
 in a narrow round and in its retries, so the verdict is at most
@@ -699,7 +722,8 @@ records nothing. Run it again after the fault clears.
 If a `blocker` was fixed, start the next round at step 1. In the plan
 phase it is a check, and in the implementation phase a retry, which grades
 again the requirements below `MET` and checks the rows fixed since the round
-before. With no requirement below `MET`, it is a pass.
+before. With no requirement below `MET`, it is a pass, or the small retry of
+"A narrow round".
 
 After a plan round with no open `blocker`, recommend the implementation:
 `/opsx:apply`, then the implementation phase of this review. After an

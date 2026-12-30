@@ -1312,6 +1312,55 @@ def by_content_only(path: str, folder: str) -> bool:
     return path == EXEMPT_FILE or path.startswith(f'{folder}/')
 
 
+def patch_changes(root: Path, review: Path, head: str, patches: dict, current_sha: str, changed: list[tuple]) -> list[tuple]:
+    """The rows of CHANGED, as content_changes() gives them, that no recorded patch of PATCHES keeps current.
+
+    A change lands with the commit that brings the `head:` line of its record to the default branch. Before that, the
+    patch of the current commit from its merge base must have the recorded hash. After it, the current commit must
+    descend from the landing commit and add no patch to the file, and the landing commit must hold the reviewed
+    content or the recorded patch. A file that by_content_only() names has no patch. When the default branch gives no
+    merge base, the content rule alone decides."""
+    review_path, _ = change_paths(root, review.parent)
+    folder = review_path.rsplit('/', 1)[0]
+    if not any(path in patches and not by_content_only(path, folder) for path, _, _ in changed):
+        return changed
+    branch = default_branch(root)
+    try:
+        base = merge_base(root, current_sha, branch)
+        landing = landing_commit(root, branch, review_path, head)
+    except ValueError:
+        return changed
+    if landing:
+        if git(root, 'merge-base', '--is-ancestor', landing, current_sha).returncode:
+            return changed
+        own = set(change_files(root, current_sha, branch))
+
+    def current(path: str, before: str) -> bool:
+        patch = patches.get(path)
+        if not patch or by_content_only(path, folder):
+            return False
+        if not landing:
+            return patch_id(root, base, current_sha, path) == patch
+        return path not in own and (content_id(root, landing, path) == before
+                                    or patch_id(root, f'{landing}^', landing, path) == patch)
+
+    return [row for row in changed if not current(row[0], row[1])]
+
+
+def is_document(path: str) -> bool:
+    """True for a documentation page: a suffix of DOC_EXT of suite_review.py, less .txt, since requirements.txt and
+    CMakeLists.txt are no pages."""
+    return Path(path).suffix.lower() in load_module('suite_review', SUITE_REVIEW).DOC_EXT - {'.txt'}
+
+
+def documents(repo_root: Path, change_root: Path, head: str, paths) -> list[str]:
+    """The paths of PATHS that are documentation pages outside the change directory and that HEAD holds: the files
+    that a round can read with no requirement to grade."""
+    folder = change_paths(repo_root, change_root)[0].rsplit('/', 1)[0] + '/'
+    return [path for path in paths
+            if is_document(path) and not path.startswith(folder) and content_id(repo_root, head, path) != ABSENT]
+
+
 PROOF_COMMAND = re.compile(r'((?<!`)\bVerify\s+with\b[^`]*)`[^`]+`', re.I)
 
 
@@ -1530,11 +1579,15 @@ def change_size(repo_root: Path, change_root: Path) -> ChangeSize:
 @dataclass(frozen=True)
 class NarrowScope:
     """What a round after an approval grades: REQUIREMENTS, which narrow_scope() of review_merge.py picks from the
-    CHANGED files, out of COUNT. REASON is set when the round cannot be narrow, and says why."""
+    CHANGED files, out of COUNT. UNNAMED are the changed documentation pages that no requirement names, which the round
+    reads and grades nothing for. REASON is set when the round cannot be narrow, and says why. CURRENT says that
+    nothing changed and no requirement waits for a grade, so no round is needed."""
     requirements: tuple[str, ...] = ()
     changed: tuple[str, ...] = ()
     count: int = 0
     reason: str = ''
+    unnamed: tuple[str, ...] = ()
+    current: bool = False
 
     def line(self) -> str:
         return f"grades {len(self.requirements)} of {self.count} requirements, changed: {', '.join(self.changed)}"
@@ -1544,7 +1597,8 @@ class NarrowScope:
 class RoundPlan:
     """The number and the kind of the next round. REPLACED is the latest round when this one reruns it. ATTEMPT counts
     the verify rounds of the current run of the implementation phase: 1 for a pass or a narrow round, 2 and 3 for the
-    two retries. SCOPE is what a narrow round grades, and None in a rerun of one, which reads it from review.md."""
+    two retries. SCOPE is what a narrow round grades, and None in a rerun of one, which reads it from review.md. UNNAMED
+    are the documentation pages that the round reads for no requirement."""
     number: int
     kind: str
     reason: str
@@ -1552,6 +1606,7 @@ class RoundPlan:
     attempt: int = 1
     skipped: bool = False  # a check of the plan phase of a small change, which no plan pass has read
     scope: NarrowScope | None = None
+    unnamed: tuple[str, ...] = ()
 
     def line(self) -> str:
         return f'round {self.number}: {self.kind} ({self.reason})'
@@ -1635,13 +1690,16 @@ def round_plan(rounds: list[dict], phase: str, head: str, digest: str, specs: st
         before = f'round {run[-1]["round"]} asked for no change'
         if narrow is None:
             return make(PASS, f'{before}, so this pass reads the whole change')
-        if len(narrow_rounds(earlier)) >= NARROW_CAP:
-            return make(PASS, f'{before}, and {NARROW_CAP} narrow rounds since the latest pass are the limit')
         pending = uncommitted(repo_root, change_root)
         scope = NarrowScope(reason=pending) if pending else narrow()
+        if scope.current:
+            raise RoundRefused(f'no round is needed: {before}, and no reviewed file changed since. The archive gate reads '
+                               'that record. Pass --full --reason <why> to run a pass anyway')
+        if len(narrow_rounds(earlier)) >= NARROW_CAP:
+            return make(PASS, f'{before}, and {NARROW_CAP} narrow rounds since the latest pass are the limit')
         if scope.reason:
             return make(PASS, f'{before}, and {scope.reason}')
-        return dataclasses.replace(make(NARROW, scope.line()), scope=scope)
+        return dataclasses.replace(make(NARROW, scope.line()), scope=scope, unnamed=scope.unnamed)
     if len(run) > RETRY_CAP and ESCALATED not in run[-1]['decision'].split('; '):
         raise RoundRefused(f'round {run[-1]["round"]} is the last of {RETRY_CAP} retries and left requirements ungraded: '
                            f'run osr-verify again at {run[-1]["head"]}, or pass --full --reason <why>')
