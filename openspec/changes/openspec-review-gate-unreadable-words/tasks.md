@@ -8,4 +8,4 @@
 
 ## 2. Whole check
 
-- [ ] 2.1 Run each check of the repository. Verify with `mise run check`. Covers: none
+- [x] 2.1 Run each check of the repository. Verify with `mise run check`. Covers: none
