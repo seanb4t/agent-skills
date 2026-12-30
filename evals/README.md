@@ -79,6 +79,16 @@ the conversation again:
 Before you pay for a run, build the fixture and read the record. Make sure that
 it has the defect that the case names, and no other defect.
 
+## The `pr-watch` cases
+
+The `fixture.py` of a case gives the files of a small pull request, and what GitHub shows at each poll of the watch.
+`tests/fixtures/evals/bin/pr_watch_fixture.py` builds the repository and the answers of the fake `gh`, and its docstring
+gives the format. The model runs the real skill and the real `pr_watch.py`. A run cannot read the home directory, so a
+stand-in for `uv` starts the script with a Python of the system, 3.11 or later.
+
+These cases remove the Monitor tool, and the prompt asks the session to keep its turn open. The session runs the watch
+with `Bash`.
+
 ## The `pr-triage` cases
 
 The `fixture.py` of a case gives the files of a small pull request and two

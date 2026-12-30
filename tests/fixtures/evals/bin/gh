@@ -4,7 +4,9 @@
 # where an interpreter in the home directory cannot start.
 dir=$PWD
 while [ -n "$dir" ] && [ ! -d "$dir/.git" ]; do dir=${dir%/*}; done
-if [ "$1 $2" = 'pr view' ] && [ -f "$dir/.git/eval-gh/pr-view.json" ]; then
+# A workspace of a pr-watch case has its own fake, which takes each command.
+if [ -x "$dir/.git/eval-gh/gh" ]; then exec "$dir/.git/eval-gh/gh" "$@"; fi
+if [ "$1 $2" = 'pr view' ] &&[ -f "$dir/.git/eval-gh/pr-view.json" ]; then
     cat "$dir/.git/eval-gh/pr-view.json"
     exit 0
 fi

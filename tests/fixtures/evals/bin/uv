@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stand-in for uv in the pr-watch eval cases. A run starts each shell command in the OS sandbox, where uv and its
+# caches in the home directory cannot be read. In a workspace whose fixture named a system Python, `uv sync` does
+# nothing and `uv python find` answers that Python, so the plugin's run-script starts its script. In each other place
+# this program starts the next uv on the path. It is a POSIX shell script, as README.md says.
+dir=$PWD
+while [ -n "$dir" ] && [ ! -d "$dir/.git" ]; do dir=${dir%/*}; done
+if [ -f "$dir/.git/eval-gh/python" ]; then
+    case "$1 $2" in
+        'sync '*) exit 0 ;;
+        'python find') cat "$dir/.git/eval-gh/python"; exit 0 ;;
+    esac
+fi
+self=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+IFS=:
+for entry in $PATH; do
+    if [ -x "$entry/uv" ] && [ "$(CDPATH='' cd -- "$entry" && pwd -P)" != "$self" ]; then exec "$entry/uv" "$@"; fi
+done
+echo 'fake uv: no other uv on the path' >&2
+exit 127
