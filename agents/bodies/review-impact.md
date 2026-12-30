@@ -22,7 +22,8 @@ already in your context, and run the recall check from `house-rules`.
 ## Coverage
 
 The brief names the base. List the changed files with
-`git diff --name-only <base>...HEAD` and read the diff.
+`git diff --merge-base <base> --name-only` and read the diff, without
+`--name-only`. It holds the committed changes and the changes of the worktree.
 
 - Without a `.codegraph/` directory, the repository has no index. Start your
   reply and `notes` with `CODEGRAPH_UNAVAILABLE (no index)`.

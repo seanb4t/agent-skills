@@ -1055,6 +1055,8 @@ class MergeTest(PlanBase):
             before(self.repo)
         before = self.repo.git('status', '--porcelain')
         flags = ['--second-reader'] if second_reader else []
+        if '?? ' in before:
+            flags.append('--without-untracked')
         result = subprocess.run([sys.executable, str(SCRIPT), '--state-dir', str(self.state), 'plan', '--base', 'main',
                                  '--no-judge', '--json', *flags], cwd=self.repo.root, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1235,6 +1237,188 @@ class MergeTest(PlanBase):
         (self.run_dir / 'plan.json').write_text('{"repo": "x"}')
         with self.assertRaises(sr.Failure):
             sr.merge(self.run_dir, GATE)
+
+
+class UntrackedTest(PlanBase):
+    DONE = '```json\n{"status": "DONE", "notes": "", "findings": []}\n```\n'
+
+    def cli_plan(self, repo, *flags, cwd=None):
+        return subprocess.run([sys.executable, str(SCRIPT), '--state-dir', str(self.state), 'plan', '--base', 'main',
+                               '--no-judge', *flags], cwd=cwd or repo.root, capture_output=True, text=True,
+                              errors='surrogateescape')
+
+    def refusal(self, repo, **flags):
+        with self.assertRaises(sr.Failure) as caught:
+            self.plan(repo, no_judge=True, **flags)
+        return str(caught.exception)
+
+    def run_printed_command(self, message):
+        command = message.split('Add them to the review:\n  ', 1)[1].split('\nOr plan', 1)[0]
+        subprocess.run(['bash', '-c', command], check=True, capture_output=True)
+
+    def nested(self, repo, path='nest'):
+        repo.write({f'{path}/a.py': '1\n'})
+        subprocess.run(['git', '-C', str(repo.root / path), 'init', '-q'], check=True)
+
+    def merged(self, repo, *flags):
+        result = self.cli_plan(repo, *flags)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        planned = json.loads(result.stdout)
+        run = Path(planned['run'])
+        for lane in planned['lanes']:
+            if lane['runs'] and lane.get('agent', '') is not None:
+                (run / f'{lane["lane"]}.txt').write_text(self.DONE)
+        out = sr.merge(run, GATE)
+        return json.loads(Path(out['json']).read_text()), Path(out['md']).read_text()
+
+    def test_a_new_code_file_stops_the_plan(self):
+        repo = Repo()
+        repo.write({'new_code.py': 'def f():\n    pass\n'})
+        result = self.cli_plan(repo)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('new_code.py', result.stderr)
+        self.assertIn('--literal-pathspecs add -N -- new_code.py', result.stderr)
+        self.assertEqual(list(self.state.rglob('plan.json')), [])
+
+    def test_the_printed_command_adds_each_name(self):
+        repo = Repo()
+        names = ['a b.py', 'new\nline.py', '*.py', ':(top).py', "it's.py"]
+        repo.write({name: 'x = 1\n' for name in names})
+        self.run_printed_command(self.refusal(repo))
+        self.assertEqual(sorted(path for path, _, _ in self.files(self.plan(repo, no_judge=True))), sorted(names))
+
+    def test_a_name_that_is_not_utf_8_is_quoted_byte_for_byte(self):
+        name = os.fsdecode(b'bad\xff \'\\.py')
+        out = subprocess.run(['bash', '-c', f'printf %s {sr.shown(name)}'], check=True, capture_output=True).stdout
+        self.assertEqual(out, os.fsencode(name))
+
+    def test_the_printed_command_adds_a_name_that_is_not_utf_8(self):
+        repo = Repo()
+        try:
+            (repo.root / os.fsdecode(b'bad\xff.py')).write_text('x = 1\n')
+        except OSError:
+            self.skipTest('the file system refuses a name that is not UTF-8')
+        self.run_printed_command(self.refusal(repo))
+        self.assertEqual([status for _, status, _ in self.files(self.plan(repo, no_judge=True))], ['A'])
+
+    def test_the_command_works_with_a_space_in_the_repository_path(self):
+        repo = Repo()
+        moved = repo.root.parent / f'{repo.root.name} with space'
+        repo.root.rename(moved)
+        repo.root = moved
+        repo.write({'new.py': 'x = 1\n'})
+        self.run_printed_command(self.refusal(repo))
+        self.assertEqual(self.files(self.plan(repo, no_judge=True)), [('new.py', 'A', None)])
+
+    def test_an_untracked_directory_names_each_file(self):
+        repo = Repo()
+        repo.write({'pkg/one.py': '1\n', 'pkg/two.py': '2\n'})
+        message = self.refusal(repo)
+        self.assertIn('pkg/one.py', message)
+        self.assertIn('pkg/two.py', message)
+
+    def test_a_nested_repository_is_named_apart(self):
+        repo = Repo()
+        self.nested(repo)
+        repo.write({'new.py': '1\n'})
+        message = self.refusal(repo)
+        self.assertIn('nested repositor', message)
+        self.assertIn('  nest/', message)
+        self.assertIn('add -N -- new.py\n', message)
+
+    def test_only_a_nested_repository_prints_no_command(self):
+        repo = Repo()
+        self.nested(repo)
+        self.assertNotIn('add -N', self.refusal(repo))
+
+    def test_a_directory_that_git_cannot_open_stops_the_plan(self):
+        repo = Repo()
+        repo.write({'locked/a.py': '1\n'})
+        locked = repo.root / 'locked'
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        if os.access(locked, os.R_OK):
+            self.skipTest('this user reads a directory with mode 000')
+        self.assertIn('could not open directory', self.refusal(repo))
+        self.assertIn('could not open directory', self.refusal(repo, without_untracked=True))
+
+    def test_an_ignored_file_does_not_stop_the_plan(self):
+        repo = Repo({'.gitignore': 'scratch.txt\n'})
+        repo.write({'scratch.txt': 'private\n'})
+        self.assertEqual(self.files(self.plan(repo, no_judge=True)), [])
+
+    def test_a_file_added_with_intent_is_reviewed(self):
+        repo = Repo()
+        repo.write({'new.py': 'x = 1\n'})
+        repo.git('add', '-N', 'new.py')
+        self.assertEqual(self.files(self.plan(repo, no_judge=True)), [('new.py', 'A', None)])
+
+    def test_a_run_from_a_subdirectory_sees_the_whole_worktree(self):
+        repo = Repo({'sub/keep.txt': 'k\n'})
+        repo.write({'outside.py': '1\n'})
+        result = self.cli_plan(repo, cwd=repo.root / 'sub')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('outside.py', result.stderr)
+
+    def test_a_file_that_appears_during_the_plan_stops_it(self):
+        repo = Repo()
+        lint = sr.lint_report
+
+        def write_then_lint(root, base):
+            repo.write({'late.py': '1\n'})
+            return lint(root, base)
+
+        with mock.patch.object(sr, 'lint_report', write_then_lint):
+            self.assertIn('changed during the plan', self.refusal(repo))
+
+    def test_only_untracked_files_are_named_as_not_reviewed(self):
+        repo = Repo()
+        repo.write({'new_code.py': 'x = 1\n'})
+        report, markdown = self.merged(repo, '--without-untracked')
+        self.assertEqual({lane['status'] for lane in report['lanes']}, {'DONE'})
+        self.assertEqual((report['status'], report['not_reviewed']), ('DONE_WITH_CONCERNS', ['new_code.py']))
+        self.assertIn('## Not reviewed', markdown)
+        self.assertIn('    new_code.py\n', markdown)
+
+    def test_with_no_untracked_file_the_report_has_no_new_part(self):
+        report, markdown = self.merged(Repo(), '--without-untracked')
+        self.assertEqual(report['status'], 'DONE')
+        self.assertNotIn('not_reviewed', report)
+        self.assertNotIn('Not reviewed', markdown)
+
+    def test_a_name_that_is_not_one_line_of_text_reaches_the_report(self):
+        repo = Repo()
+        names = ['new\nline.py']
+        repo.write({names[0]: '1\n'})
+        try:
+            (repo.root / os.fsdecode(b'bad\xff.py')).write_text('1\n')
+            names.append(os.fsdecode(b'bad\xff.py'))
+        except OSError:
+            pass
+        report, markdown = self.merged(repo, '--without-untracked')
+        self.assertEqual(sorted(report['not_reviewed']), sorted(sr.shown(name) for name in names))
+        for name in report['not_reviewed']:
+            self.assertIn(f'    {name}\n', markdown)
+
+    def test_the_second_reader_says_that_it_reads_commits_only(self):
+        def staged(repo):
+            repo.write({'new.py': '1\n'})
+            repo.git('add', 'new.py')
+
+        def edited(repo):
+            repo.write({'README.md': 'edited\n'})
+
+        def untracked(repo):
+            repo.write({'new.py': '1\n'})
+
+        for name, change in (('staged', staged), ('edited', edited), ('untracked', untracked)):
+            with self.subTest(name):
+                repo = Repo()
+                change(repo)
+                result = self.plan(repo, no_judge=True, second_reader=True, without_untracked=True)
+                self.assertIn('reads commits only', self.lane(result, 'second-reader')['reason'])
+        result = self.plan(Repo(), no_judge=True, second_reader=True)
+        self.assertNotIn('commits only', self.lane(result, 'second-reader')['reason'])
 
 
 class ReportFormatTest(PlanBase):

@@ -1,0 +1,5 @@
+schema: spec-driven-reviewed
+created: 2026-12-30
+goal: >-
+  suite-review must not leave untracked files out in silence (issue 129). No path
+  may end with a report that looks complete while a file was left out.
