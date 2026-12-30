@@ -7,6 +7,9 @@
 Events (one per line, first word is the event):
   merged | closed | deadline
   check-failed <id>             the Actions job URL, or check-<hash> for a check without one
+  check-cancelled <id>          a cancelled run that no later passing run of the same check replaced
+  checks-passed <head>          every check of the head commit passed, on two polls in a row
+  checks-unfinished <id>...     after a merge: the checks still pending when the watch ends
   review-requested-changes <review id>
   review-approved <review id>   a new approval; one with a body also prints a comment line
   comment <id> [<url>]          issue comment, inline review comment, or the body of a commented or
@@ -20,6 +23,7 @@ Events (one per line, first word is the event):
 The first poll lists the open review items with `pr_triage.py fetch` from the sb-agent-skills:pr-triage skill next to
 this one, and prints an existing- line for each; later polls print only what is new.
 With --queue-thread NAME each line is also queued into that Codex session with `codex queue`.
+After merged, the watch goes on while a check is pending, and prints only check lines.
 Exit status: 0 merged, 1 closed, 2 gh error, 3 deadline.
 """
 
@@ -34,15 +38,18 @@ import sys
 import tempfile
 import time
 
-VIEW_FIELDS = 'state,autoMergeRequest,reviewDecision,statusCheckRollup,comments,reviews'
+VIEW_FIELDS = 'state,autoMergeRequest,reviewDecision,headRefOid,statusCheckRollup,comments,reviews'
 THREADS_QUERY = ('query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name)'
                  '{pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved}}}}}')
-FAILED_CONCLUSIONS = {'FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'}
+FAILED_CONCLUSIONS = {'FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'}
 FAILED_STATES = {'FAILURE', 'ERROR'}
+PASSED_CONCLUSIONS = {'SUCCESS', 'NEUTRAL', 'SKIPPED'}
+PENDING_STATES = {'PENDING', 'EXPECTED'}
+# A skipped run ran nothing, so it does not stand in for a cancelled one.
+REPLACING_CONCLUSIONS = {'SUCCESS', 'NEUTRAL'}
 GH_AUTH_EXIT = 4
 AUTH_ERROR = re.compile(r'HTTP 401|gh auth login')
 MAX_CONSECUTIVE_ERRORS = 3
-EXIT = {'merged': 0, 'closed': 1}
 # Check names come from whoever writes the workflow or calls the statuses API, so no name is
 # printed: only GitHub-generated URLs and ids, or a hash, reach the session.
 ACTIONS_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/actions/runs/\d+(/job/\d+)?')
@@ -105,6 +112,46 @@ def failed_check(check):
         name, url = check.get('name') or '', check.get('detailsUrl') or ''
         return (name, url or check.get('startedAt')), check_id(name, url)
     return None
+
+
+def check_name_url(check):
+    if check.get('__typename') == 'StatusContext':
+        return check.get('context') or '', check.get('targetUrl') or ''
+    return check.get('name') or '', check.get('detailsUrl') or ''
+
+
+def started(check):
+    """The start time as GitHub writes it (ISO 8601 in UTC, so text order is time order), or None."""
+    value = check.get('startedAt')
+    return value if value and not value.startswith('0001-') else None
+
+
+def replaced(cancelled, checks):
+    """True when a run of the same workflow and name started no earlier and passed."""
+    since = started(cancelled)
+    return bool(since) and any(
+        check.get('__typename') == 'CheckRun' and check.get('status') == 'COMPLETED'
+        and check.get('conclusion') in REPLACING_CONCLUSIONS
+        and check.get('workflowName') == cancelled.get('workflowName') and check.get('name') == cancelled.get('name')
+        and (started(check) or '') >= since
+        for check in checks)
+
+
+def check_state(check, checks):
+    """passed, failed, cancelled, pending or other; a cancelled run that another replaced is passed."""
+    if failed_check(check):
+        return 'failed'
+    if check.get('__typename') == 'StatusContext':
+        if check.get('state') == 'SUCCESS':
+            return 'passed'
+        return 'pending' if check.get('state') in PENDING_STATES else 'other'
+    if check.get('__typename') != 'CheckRun':
+        return 'other'
+    if check.get('status') != 'COMPLETED':
+        return 'pending'
+    if check.get('conclusion') == 'CANCELLED':
+        return 'passed' if replaced(check, checks) else 'cancelled'
+    return 'passed' if check.get('conclusion') in PASSED_CONCLUSIONS else 'other'
 
 
 COMMENT_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/\d+#(issuecomment|discussion_r|pullrequestreview)-?\d+')
@@ -183,7 +230,19 @@ class Watcher:
         self.seen_reviews = set()
         self.seen_approvals = set()
         self.reported_checks = set()
+        self.reported_cancels = set()
+        self.passed_heads = set()
+        self.last_checks = None
+        self.settled = False
+        self.pending = []
+        self.merged = False
+        self.following = False
         self.thread_state = {}
+
+    @property
+    def done(self):
+        """A merged pull request with no check left to follow."""
+        return self.merged and (self.settled or not self.following)
 
     def existing(self):
         if not self.listing:
@@ -200,13 +259,51 @@ class Watcher:
             lines.append('existing-unchecked')
         return lines
 
-    def events(self, snapshot):
-        lines = []
-        for check in snapshot['view']['statusCheckRollup']:
+    def check_events(self, view, final):
+        """The check lines of one poll. A cancel and a pass need two polls that read the same, so a
+        check that registers late does not count as passed; final says that no second poll comes."""
+        checks = view.get('statusCheckRollup')
+        if not isinstance(checks, list):
+            self.settled, self.last_checks = False, None
+            return []
+        lines, seen, pending, cancelled, states = [], [], [], [], set()
+        for check in checks:
             failed = failed_check(check)
             if failed and failed[0] not in self.reported_checks:
                 self.reported_checks.add(failed[0])
                 lines.append('check-failed ' + failed[1])
+            state = check_state(check, checks)
+            states.add(state)
+            name, url = check_name_url(check)
+            key = (name, url or check.get('startedAt'))
+            if state == 'pending':
+                pending.append(check_id(name, url))
+            elif state == 'cancelled':
+                cancelled.append((key, check_id(name, url)))
+            seen.append(repr((check.get('workflowName'), key, state)))
+        self.pending = list(dict.fromkeys(pending))
+        head = safe_id(view.get('headRefOid'))
+        current = (head, sorted(seen))
+        self.settled = not pending and current == self.last_checks
+        self.last_checks = current
+        if self.settled or (final and not pending):
+            for key, cancelled_id in cancelled:
+                if key not in self.reported_cancels:
+                    self.reported_cancels.add(key)
+                    lines.append('check-cancelled ' + cancelled_id)
+        if self.settled and states == {'passed'} and head and head not in self.passed_heads:
+            self.passed_heads.add(head)
+            lines.append('checks-passed ' + head)
+        return lines
+
+    def events(self, snapshot):
+        view = snapshot['view']
+        if self.merged:
+            return self.check_events(view, final=False)
+        lines = []
+        state = view['state']
+        merging = state == 'MERGED'
+        check_lines = self.check_events(view, final=merging)
         current_threads = threads(snapshot)
         if not self.baseline:
             self.seen_comments = {comment_id for comment_id, _ in comments(snapshot)}
@@ -231,10 +328,15 @@ class Watcher:
                 if resolved and not self.thread_state.get(thread_id, False):
                     lines.append('thread-resolved ' + thread_id)
         self.thread_state = current_threads
-        state = snapshot['view']['state']
-        if state == 'MERGED':
-            lines.append('merged')
-        elif state == 'CLOSED':
+        if merging:
+            self.merged = True
+            self.following = bool(self.pending)
+            if self.following:
+                # The pass of this head can print again when its late checks end.
+                self.passed_heads.discard(safe_id(view.get('headRefOid')))
+            return lines + ['merged'] + check_lines
+        lines = check_lines + lines
+        if state == 'CLOSED':
             lines.append('closed')
         return lines
 
@@ -266,6 +368,17 @@ def watch(poll, deadline, interval, now=time.time, sleep=time.sleep, emit=None, 
     emit = emit or (lambda line: print(line, flush=True))
     watcher = Watcher(listing)
     errors = 0
+
+    def give_up():
+        """A gh error ends the watch; after a merge, name the checks that nobody watches now."""
+        unfinished()
+        print(report_auth(), file=sys.stderr)
+        return 2
+
+    def unfinished():
+        if watcher.merged and watcher.pending:
+            emit('checks-unfinished ' + ' '.join(watcher.pending))
+
     while True:
         try:
             snapshot = poll()
@@ -273,19 +386,23 @@ def watch(poll, deadline, interval, now=time.time, sleep=time.sleep, emit=None, 
             errors += 1
             print('pr-watch: ' + str(error), file=sys.stderr)
             if error.auth or errors >= MAX_CONSECUTIVE_ERRORS:
-                print(report_auth(), file=sys.stderr)
-                return 2
+                return give_up()
         else:
             errors = 0
-            for line in watcher.events(snapshot):
+            lines = watcher.events(snapshot)
+            for line in lines:
                 emit(line)
-                if line in EXIT:
-                    return EXIT[line]
+            if 'closed' in lines:
+                return 1
+            if watcher.done:
+                return 0
         remaining = deadline - now()
         if remaining <= 0:
             if errors:
-                print(report_auth(), file=sys.stderr)
-                return 2
+                return give_up()
+            if watcher.merged:
+                unfinished()
+                return 0
             emit('deadline')
             return 3
         sleep(min(interval, remaining))
