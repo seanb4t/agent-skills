@@ -75,5 +75,7 @@ The gate calls no engram, codegraph or GitHub, so nothing changes when one is un
 - `"$OS" archive` and `openspec $SUB`: the gate finds an archive by its command words.
 - `mv "$S" "$D"` and other moves whose readable side is neither a change directory nor the archive: nothing readable says that it is an archive.
 - `\$` in a double-quoted `-c` script: the gate reads it as literal text, and the inner shell expands it.
+- A brace list that starts above `changes/`, such as `openspec/{changes/a,changes/archive/a}`: the word names no change directory.
+- A heredoc script after a literal `cd`: the gate reads it in the session directory, as before this change.
 - `popd`: the gate does not follow the directory stack, today and after the change.
 - A variable that holds a whole command, such as `eval "$C"`: the gate does not read it.

@@ -59,6 +59,10 @@ An expansion is a `$` form, a backquoted command, an unquoted glob or brace list
 - **WHEN** the command is `bash -c 'cd "$W" && openspec archive <change>'`, a `bash <<'EOF'` body with that line, or `x=$(cd "$W"; openspec archive <change>)`
 - **THEN** the gate denies
 
+#### Scenario: A heredoc script after the cd
+- **WHEN** `cd "$W"` comes before a `bash <<'EOF'` body that archives a change
+- **THEN** the gate denies
+
 #### Scenario: A heredoc of data before the cd
 - **WHEN** a heredoc body that feeds `cat` holds one apostrophe, and `cd "$W" && openspec archive <change>` follows it
 - **THEN** the gate denies
@@ -128,11 +132,15 @@ IF the source of `mv` is a change directory and the gate cannot read the destina
 - **THEN** the gate allows it
 
 ### Requirement: The gate denies a move of a change that it cannot locate
-IF a source of `mv` is a change directory with an unreadable directory above it, and the destination is in the archive of that place, THEN the gate SHALL deny. IF the name of that change directory is unreadable, THEN the change name requirement applies.
+IF a source of `mv` is a change directory with an unreadable directory above it, and the destination is in an archive, THEN the gate SHALL deny. IF the name of that change directory is unreadable, THEN the change name requirement applies.
 
 #### Scenario: A variable before the openspec directory
-- **WHEN** the command is `mv "$W/openspec/changes/<change>" "$W/openspec/changes/archive/x"` or `cd "$W"; mv openspec/changes/<change> openspec/changes/archive/x`
+- **WHEN** the command is `mv "$W/openspec/changes/<change>" "$W/openspec/changes/archive/x"`, `mv "$PWD/openspec/changes/<change>" openspec/changes/archive/x` or `cd "$W"; mv openspec/changes/<change> openspec/changes/archive/x`
 - **THEN** the gate denies, and the reason holds `$W` and calls it the directory
+
+#### Scenario: One word that holds both sides
+- **WHEN** the command is `mv openspec/changes/{<change>,archive/<change>}` and the reviewed schema applies
+- **THEN** the gate denies and calls the brace list the change name
 
 #### Scenario: A change name in a move
 - **WHEN** the command is `mv openspec/changes/"$N" openspec/changes/archive/"$N"` and the reviewed schema applies

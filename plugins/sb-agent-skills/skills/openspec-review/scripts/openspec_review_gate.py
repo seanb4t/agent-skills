@@ -373,13 +373,17 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
                 sources, destination = args, target_dir
             elif len(args) >= 2:
                 sources, destination = args[:-1], args[-1]
+            elif marking and len(args) == 1 and hooklib().unreadable(args[0]):
+                sources, destination = args, args[0]  # a brace list or a glob can hold both sides
             else:
                 continue
             for source in sources:
                 targets.append({'form': 'mv', 'change': None, 'help': False, 'cwd': stage_dir,
                                 'source': resolve_dir(stage_dir, source), 'target': resolve_dir(stage_dir, destination)})
     for body in shell_heredoc_bodies(command):
-        targets.extend(archive_targets(body, cwd, marking))
+        # the body is not tied to its stage here: an unreadable directory anywhere before it counts
+        moved = marking and hooklib().unreadable(str(current))
+        targets.extend(archive_targets(body, current if moved else cwd, marking))
     return targets
 
 
@@ -431,7 +435,7 @@ def unreadable_reason(target: dict) -> str | None:
     if is_change_dir(source):
         root = source.parents[2]
         if unreadable(str(root)):
-            moves = place == root or unreadable(str(destination))
+            moves = place is not None or unreadable(str(destination))  # which archive it is cannot be told
             return unreadable_path('directory', root) if moves else None
         if unreadable(source.name):
             moves = place == root or unreadable(str(destination))

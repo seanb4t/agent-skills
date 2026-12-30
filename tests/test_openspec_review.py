@@ -8865,6 +8865,27 @@ class GateTests(unittest.TestCase):
                 self.reads_as(command, '$W', 'directory')
         self.reads_as('mv openspec/changes/"$N" openspec/changes/archive/"$N"', '$N', 'change name')
 
+    def test_an_unreadable_source_place_with_a_literal_archive_denies(self):
+        self.write_review()
+        self.reads_as('mv "$PWD/openspec/changes/alpha" openspec/changes/archive/x', '$PWD', 'directory')
+        self.reads_as('mv "$W/openspec/changes/alpha" openspec/changes/archive/', '$W', 'directory')
+
+    def test_a_brace_list_that_holds_both_sides_of_a_move_denies(self):
+        self.write_review()
+        for command in ('mv openspec/changes/{alpha,archive/alpha}', 'cd openspec/changes; mv {alpha,archive/alpha}',
+                        'git mv openspec/changes/{alpha,archive/2026-11-07-alpha}'):
+            with self.subTest(command):
+                self.reads_as(command, '{alpha,', 'change name')
+        self.assertIsNone(self.decision('mv $ARGS'))
+        self.assertIsNone(self.decision('mv logs/{a,b}'))
+
+    def test_a_heredoc_script_runs_in_an_unreadable_directory(self):
+        self.write_review()
+        for command in ('cd "$W" && bash <<\'EOF\'\nopenspec archive alpha\nEOF\n',
+                        'cd "$W"\nbash <<EOF\nopenspec archive alpha\nEOF\n'):
+            with self.subTest(command):
+                self.reads_as(command, '$W', 'directory')
+
     def test_wrappers_heredocs_and_other_commands(self):
         self.assertIsNotNone(self.decision('env X=1 npx openspec archive alpha'))
         self.assertIsNotNone(self.decision('bash -c "openspec archive alpha"'))
