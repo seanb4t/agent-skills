@@ -20,7 +20,16 @@ The gate finds archive stages in the text of a command with the readers of `rg_h
 
 ### D2: Mark the expansions before the words are split
 
-A small scanner follows the quotes and replaces the character that starts each active expansion (`$`, a backquote, `*`, `?`, `[`, `{`, `~`) with one private-use character. The word count and the literal text do not change, so the same stage and word readers work on the marked text. A word with a mark is unreadable, and a path with a mark is an unreadable directory. Both `resolve_dir` functions leave a marked path unnormalized, so `$W/..` keeps its mark. An absolute literal path holds no mark, so a later `cd` makes the directory readable again. Reading quotes back from the output of `shlex` was the alternative: it cannot be done.
+One quote walk, `quote_states`, moves out of `shell_stages` into a function of `rg_hooklib.py`, and `shell_stages` and the new marker both use it. The marker gives each character of an active expansion its own private-use code point (`MARK` plus the code of the character). `unmark` gets the text back exactly, so the reason holds the word as the command has it. `unreadable(text)` says if a text holds a mark. All three live in `rg_hooklib.py`.
+
+The marker treats these as follows:
+
+- `$name`, `$?` and the like: the `$` and the name.
+- `${...}`, `$(...)` and a backquoted command: every character, spaces and separators included, so the whole is one word. Each body is also read as a command of its own.
+- `*`, `?`, `[` with its `]`, and `{` of a brace list: unquoted only. `{` alone and `{}` get no mark.
+- `~`: only where the gate does not resolve it, such as `~+`, `~-` and an unknown user. `~` and `~/<path>` get no mark.
+
+The second reading takes the operand `-` of `cd` and `pushd` as an unreadable directory. It runs the marker after `strip_heredocs`, and again on each `-c` script, runner call and heredoc body that feeds a shell. `resolve_dir` of the library, `resolve_dir` of the gate and `command_tokens` leave a marked path unresolved, so `$W/..` keeps its mark. An absolute literal path holds no mark, so a later `cd` makes the directory readable again. Reading quotes back from the output of `shlex` was the alternative: it cannot be done.
 
 ### D3: When a name denies
 
@@ -28,7 +37,7 @@ A directory that is unreadable always denies (clarify Q1). A name that is unread
 
 ### D4: The move form
 
-A marked pass looks at an `mv` only when the source is a change directory or the destination is under `openspec/changes/archive/`. So `mv` with variables elsewhere stays free.
+One function, `is_change_dir`, says if a path is a change directory. The old decision and the second reading both call it. The second reading looks at an `mv` in two directions: a change directory as the source, or the archive directory or a path in it as the destination. A readable side gives the repository: without its `openspec/config.yaml`, or without the reviewed schema, the move is allowed. A marked directory above the change denies.
 
 ## Risks / Trade-offs
 
@@ -48,11 +57,13 @@ The gate calls no engram, codegraph or GitHub, so nothing changes when one is un
 | The gate denies an archive in a directory that it cannot read | D1, D2, D3 |
 | The gate denies a change name that it cannot read | D1, D2, D3 |
 | The gate denies a move that may be an archive | D2, D4 |
+| The gate denies a move of a change that it cannot locate | D2, D4 |
 
 ## Reuse
 
-- The scanner and the unreadable check go into `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py`, on the readers of `plugins/sb-agent-skills/skills/grepping/hooks/rg_hooklib.py`. Its quote states follow `shell_stages` there.
-- The tests follow `GateTests` of `tests/test_openspec_review.py`.
+- `quote_states`, `MARK`, `unmark` and `unreadable` go into `plugins/sb-agent-skills/skills/grepping/hooks/rg_hooklib.py`, the home of shell command reading. `quote_states` is the walk that `shell_stages` has now.
+- The marker, `is_change_dir` and the denial go into `plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py`.
+- The tests follow `GateTests` of `tests/test_openspec_review.py`. The tests of `shell_stages` stay in `tests/test_grepping_rg_guard.py`.
 
 ## Invariants
 
@@ -62,7 +73,7 @@ The gate calls no engram, codegraph or GitHub, so nothing changes when one is un
 ## Not covered
 
 - `"$OS" archive` and `openspec $SUB`: the gate finds an archive by its command words.
-- `mv "$S" "$D"`: nothing readable says that it is an archive.
+- `mv "$S" "$D"` and other moves whose readable side is neither a change directory nor the archive: nothing readable says that it is an archive.
 - `\$` in a double-quoted `-c` script: the gate reads it as literal text, and the inner shell expands it.
 - `popd`: the gate does not follow the directory stack, today and after the change.
 - A variable that holds a whole command, such as `eval "$C"`: the gate does not read it.
