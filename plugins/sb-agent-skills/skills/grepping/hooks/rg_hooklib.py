@@ -128,32 +128,59 @@ class GuardIssue:
     corrected: str
 
 
+def quote_states(command: str, start: int = 0, quote: str | None = None):
+    """(index, char, quote, syntax) for each character from START on, as the shell reads its quoting.
+
+    QUOTE is the quote that the character stands in, or None. SYNTAX is true for a quote character, a
+    quoting backslash and the character that it protects."""
+    escaped = False
+    for i in range(start, len(command)):
+        char = command[i]
+        if escaped:
+            escaped = False
+            yield i, char, quote, True
+        elif char == "\\" and quote != "'":
+            escaped = True
+            yield i, char, quote, True
+        elif quote:
+            if char == quote:
+                quote = None
+                yield i, char, char, True
+            else:
+                yield i, char, quote, False
+        elif char in {"'", '"'}:
+            quote = char
+            yield i, char, None, True
+        else:
+            yield i, char, None, False
+
+
+# A shell expansion that a reader of command text cannot read is carried as private-use characters,
+# one for each character of the text, so that no word reader splits or changes it.
+MARK = 0xE000
+_MARK_END = 0xF900
+
+
+def marked(text: str) -> str:
+    return "".join(chr(MARK + ord(c)) if ord(c) < _MARK_END - MARK else c for c in text)
+
+
+def unmark(text: str) -> str:
+    return "".join(chr(ord(c) - MARK) if MARK <= ord(c) < _MARK_END else c for c in text)
+
+
+def unreadable(text: str) -> bool:
+    return any(MARK <= ord(c) < _MARK_END for c in text)
+
+
 def shell_stages(command: str) -> list[ShellStage]:
     """Split at unquoted shell command/pipeline separators."""
     stages: list[ShellStage] = []
     start = 0
-    quote: str | None = None
-    escaped = False
-    i = 0
     preceding: str | None = None
-    while i < len(command):
-        char = command[i]
-        if escaped:
-            escaped = False
-            i += 1
-            continue
-        if char == "\\" and quote != "'":
-            escaped = True
-            i += 1
-            continue
-        if quote:
-            if char == quote:
-                quote = None
-            i += 1
-            continue
-        if char in {"'", '"'}:
-            quote = char
-            i += 1
+    skip = 0
+    for i, char, quote, syntax in quote_states(command):
+        if i < skip or quote or syntax:
             continue
 
         separator: str | None = None
@@ -164,15 +191,13 @@ def shell_stages(command: str) -> list[ShellStage]:
         elif char in {";", "|", "\n"}:
             separator = char
         if separator is None:
-            i += 1
             continue
 
         text = command[start:i].strip()
         if text:
             stages.append(ShellStage(text=text, separator=preceding))
         preceding = separator
-        start = i + width
-        i += width
+        start = skip = i + width
 
     text = command[start:].strip()
     if text:
@@ -198,9 +223,12 @@ _CHDIR_LETTER = {"env": "C", "sudo": "D"}
 
 
 def resolve_dir(base: str, target: str) -> str:
-    """`target` against `base`: absolute and `~` paths stand alone, a relative one joins `base`; normalized."""
+    """`target` against `base`: absolute and `~` paths stand alone, a relative one joins `base`; normalized.
+
+    A path with an unreadable part is not normalized, because `..` would drop that part."""
     target = os.path.expanduser(target)
-    return os.path.normpath(target if os.path.isabs(target) else os.path.join(base, target))
+    joined = target if os.path.isabs(target) else os.path.join(base, target)
+    return joined if unreadable(joined) else os.path.normpath(joined)
 
 
 def split_words(value: str) -> list[str]:

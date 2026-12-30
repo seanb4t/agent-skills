@@ -8749,6 +8749,163 @@ class GateTests(unittest.TestCase):
         self.assertIn('ValueError', reason)
         self.assertIn('OPENSPEC_REVIEW_GATE=off', reason)
 
+    # ---- words that the shell expands and the gate cannot read
+
+    def reads_as(self, command, word, kind, **options):
+        """COMMAND is denied, the reason holds WORD as typed and names its KIND, and it asks for no review."""
+        reason = self.decision(command, **options)
+        self.assertIsNotNone(reason, command)
+        self.assertIn(f'cannot read the {kind}', reason, command)
+        self.assertIn(word, reason, command)
+        self.assertNotIn('is missing', reason, command)
+        self.assertIn('OPENSPEC_REVIEW_GATE=off', reason, command)
+        self.assertFalse([c for c in reason if '\ue000' <= c <= '\uf8ff'], command)
+
+    def test_an_unreadable_directory_denies_over_an_approval(self):
+        self.write_review()
+        for operand, word in (('"$W"', '$W'), ('$W', '$W'), ('${W}', '${W}'), ('"$(pwd)"', '$(pwd)'), ('$(pwd)', '$(pwd)'),
+                              ('$(git rev-parse --show-toplevel)', '$(git rev-parse --show-toplevel)'),
+                              ('"$(git rev-parse --show-toplevel)"', '$(git rev-parse --show-toplevel)'),
+                              ('$(ls | head -1)', '$(ls | head -1)'), ('`pwd`', '`pwd`'), ('/tmp/wt*', 'wt*'),
+                              ('/tmp/wt?', 'wt?'), ('/tmp/wt[0-9]', 'wt[0-9]'), ('/tmp/{a,b}', '{a,b}'),
+                              ('~+', '~+'), ('~-', '~-'), ('~no_such_user_here/x', '~no_such_user_here'), ('-', 'cd -')):
+            for verb in ('cd', 'pushd'):
+                with self.subTest(operand=operand, verb=verb):
+                    self.reads_as(f'{verb} {operand}; openspec archive alpha',
+                                  word if operand != '-' else f'{verb} -', 'directory')
+
+    def test_an_unreadable_directory_denies_without_an_openspec_root(self):
+        bare = self.tmp / 'bare'
+        bare.mkdir()
+        self.reads_as('cd "$W" && openspec archive alpha', '$W', 'directory', cwd=bare)
+
+    def test_the_directory_stays_unreadable_through_moves_and_scripts(self):
+        self.write_review()
+        for command in ('cd "$W/.."; openspec archive alpha', 'cd "$W"; cd ..; openspec archive alpha',
+                        'env -C "$W" openspec archive alpha', 'env -C $(pwd) openspec archive alpha',
+                        'sudo -D "$W" openspec archive alpha', 'git -C "$W" mv openspec/changes/alpha openspec/changes/archive/x',
+                        'cd "$W" && bash -c "openspec archive alpha"', "bash -c 'cd \"$W\" && openspec archive alpha'",
+                        'npx -c \'cd "$W" && openspec archive alpha\'',
+                        'bash <<\'EOF\'\ncd "$W"; openspec archive alpha\nEOF\n', 'x=$(cd "$W"; openspec archive alpha)',
+                        "cat <<'EOF'\ndon't\nEOF\ncd \"$W\" && openspec archive alpha",
+                        '{ cd "$W"; openspec archive alpha; }'):
+            with self.subTest(command):
+                self.reads_as(command, '$', 'directory')
+
+    def test_a_later_literal_cd_and_literal_words_decide_as_before(self):
+        self.assertIn('is missing', self.decision(f'cd "$X"; cd {self.repo} && openspec archive alpha'))
+        self.write_review()
+        for command in (f'cd "$X"; cd {self.repo} && openspec archive alpha --yes', 'echo "$X"; openspec archive alpha',
+                        'echo `date` *; openspec archive alpha', 'openspec archive alpha $FLAGS',
+                        'openspec archive alpha > $LOG 2>&1'):
+            with self.subTest(command):
+                self.assertIsNone(self.decision(command))
+        # the single-quoted word is literal, and `~` is resolved as before
+        self.assertIsNone(self.decision(f"cd '{self.repo}/$W' && openspec archive alpha", cwd=self.repo))
+        self.assertIsNone(self.decision('cd ~ && openspec archive alpha', HOME=str(self.tmp)))
+        self.assertIsNone(self.decision('cd ~/repo && openspec archive alpha', HOME=str(self.tmp)))
+
+    def test_variables_in_ordinary_commands_are_allowed(self):
+        for command in ('cd "$X"; mv "$a" "$b"', 'cd "$X"; mv a b', 'cd "$X" && openspec list', 'mv *.log logs/',
+                        'for f in *; do mv "$f" "$f.bak"; done', 'mv "$S" "$D"', 'openspec archive "$N" --help'):
+            with self.subTest(command):
+                self.assertIsNone(self.decision(command))
+
+    def test_the_escape_variable_covers_an_unreadable_word(self):
+        self.assertIsNone(self.decision('cd "$W" && openspec archive alpha', OPENSPEC_REVIEW_GATE='off'))
+        self.assertIsNone(self.decision('cd "$W" && OPENSPEC_REVIEW_GATE=off openspec archive alpha'))
+
+    def test_a_denied_command_stays_denied(self):
+        self.assertIsNotNone(self.decision('openspec archive "a/$N"'))
+        self.assertIsNotNone(self.decision('echo "$X"; openspec archive alpha'))
+        self.assertIsNotNone(self.decision('mv openspec/changes/alpha openspec/changes/archive/x; ls *'))
+        self.assertIsNotNone(self.decision('mv $X/../openspec/changes/alpha openspec/changes/archive/x'))
+
+    def test_an_unreadable_change_name_denies(self):
+        self.write_review()
+        for operand, word in (('"$N"', '$N'), ('$N', '$N'), ('${N}', '${N}'), ('"$(cat name)"', '$(cat name)'),
+                              ('$(cat name)', '$(cat name)'), ('`cat name`', '`cat name`'), ('al*', 'al*'),
+                              ('{alpha,beta}', '{alpha,beta}')):
+            with self.subTest(operand):
+                self.reads_as(f'openspec archive {operand} --yes', word, 'change name')
+        self.reads_as('N=alpha; openspec archive "$N" --yes', '$N', 'change name')
+        self.reads_as('bash -c \'openspec archive "$N"\'', '$N', 'change name')
+
+    def test_an_unreadable_name_on_another_schema_is_allowed(self):
+        (self.repo / 'openspec/config.yaml').write_text('schema: spec-driven\n')
+        (self.alpha / '.openspec.yaml').write_text('schema: spec-driven\ncreated: 2026-11-07\n')
+        for command in ('openspec archive "$N"', 'mv openspec/changes/alpha "$D"', 'mv "$S" openspec/changes/archive/x',
+                        'mv openspec/changes/"$N" openspec/changes/archive/"$N"'):
+            with self.subTest(command):
+                self.assertIsNone(self.decision(command))
+
+    def test_a_move_with_one_unreadable_side_denies(self):
+        self.write_review()
+        for command, word in (('mv "$S" openspec/changes/archive/x', '$S'), ('mv "$S" openspec/changes/archive/', '$S'),
+                              ('mv "$S" openspec/changes/archive', '$S'), ('mv -t openspec/changes/archive "$S"', '$S'),
+                              ('mv -vt openspec/changes/archive "$S"', '$S'), ('mv -topenspec/changes/archive "$S"', '$S'),
+                              ('mv -ftopenspec/changes/archive "$S"', '$S'),
+                              ('mv openspec/changes/alpha "$D"', '$D'),
+                              ('mv openspec/changes/alpha openspec/changes/archive/$(date +%F)-alpha', '$(date +%F)')):
+            with self.subTest(command):
+                reason = self.decision(command)
+                self.assertIsNotNone(reason)
+                self.assertIn(word, reason)
+                self.assertIn('cannot read', reason)
+
+    def test_moves_that_are_no_archive_are_allowed(self):
+        for command in ('mv "$S" openspec/changes/alpha', 'mv openspec/changes/archive/old "$D"',
+                        'mv "$S" openspec/changes/archive-notes/x'):
+            with self.subTest(command):
+                self.assertIsNone(self.decision(command))
+
+    def test_a_move_in_an_unreadable_place_denies(self):
+        self.write_review()
+        for command in ('mv "$W/openspec/changes/alpha" "$W/openspec/changes/archive/x"',
+                        'cd "$W"; mv openspec/changes/alpha openspec/changes/archive/x'):
+            with self.subTest(command):
+                self.reads_as(command, '$W', 'directory')
+        self.reads_as('mv openspec/changes/"$N" openspec/changes/archive/"$N"', '$N', 'change name')
+
+    def test_an_unreadable_source_place_with_a_literal_archive_denies(self):
+        self.write_review()
+        self.reads_as('mv "$PWD/openspec/changes/alpha" openspec/changes/archive/x', '$PWD', 'directory')
+        self.reads_as('mv "$W/openspec/changes/alpha" openspec/changes/archive/', '$W', 'directory')
+
+    def test_a_brace_list_that_holds_both_sides_of_a_move_denies(self):
+        self.write_review()
+        for command in ('mv openspec/changes/{alpha,archive/alpha}', 'cd openspec/changes; mv {alpha,archive/alpha}',
+                        'git mv openspec/changes/{alpha,archive/2026-11-07-alpha}'):
+            with self.subTest(command):
+                self.reads_as(command, '{alpha,', 'change name')
+        self.assertIsNone(self.decision('mv $ARGS'))
+        self.assertIsNone(self.decision('mv logs/{a,b}'))
+
+    def test_a_heredoc_script_runs_in_an_unreadable_directory(self):
+        self.write_review()
+        for command in ('cd "$W" && bash <<\'EOF\'\nopenspec archive alpha\nEOF\n',
+                        'cd "$W"\nbash <<EOF\nopenspec archive alpha\nEOF\n',
+                        f'cd "$W"\nbash <<EOF\nopenspec archive alpha\nEOF\ncd {self.repo}',
+                        'env -C "$W" bash <<EOF\nopenspec archive alpha\nEOF\n',
+                        'cd "$W"; bash<<EOF\nopenspec archive alpha\nEOF\n'):
+            with self.subTest(command):
+                self.reads_as(command, '$W', 'directory')
+
+    def test_a_path_through_a_parent_or_a_link_still_names_the_change_name(self):
+        self.write_review()
+        (self.tmp / 'link').symlink_to(self.repo)
+        for base in ('../repo', str(self.tmp / 'link')):
+            with self.subTest(base):
+                self.reads_as(f'mv {base}/openspec/changes/"$N" {base}/openspec/changes/archive/', '$N', 'change name')
+
+    def test_an_unreadable_directory_of_another_stage_leaves_a_heredoc_script_alone(self):
+        self.write_review()
+        body = "bash <<'EOF'\nopenspec archive alpha\nEOF\n"
+        for command in (f'git -C "$W" status\n{body}', f'{body}cd "$W"', f'(cd "$W"; ls); cd {self.repo}\n{body}',
+                        f'cat <<A\nx\nA\n{body}cd "$W"'):
+            with self.subTest(command):
+                self.assertIsNone(self.decision(command))
+
     def test_wrappers_heredocs_and_other_commands(self):
         self.assertIsNotNone(self.decision('env X=1 npx openspec archive alpha'))
         self.assertIsNotNone(self.decision('bash -c "openspec archive alpha"'))
