@@ -8888,6 +8888,21 @@ class GateTests(unittest.TestCase):
             with self.subTest(command):
                 self.reads_as(command, '$W', 'directory')
 
+    def test_a_path_through_a_parent_or_a_link_still_names_the_change_name(self):
+        self.write_review()
+        (self.tmp / 'link').symlink_to(self.repo)
+        for base in ('../repo', str(self.tmp / 'link')):
+            with self.subTest(base):
+                self.reads_as(f'mv {base}/openspec/changes/"$N" {base}/openspec/changes/archive/', '$N', 'change name')
+
+    def test_an_unreadable_directory_of_another_stage_leaves_a_heredoc_script_alone(self):
+        self.write_review()
+        body = "bash <<'EOF'\nopenspec archive alpha\nEOF\n"
+        for command in (f'git -C "$W" status\n{body}', f'{body}cd "$W"', f'(cd "$W"; ls); cd {self.repo}\n{body}',
+                        f'cat <<A\nx\nA\n{body}cd "$W"'):
+            with self.subTest(command):
+                self.assertIsNone(self.decision(command))
+
     def test_wrappers_heredocs_and_other_commands(self):
         self.assertIsNotNone(self.decision('env X=1 npx openspec archive alpha'))
         self.assertIsNotNone(self.decision('bash -c "openspec archive alpha"'))

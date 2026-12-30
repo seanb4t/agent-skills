@@ -324,7 +324,7 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
     With MARKING, each shell expansion is marked first, so a word or a path that holds one is unreadable."""
     targets = []
     current = Path(cwd)
-    text, substitutions, unread = strip_heredocs(command), [], None
+    text, substitutions, fed = strip_heredocs(command), [], []  # fed: the directory of each stage a heredoc feeds
     if marking:
         text, substitutions = mark_expansions(text)
     for stage in shell_stages(text):
@@ -332,8 +332,8 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
             if found in stage:
                 targets.extend(archive_targets(body, current, marking))
         tokens, stage_dir = command_tokens(stage, current)
-        if marking:  # the first unreadable directory of any stage, for the heredoc bodies below
-            unread = unread or next((d for d in (current, stage_dir) if hooklib().unreadable(str(d))), None)
+        if marking and HEREDOC.search(stage) and any(Path(word).name in SHELLS for word in tokens_of(stage)):
+            fed.append(stage_dir if hooklib().unreadable(str(stage_dir)) else None)
         if not tokens:
             continue
         name = Path(tokens[0]).name
@@ -382,9 +382,11 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
             for source in sources:
                 targets.append({'form': 'mv', 'change': None, 'help': False, 'cwd': stage_dir,
                                 'source': resolve_dir(stage_dir, source), 'target': resolve_dir(stage_dir, destination)})
-    for body in shell_heredoc_bodies(command):
-        # the body is not tied to its stage here: an unreadable directory of any stage counts
-        targets.extend(archive_targets(body, unread or cwd, marking))
+    bodies = shell_heredoc_bodies(command)
+    if len(fed) != len(bodies):  # the two readers disagree on which body is whose: any unreadable one counts
+        fed = [next(filter(None, fed), None)] * len(bodies)
+    for body, moved in zip(bodies, fed or [None] * len(bodies)):
+        targets.extend(archive_targets(body, moved or cwd, marking))
     return targets
 
 
@@ -439,7 +441,7 @@ def unreadable_reason(target: dict) -> str | None:
             moves = place is not None or unreadable(str(destination))  # which archive it is cannot be told
             return unreadable_path('directory', root) if moves else None
         if unreadable(source.name):
-            moves = place == root or unreadable(str(destination))
+            moves = place is not None or unreadable(str(destination))  # `..` or a link can spell one place two ways
             return cannot_read('change name', source.name) if moves and reviewed_root(root) else None
         if (unreadable(str(destination)) and (root / 'openspec' / 'config.yaml').is_file()
                 and change_schema(root, source.name) == SCHEMA_NAME):
