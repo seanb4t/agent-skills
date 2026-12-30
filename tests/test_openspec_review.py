@@ -933,10 +933,10 @@ class AgentContractTests(unittest.TestCase):
 
     def test_the_verify_body_names_the_row_keys_and_valid_rows_pass(self):
         body = (TEMPLATES / 'osr-verify.md').read_text()
-        rows = [{'scenario': 'Version flag', 'covered_by': 'tests/check_tool.py: test_version_flag', 'status': 'covered'},
-                {'scenario': 'Unknown flag', 'covered_by': 'tests/check_tool.py: test_unknown_flag', 'status': 'partial',
-                 'reason': 'asserts the exit code alone'},
-                {'scenario': 'Empty argv', 'covered_by': '', 'status': 'missing'}]
+        rows = [{'scenario': 'Version flag', 'covered_by': [{'file': 'tests/check_tool.py', 'test': 'test_version_flag'}],
+                 'status': 'covered'},
+                {'scenario': 'Unknown flag', 'covered_by': [{'run': 2}], 'status': 'partial', 'reason': 'asserts the exit code alone'},
+                {'scenario': 'Empty argv', 'covered_by': [], 'status': 'missing'}]
         self.assertIn('Write one `matrix` row for each `#### Scenario:` heading', body)
         schema = LIB.handoff_schema()
         allowed = set(schema['$defs']['row']['properties'])
@@ -1654,6 +1654,79 @@ def run_check(path, change_root=None, *extra):
 
 
 @unittest.skipUnless(shutil.which('uv'), 'uv is required')
+class CoveredByCheckerTests(unittest.TestCase):
+    """The item form of `covered_by` in handoff_check.py."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def lines(self, covered_by, status='covered'):
+        data = json.loads((ENVELOPES / 'osr-plan-fit.json').read_text())
+        data.update(agent='osr-verify', phase='implementation', findings=[], requirements=[grade()],
+                    matrix=[{'scenario': 'Version flag', 'covered_by': covered_by, 'status': status}])
+        data.pop('questions')
+        path = self.tmp / 'osr-verify.json'
+        path.write_text(json.dumps(data))
+        return run_check(path, HONEST).stdout
+
+    def test_every_item_form_passes(self):
+        self.assertEqual(self.lines([{'file': 'tests/t.py', 'test': 'ATests::test_a'}, {'file': 'tests/smoke.sh'}, {'run': 9}]), '')
+        self.assertEqual(self.lines([{'task': '5.1'}], 'post-merge'), '')
+        self.assertEqual(self.lines([], 'missing'), '')
+
+    def test_a_text_cell_names_the_item_forms(self):
+        self.assertIn('{"file"', self.lines('tests/t.py: test_a'))
+
+    def test_a_name_that_packs_more_than_one_thing_is_refused(self):
+        for name, word in (('test_a and test_b', 'one item for each'), ('test_a, test_b', 'one item for each'),
+                           ('test_a; test_b', 'one item for each'), ('test_a | test_b', 'one item for each'),
+                           ('ATests.test_a or ATests.test_b', 'one item for each'),
+                           ('test_a[failed,missing]', 'each case'), ('test_a[failed|missing]', 'each case'),
+                           ('game_a (A.b via c())', '`reason`'), ('run 20', '{"run"'), ('runs 9 and 10', '{"run"'),
+                           ('tests/t.py::test_a', '"file"'), ('tests/t.py: test_a', '"file"'), ('tests/t.py', '"file"'),
+                           ('src/lib.rs::test_a', '"file"')):
+            with self.subTest(name=name):
+                self.assertIn(word, self.lines([{'file': 'tests/t.py', 'test': name}]))
+
+    def test_a_file_that_holds_more_than_a_path_is_refused(self):
+        for name in ('tests/t.py::test_a', 'tests/t.py: test_a', 'tests/a.py, tests/b.py', 'tests/a.py and tests/b.py',
+                     'src/a.rs and src/b.rs'):
+            with self.subTest(name=name):
+                self.assertIn('"file"', self.lines([{'file': name}]))
+
+    def test_a_legal_name_stays_legal(self):
+        for name in ('login and logout', 'parse (empty input)', 'test_a[dir/f.py]', 'TestParse/empty', 'test_a[x-1.5]',
+                     'adds, then removes', 'a test of x + y', 'ATests.test_a', 'module::tests::test_a'):
+            with self.subTest(name=name):
+                self.assertEqual(self.lines([{'file': 'tests/t.py', 'test': name}]), '')
+
+    def test_an_item_of_no_form_is_refused(self):
+        for item in ({}, {'test': 'test_a'}, {'run': 1, 'file': 'a.py'}, {'run': 0}, {'run': -1}, {'run': True},
+                     {'run': '9'}, {'command': 'make check'}, {'file': ''}, 'tests/t.py'):
+            with self.subTest(item=item):
+                self.assertNotEqual(self.lines([item]), '')
+
+    def test_a_task_item_belongs_to_a_post_merge_row_alone(self):
+        for covered_by, status in (([{'task': '5.1'}], 'covered'), ([{'file': 'a.py'}], 'post-merge'),
+                                   ([{'task': '5.1'}, {'task': '5.2'}], 'post-merge'), ([], 'post-merge')):
+            with self.subTest(covered_by=covered_by, status=status):
+                self.assertIn('post-merge', self.lines(covered_by, status))
+
+    def test_a_secret_in_an_item(self):
+        for item in ({'file': AWS_KEY + '.py'}, {'file': 'a.py', 'test': 'DB_PASSWORD=s3cr3tpass'}):
+            with self.subTest(item=item):
+                self.assertIn('secret: matrix row', self.lines([item]))
+
+    def test_a_run_number_with_no_line_in_the_runs_file_beside_the_envelope(self):
+        (self.tmp / 'verification-runs.txt').write_text('0 true\n\n')
+        self.assertEqual(self.lines([{'run': 1}]), '')
+        for number in (2, 3):
+            with self.subTest(number=number):
+                self.assertIn(f'line {number} ', self.lines([{'run': number}]))
+
+
+@unittest.skipUnless(shutil.which('uv'), 'uv is required')
 class CheckerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -1745,7 +1818,7 @@ class CheckerTests(unittest.TestCase):
             mutate('secret', lambda d: d['findings'][0]['evidence'][0].__setitem__('quote', AWS_KEY)),
             mutate('secret', lambda d: d['findings'][0].__setitem__('claim', 'the token is MY_TOKEN=abcdef123456')),
             mutate('secret', lambda d: d.__setitem__('notes', ['found ' + AWS_KEY + ' in the log'])),
-            mutate('secret', lambda d: d['matrix'][0].__setitem__('covered_by', 'DB_PASSWORD: s3cr3tpass')),
+            mutate('secret', lambda d: d['matrix'][0].__setitem__('covered_by', [{'file': 'DB_PASSWORD: s3cr3tpass'}])),
             mutate('secret', lambda d: d['findings'][0]['evidence'][0].__setitem__('path', AWS_KEY + '/x.py')),
             mutate('secret', lambda d: d['findings'][0]['collapse'].__setitem__('target', SLACK_TOKEN)),
             mutate('secret', lambda d: d.__setitem__('change', AWS_KEY)),
@@ -2420,6 +2493,22 @@ def as_plan(data):
     return data
 
 
+def as_items(rows):
+    """ROWS with each text `covered_by` of a test table in the item form: `<file>: <name>` or `<file>::<name>` is a test
+    item, the task of a post-merge row a task item, and any other text a file item, which a run that names it proves."""
+    def items(row):
+        text = row.get('covered_by')
+        if not isinstance(text, str):
+            return text
+        if not text:
+            return []
+        if row.get('status') == 'post-merge':
+            return [{'task': text}]
+        found = re.fullmatch(r'(\S+\.py)(?:: |::)(\S+)', text)
+        return [{'file': found[1], 'test': found[2]} if found else {'file': text}]
+    return [dict(row, covered_by=items(row)) if 'covered_by' in row else row for row in rows]
+
+
 def envelope(lens, phase='plan', findings=(), matrix=None, status='ok', change='honest-change', head=HEAD, gaps=(),
              requirements=None):
     old = None
@@ -2431,7 +2520,7 @@ def envelope(lens, phase='plan', findings=(), matrix=None, status='ok', change='
     if matrix is None:
         matrix = list(MATRIX) if lens == 'verify' and old in (None, 'test-coverage') else []
     data = {'kind': 'review', 'agent': f'osr-{lens}', 'schema_version': 2, 'generated_at': '2026-11-07T18:00:00+00:00',
-            'change': change, 'phase': phase, 'head': head, 'status': status, 'findings': list(findings), 'matrix': matrix,
+            'change': change, 'phase': phase, 'head': head, 'status': status, 'findings': list(findings), 'matrix': as_items(matrix),
             'gaps': list(gaps), 'notes': [],
             **({'requirements': [grade()] if requirements is None else list(requirements)} if lens == 'verify' else {}),
             **({'questions': []} if lens.startswith('plan-') else {}),
@@ -2541,7 +2630,208 @@ class MergeBase(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which('uv'), 'uv is required')
+class CoveredByTests(MergeBase):
+    """The items of `covered_by` through the merge: the cell of review.md and the `verified` of the row."""
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / 'tests').mkdir()
+        (self.repo / 'tests/test_t.py').write_text(
+            'class ToolTests:\n    def test_a(self): pass\n    def test_b(self): pass\n\ndef test_a(): pass\n')
+
+    def judged(self, covered_by, runs, status='covered'):
+        """The `verified` of one row of one merge."""
+        cell = covered_by if isinstance(covered_by, str) else MERGE_MODULE.items_cell(
+            covered_by, {number: run.split(' ', 1)[1] for number, run in enumerate(runs, 1)})
+        pairs = [(int(code), command) for code, command in (run.split(' ', 1) for run in runs)]
+        (row,), _ = MERGE_MODULE.verify_rows([{'scenario': 'Version flag', 'covered_by': cell, 'status': status}],
+                                             pairs, 'implementation', self.repo)
+        return row['verified']
+
+    def item(self, test=None, file='tests/test_t.py'):
+        return {'file': file, **({'test': test} if test else {})}
+
+    def assert_judged(self, cases):
+        for name, (covered_by, runs, want) in cases.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.judged(covered_by, runs), want)
+
+    def test_the_forms_of_the_six_issues_pass(self):
+        a, b = 'pytest tests/test_t.py::test_a', 'pytest tests/test_t.py::ToolTests::test_b'
+        self.assert_judged({
+            '54: a run by its number': ([{'run': 1}], ['0 jq -e .ok out.json'], 'pass'),
+            '57: a made-up case id': ([self.item('test_a[legacy]')], [f'0 {a}'], 'pass'),
+            '84: two full ids': ([self.item('test_a'), self.item('ToolTests::test_b')], [f'0 {a}', f'0 {b}'], 'pass'),
+            '106: two tests': ([self.item('test_a'), self.item('ToolTests.test_b')], [f'0 {a}', f'0 {b}'], 'pass'),
+            '131: a name with no note': ([self.item('test_a')], [f'0 {a}'], 'pass'),
+            '132: two cases': ([self.item('test_a[failed]'), self.item('test_a[missing]')],
+                               [f'0 {a}[failed]', f'0 {a}[missing]'], 'pass'),
+        })
+
+    def test_a_failed_run_is_never_a_pass(self):
+        t = 'pytest tests/test_t.py'
+        self.assert_judged({
+            'the test': ([self.item('test_a')], [f'1 {t}::test_a'], 'fail'),
+            'a case of a bare name': ([self.item('test_a')], [f'0 {t}::test_a', f'1 {t}::test_a[x]'], 'fail'),
+            'another case': ([self.item('test_a[x]')], [f'0 {t}::test_a[x]', f'1 {t}::test_a[y]'], 'fail'),
+            'the whole function': ([self.item('test_a[x]')], [f'0 {t}::test_a[x]', f'1 {t}::test_a'], 'fail'),
+            'a Go subtest': ([self.item('TestParse', 'p_test.go')], ['0 go test -run TestParse', '1 go test -run TestParse/empty'], 'fail'),
+            'a method of a class': ([self.item('ToolTests')], [f'0 {t}::ToolTests', f'1 {t}::ToolTests::test_a'], 'fail'),
+            'a test of a file item': ([self.item()], [f'0 {t}', f'1 {t}::test_a'], 'fail'),
+            'a whole file': ([self.item()], [f'1 {t}'], 'fail'),
+            'a command': ([{'run': 1}], ['1 make check'], 'fail'),
+            'one command of two runs': ([{'run': 1}], ['0 make check', '1 make check'], 'fail'),
+            'beside a missing run': ([self.item('test_a'), self.item('test_b')], [f'1 {t}::test_a'], 'fail'),
+            'a node id of another file': ([self.item('test_a')], [f'0 {t}::test_a', '1 pytest tests/o.py::test_a'], 'fail'),
+        })
+
+    def test_an_unproved_item_is_never_a_pass(self):
+        t = 'pytest tests/test_t.py'
+        go = self.item('TestParse', 'p_test.go')
+        self.assert_judged({
+            'no item': ([], [f'0 {t}'], 'not-run'),
+            'one of two': ([self.item('test_a'), self.item('test_b')], [f'0 {t}::test_a'], 'not-run'),
+            'one case for a bare name': ([self.item('test_a')], [f'0 {t}::test_a[x]'], 'not-run'),
+            'one method for a class': ([self.item('ToolTests')], [f'0 {t}::ToolTests::test_a'], 'not-run'),
+            'one subtest': ([go], ['0 go test -run TestParse/empty'], 'not-run'),
+            'another case': ([self.item('test_a[x]')], [f'0 {t}::test_a[y]'], 'not-run'),
+            'a node id of another file': ([self.item('test_a')], ['0 pytest tests/o.py::test_a'], 'not-run'),
+            'a test of a file item': ([self.item()], [f'0 {t}::test_a'], 'not-run'),
+            'a command inside a longer one': ('[{"command":"make check"}]', ['0 make check-fast && make check'], 'not-run'),
+            'a run with no line': ([{'run': 3}], ['0 true', '0 true'], 'not-run'),
+            'a test the file does not define': ([self.item('test_ghost')], [f'0 {t}::test_ghost'], 'not-run'),
+        })
+
+    def test_a_run_of_another_test_of_the_file_proves_no_bare_name(self):
+        t = 'pytest tests/test_t.py'
+        self.assert_judged({
+            'a method of a class': ([self.item('test_a')], [f'0 {t}::ToolTests::test_a'], 'not-run'),
+            'a case id of another test': ([self.item('test_a')], [f'0 {t}::test_b[test_a]'], 'not-run'),
+            'the whole id of the method': ([self.item('ToolTests::test_a')], [f'0 {t}::ToolTests::test_a'], 'pass'),
+            'a quoted id': ([self.item('test_a')], ["0 pytest 'tests/test_t.py::test_a'"], 'pass'),
+            'a module path of another runner': ([self.item('test_a', 'src/lib.rs')], ['0 cargo test tests::test_a'], 'pass'),
+        })
+
+    def test_a_passed_run_proves_a_name_only_where_the_name_ends(self):
+        go, java = self.item('TestParse', 'p_test.go'), self.item('ToolTest', 'ToolTest.java')
+        a = self.item('test_a')
+        self.assert_judged({
+            'a go subtest in a pattern': ([go], ["0 go test -run '^TestParse$/^empty$'"], 'not-run'),
+            'a java method': ([java], ['0 mvn test -Dtest=ToolTest#unknownFlag'], 'not-run'),
+            'a case id with a space': ([a], ["0 pytest 'tests/test_t.py::test_b[x test_a]'"], 'not-run'),
+            'a case id that starts with the name': ([a], ["0 pytest 'tests/test_t.py::test_b[test_a x]'"], 'not-run'),
+            'a case id with the name between': ([a], ["0 pytest 'tests/test_t.py::test_b[x test_a y]'"], 'not-run'),
+            'another character': ([go], ['0 go test -run TestParse,TestOther'], 'not-run'),
+            'a whole go pattern': ([go], ["0 go test -run '^TestParse$' ./..."], 'pass'),
+            'an escaped end of a go pattern': ([go], ['0 go test -run "^TestParse\\$"'], 'pass'),
+            'a whole java class': ([java], ['0 mvn test -Dtest=ToolTest'], 'pass'),
+            'a java method by its name': ([self.item('unknownFlag', 'ToolTest.java')], ['0 mvn test -Dtest=ToolTest#unknownFlag'], 'pass'),
+            'after a test in brackets': ([a], ['0 [ -f x ] && pytest tests/test_t.py::test_a'], 'pass'),
+        })
+
+    def test_a_failed_run_of_a_method_fails_its_class(self):
+        kt = self.item('ToolTest', 'T.kt')
+        for failed in ('ToolTest.unknownFlag', 'com.example.ToolTest.unknownFlag', 'ToolTest#unknownFlag'):
+            with self.subTest(failed=failed):
+                self.assertEqual(self.judged([kt], ['0 gradlew test --tests ToolTest', f'1 gradlew test --tests {failed}']), 'fail')
+
+    def test_a_definition_is_looked_for_only_where_def_defines(self):
+        (self.repo / 'src').mkdir()
+        (self.repo / 'src/lib.rs').write_text('#[test]\nfn test_cut() {}\n')
+        self.assert_judged({'rust': ([self.item('test_cut', 'src/lib.rs')], ['0 cargo test test_cut'], 'pass')})
+
+    def test_runner_keys_of_an_item(self):
+        self.assert_judged({
+            'Class.method': ([self.item('ToolTest.unknownFlag', 'T.kt')], ['1 ./gradlew test --tests ToolTest.unknownFlag'], 'fail'),
+            'a suite file below a directory': ([self.item(file='version-test.yaml')],
+                                               ['0 helm unittest -f tests/version-test.yaml chart'], 'pass'),
+            'a longer file name': ([self.item(file='flags-test.yaml')], ['0 helm unittest -f tests/notflags-test.yaml c'], 'not-run'),
+            'a longer test name': ([self.item('test_a')], ['0 pytest tests/test_t.py::test_abc'], 'not-run'),
+        })
+
+    def test_the_reason_of_the_merge_stands_before_the_note_of_the_agent(self):
+        hidden = MERGE_MODULE.filtered('curl -H token=abcdef123456')
+        for cell, runs, said in (
+                ([self.item('test_a'), self.item('test_b')], ['0 pytest tests/test_t.py::test_a'], 'no verification run proves test_b'),
+                ([{'run': 1}], [f'0 {hidden}'], 'the secret filter hides'),
+                ([{'run': 7}], ['0 true'], 'run 7 (no line of the runs file)'),
+                ([self.item('test_b'), {'run': 1}], [f'0 {hidden}'], 'no verification run proves test_b; the secret filter hides')):
+            with self.subTest(said=said):
+                stored = MERGE_MODULE.items_cell(cell, {1: hidden})
+                pairs = [(int(code), command) for code, command in (run.split(' ', 1) for run in runs)]
+                (row,), _ = MERGE_MODULE.verify_rows([{'scenario': 's', 'covered_by': stored, 'status': 'covered', 'reason': 'a note'}],
+                                                     pairs, 'implementation', self.repo)
+                self.assertIn(said, row['reason'])
+                self.assertTrue(row['reason'].endswith('; a note'), row['reason'])
+
+    def test_a_case_id_with_dots_slashes_or_a_test_word(self):
+        t = 'pytest tests/test_t.py'
+        self.assert_judged({
+            'dot': ([self.item('ToolTests.test_a[1.5]')], [f"0 {t}::ToolTests::test_a[1.5]"], 'pass'),
+            'slash': ([self.item('test_a[a/b]')], [f'0 {t}::test_a[a/b]'], 'pass'),
+            'test word': ([self.item('test_a[test_ghost]')], [f'0 {t}::test_a[test_ghost]'], 'pass'),
+            'a command with no file': ([self.item('test_a')], ["0 cargo nextest run -E 'test(=test_a)'"], 'pass'),
+            'a path below the root': ([self.item('test_a', 'sub/tests/test_t.py')], [f'0 cd sub && {t}::test_a'], 'pass'),
+        })
+
+    def test_a_command_that_the_filter_hides_proves_nothing(self):
+        hidden = MERGE_MODULE.filtered('curl -H token=abcdef123456')
+        cell = json.dumps([{'command': hidden}])
+        self.assertEqual(self.judged(cell, [f'0 {hidden}']), 'not-run')
+        self.assertEqual(self.judged(cell, [f'1 {hidden}']), 'fail')
+
+    def merge_rows(self, matrix, runs):
+        data = envelope('test-coverage', 'implementation', matrix=matrix)
+        self.write(*self.full('implementation', **{'test-coverage': data}))
+        done = self.merge('implementation', runs)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return {row['scenario']: row for row in LIB.markdown_table(LIB.section(self.review(), '## Coverage matrix'))}
+
+    def test_the_cell_holds_the_command_and_reads_back_unchanged(self):
+        command = 'jq -e \'.a | .b\' "x\\y.json" `z` \u2028 é'.replace('\u2028', '')
+        rows = self.merge_rows([{'scenario': 'Version flag', 'covered_by': [{'run': 2}], 'status': 'covered'},
+                                {'scenario': 'Unknown flag', 'covered_by': [], 'status': 'missing'}],
+                               ['0 true', f'0 {command}'])
+        self.assertEqual(json.loads(rows['Version flag']['covered by']), [{'command': command}])
+        self.assertEqual((rows['Version flag']['verified'], rows['Unknown flag']['covered by']), ('pass', ''))
+
+    def test_a_failed_run_of_an_item_stays_live(self):
+        hidden = MERGE_MODULE.filtered('curl -H token=abcdef123456')
+        cell = MERGE_MODULE.items_cell([self.item('test_a[x]'), {'run': 1}], {1: hidden})
+        old = [(1, 'pytest tests/test_t.py::test_a[y]'), (1, hidden), (1, 'pytest tests/test_t.py::test_b')]
+        self.assertEqual(MERGE_MODULE.live_runs(old, [{'covered_by': cell}], set()), old[:2])
+
+    def test_a_post_merge_task_in_both_cell_forms(self):
+        (self.change / 'tasks.md').write_text('# Tasks\n\n## Post-merge\n\n- [ ] 2.1 Prove it. Verify with `check`. '
+                                              'Covers: The tool prints its version\n')
+        for cell, found in (('2.1', 0), ('[{"task":"2.1"}]', 0), ('[{"task":"9.9"}]', 1), ('[{"file":"2.1"}]', 1)):
+            with self.subTest(cell=cell):
+                row = {'scenario': 'Version flag', 'covered_by': cell, 'status': 'post-merge'}
+                self.assertEqual(len(MERGE_MODULE.unproven_rows([row], self.change)), found)
+
+    def test_a_run_number_with_no_line_outside_the_handoff(self):
+        rows = self.merge_rows([{'scenario': 'Version flag', 'covered_by': [{'run': 3}], 'status': 'covered'}], ['0 true', '0 true'])
+        self.assertEqual(rows['Version flag']['verified'], 'not-run')
+        self.assertIn('- Version flag: no verification run proves run 3 (no line of the runs file)', self.review())
+
+    def test_a_run_number_with_no_line_beside_the_envelope_refuses(self):
+        (self.handoff / 'verification-runs.txt').write_text('0 true\n')
+        data = envelope('test-coverage', 'implementation',
+                        matrix=[{'scenario': 'Version flag', 'covered_by': [{'run': 3}], 'status': 'covered'}])
+        self.write(*self.full('implementation', **{'test-coverage': data}))
+        done = self.merge('implementation', ['0 true'])
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertFalse((self.change / 'review.md').exists())
+
+
+@unittest.skipUnless(shutil.which('uv'), 'uv is required')
 class MergeTests(MergeBase):
+    def text_cells(self, cells, runs):
+        """The verified rows of the text cells CELLS of an older review, against RUNS."""
+        pairs = [(int(code), command) for code, command in (run.split(' ', 1) for run in runs)]
+        matrix = [{'scenario': name, 'covered_by': cell, 'status': 'covered'} for name, cell in cells.items()]
+        return {row['scenario']: row for row in MERGE_MODULE.verify_rows(matrix, pairs, 'implementation', self.repo)[0]}
+
     def test_plan_merge_ignores_a_runs_file(self):
         """prior ignores --runs in the plan phase, and merge does the same: a failed run raises no blocker there."""
         self.write(*self.full())
@@ -2588,17 +2878,12 @@ class MergeTests(MergeBase):
     def test_a_named_test_that_does_not_exist_is_not_run(self):
         (self.repo / 'tests').mkdir()
         (self.repo / 'tests/check_tool.py').write_text('def test_version():\n    pass\n')
-        matrix = [{'scenario': 'Version flag', 'covered_by': 'tests/check_tool.py::test_version', 'status': 'covered'},
-                  {'scenario': 'Unknown flag', 'covered_by': 'tests/check_tool.py: ToolTests.test_unknown_flag', 'status': 'covered'}]
-        self.write(*self.full('implementation', **{'test-coverage': envelope('test-coverage', 'implementation', matrix=matrix)}))
-        runs = ['0 uv run pytest -q tests/check_tool.py::test_version', '0 python -m unittest -k ToolTests.test_unknown_flag tests/check_tool.py']
-        result = self.merge('implementation', runs)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        text = self.review()
-        self.assertIn('| Version flag | tests/check_tool.py::test_version | covered | pass |', text)
-        self.assertIn('| Unknown flag | tests/check_tool.py: ToolTests.test_unknown_flag | covered | not-run |', text)
-        self.assertIn('test_unknown_flag is not defined in the named file', text)
-        self.assertIn('verdict: approve-with-notes', text)
+        rows = self.text_cells({'Version flag': 'tests/check_tool.py::test_version',
+                                'Unknown flag': 'tests/check_tool.py: ToolTests.test_unknown_flag'},
+                               ['0 uv run pytest -q tests/check_tool.py::test_version',
+                                '0 python -m unittest -k ToolTests.test_unknown_flag tests/check_tool.py'])
+        self.assertEqual((rows['Version flag']['verified'], rows['Unknown flag']['verified']), ('pass', 'not-run'))
+        self.assertEqual(rows['Unknown flag']['reason'], 'test_unknown_flag is not defined in the named file')
 
     def test_a_not_run_reason_cannot_add_a_section_or_a_table_line(self):
         reason = 'gone\n## Ledger\n\n| a | b |\n| R-9 | x |'
@@ -2609,32 +2894,24 @@ class MergeTests(MergeBase):
         self.assertEqual(result.returncode, 0, result.stderr)
         text = self.review()
         self.assertEqual(text.count('\n## Ledger\n'), 1)
-        self.assertIn('- Version flag: gone ## Ledger  \\| a \\| b \\| \\| R-9 \\| x \\|', text)
+        self.assertIn('- Version flag: no verification run proves test_version; gone ## Ledger  \\| a \\| b \\| \\| R-9 \\| x \\|', text)
         self.assertEqual(LIB.review_verdict(text), LIB.read_frontmatter(text)["verdict"])
 
     def test_a_defined_test_passes_and_a_name_prefix_does_not_count(self):
         (self.repo / 'tests').mkdir()
         (self.repo / 'tests/test_tool.py').write_text('def test_version():\n    pass\n')
-        matrix = [{'scenario': 'Version flag', 'covered_by': 'tests/test_tool.py::test_version', 'status': 'covered'},
-                  {'scenario': 'Unknown flag', 'covered_by': 'tests/test_tool.py::test_ver', 'status': 'covered'}]
-        self.write(*self.full('implementation', **{'test-coverage': envelope('test-coverage', 'implementation', matrix=matrix)}))
-        runs = ['0 pytest tests/test_tool.py::test_version', '0 pytest tests/test_tool.py::test_ver']
-        self.assertEqual(self.merge('implementation', runs).returncode, 0)
-        text = self.review()
-        self.assertIn('| Version flag | tests/test_tool.py::test_version | covered | pass |', text)
-        self.assertIn('| Unknown flag | tests/test_tool.py::test_ver | covered | not-run |', text)
+        rows = self.text_cells({'Version flag': 'tests/test_tool.py::test_version', 'Unknown flag': 'tests/test_tool.py::test_ver'},
+                               ['0 pytest tests/test_tool.py::test_version', '0 pytest tests/test_tool.py::test_ver'])
+        self.assertEqual((rows['Version flag']['verified'], rows['Unknown flag']['verified']), ('pass', 'not-run'))
 
     def test_a_class_method_cell_matches_a_pytest_node_id_run(self):
         (self.repo / 'tests').mkdir()
         (self.repo / 'tests/test_tool.py').write_text('class ToolTests:\n    def test_version(self):\n        pass\n\n# test_ghost is named here only\n')
-        matrix = [{'scenario': 'Version flag', 'covered_by': 'tests/test_tool.py: ToolTests.test_version', 'status': 'covered'},
-                  {'scenario': 'Unknown flag', 'covered_by': 'tests/test_tool.py: ToolTests.test_ghost', 'status': 'covered'}]
-        self.write(*self.full('implementation', **{'test-coverage': envelope('test-coverage', 'implementation', matrix=matrix)}))
-        runs = ['0 uv run --with pytest python -m pytest -q tests/test_tool.py::ToolTests::test_version']
-        self.assertEqual(self.merge('implementation', runs).returncode, 0)
-        text = self.review()
-        self.assertIn('| Version flag | tests/test_tool.py: ToolTests.test_version | covered | pass |', text)
-        self.assertIn('test_ghost is not defined in the named file', text)
+        rows = self.text_cells({'Version flag': 'tests/test_tool.py: ToolTests.test_version',
+                                'Unknown flag': 'tests/test_tool.py: ToolTests.test_ghost'},
+                               ['0 uv run --with pytest python -m pytest -q tests/test_tool.py::ToolTests::test_version'])
+        self.assertEqual(rows['Version flag']['verified'], 'pass')
+        self.assertIn('test_ghost is not defined in the named file', rows['Unknown flag']['reason'])
 
     def test_a_cell_that_names_several_tests_needs_a_run_of_each(self):
         (self.repo / 'tests').mkdir()
@@ -2648,20 +2925,13 @@ class MergeTests(MergeBase):
                  ('Note on the first test', 'tests/test_tool.py::test_c (slow); tests/test_tool.py::test_d', 'pass'),
                  ('One unrun', 'tests/test_tool.py: ToolTests.test_a, test_e', 'not-run'),
                  ('One failed', 'tests/test_tool.py::test_c; tests/test_tool.py::test_f', 'fail')]
-        matrix = [{'scenario': name, 'covered_by': cell, 'status': 'covered'} for name, cell, _ in cells]
-        spec = self.change / 'specs/honest/spec.md'
-        spec.write_text(spec.read_text() + ''.join(f'\n#### Scenario: {name}\n- **WHEN** x\n- **THEN** y\n' for name, _, _ in cells))
-        self.write(*self.full('implementation', **{'test-coverage': envelope('test-coverage', 'implementation', matrix=matrix)}))
         runs = ['0 pytest tests/test_tool.py::ToolTests::test_a', '0 pytest tests/test_tool.py::ToolTests::test_b',
                 '0 pytest tests/test_tool.py::test_c', '0 pytest tests/test_tool.py::test_d', '1 pytest tests/test_tool.py::test_f',
                 '0 cargo test -p core cut_at_capacity', '0 cargo test -p core cut_past_capacity',
                 '0 cargo test -p core ids_outside_the_rule']
-        result = self.merge('implementation', runs)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        text = self.review()
-        for name, cell, verified in cells:
-            self.assertIn(f'| {name} | {cell} | covered | {verified} |', text)
-        self.assertIn('no verification run names ToolTests.test_e', text)
+        rows = self.text_cells({name: cell for name, cell, _ in cells}, runs)
+        self.assertEqual({name: row['verified'] for name, row in rows.items()}, {name: verified for name, _, verified in cells})
+        self.assertEqual(rows['One unrun']['reason'], 'no verification run names ToolTests.test_e')
 
     def test_an_outside_lens_that_reports_not_applicable_is_accepted(self):
         # osr-verify is the one lens of the implementation phase, so its not-applicable is refused; a plan reviewer's is
@@ -2696,16 +2966,10 @@ class MergeTests(MergeBase):
         self.assertIn("partial row 'Version flag' failed", text)
 
     def test_a_sibling_test_run_and_a_bare_runner_word_prove_nothing(self):
-        matrix = [{'scenario': 'Version flag', 'covered_by': 'tests/check_tool.py::test_version', 'status': 'covered'},
-                  {'scenario': 'Unknown flag', 'covered_by': 'pytest: tests/check_tool.py::test_unknown', 'status': 'covered'}]
-        self.write(*self.full('implementation', **{'test-coverage': envelope('test-coverage', 'implementation', matrix=matrix)}))
-        runs = ['0 uv run pytest -q tests/check_tool.py::test_other', '0 pytest tests/test_unrelated.py']
-        result = self.merge('implementation', runs)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        text = self.review()
-        self.assertIn('| Version flag | tests/check_tool.py::test_version | covered | not-run |', text)
-        self.assertIn('| Unknown flag | pytest: tests/check_tool.py::test_unknown | covered | not-run |', text)
-        self.assertIn('verdict: approve-with-notes', text)
+        rows = self.text_cells({'Version flag': 'tests/check_tool.py::test_version',
+                                'Unknown flag': 'pytest: tests/check_tool.py::test_unknown'},
+                               ['0 uv run pytest -q tests/check_tool.py::test_other', '0 pytest tests/test_unrelated.py'])
+        self.assertEqual([row['verified'] for row in rows.values()], ['not-run', 'not-run'])
 
     def test_a_merged_row_keeps_every_claim_and_action(self):
         self.write(*self.full(fit=envelope('fit', findings=[finding('fit-1', 'fit', 'should-fix', line=10, action='guard the empty batch'),
@@ -2956,26 +3220,14 @@ class MergeTests(MergeBase):
         self.assertIn('app-1', self.src(rows[0]))
 
     def test_runs_match_each_runner_key(self):
-        matrix = [{'scenario': 'Version flag', 'covered_by': 'tests/test_tool.py::test_version', 'status': 'covered'},
-                  {'scenario': 'Unknown flag', 'covered_by': 'ToolTest.unknownFlag', 'status': 'covered'}]
-        self.write(*self.full('implementation', **{'test-coverage': envelope('test-coverage', 'implementation', matrix=matrix)}))
-        runs = ['0 uv run pytest -q tests/test_tool.py::test_version', '1 ./gradlew test --tests ToolTest.unknownFlag']
-        result = self.merge('implementation', runs)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        text = self.review()
-        self.assertIn('| Version flag | tests/test_tool.py::test_version | covered | pass |', text)
-        self.assertIn('| Unknown flag | ToolTest.unknownFlag | covered | fail |', text)
-        self.assertIn('review > verification-failed', text)
-        self.assertIn('verdict: changes-requested', text)
+        rows = self.text_cells({'Version flag': 'tests/test_tool.py::test_version', 'Unknown flag': 'ToolTest.unknownFlag'},
+                               ['0 uv run pytest -q tests/test_tool.py::test_version', '1 ./gradlew test --tests ToolTest.unknownFlag'])
+        self.assertEqual((rows['Version flag']['verified'], rows['Unknown flag']['verified']), ('pass', 'fail'))
 
     def test_a_suite_file_key_matches_as_a_whole_word(self):
-        matrix = [{'scenario': 'Version flag', 'covered_by': 'version-test.yaml', 'status': 'covered'},
-                  {'scenario': 'Unknown flag', 'covered_by': 'flags-test.yaml', 'status': 'partial'}]
-        self.write(*self.full('implementation', **{'test-coverage': envelope('test-coverage', 'implementation', matrix=matrix)}))
-        self.assertEqual(self.merge('implementation', ['0 helm unittest -f tests/version-test.yaml chart', '0 helm unittest -f tests/notflags-test.yaml chart']).returncode, 0)
-        text = self.review()
-        self.assertIn('| Version flag | version-test.yaml | covered | pass |', text)
-        self.assertIn('| Unknown flag | flags-test.yaml | partial | not-run |', text)
+        rows = self.text_cells({'Version flag': 'version-test.yaml', 'Unknown flag': 'flags-test.yaml'},
+                               ['0 helm unittest -f tests/version-test.yaml chart', '0 helm unittest -f tests/notflags-test.yaml chart'])
+        self.assertEqual((rows['Version flag']['verified'], rows['Unknown flag']['verified']), ('pass', 'not-run'))
 
     def test_every_controller_row_appears(self):
         matrix = [{'scenario': 'Version flag', 'covered_by': 'tests/a.py', 'status': 'covered'},
@@ -3276,7 +3528,14 @@ class RoundsBase(MergeBase):
         return LIB.section(self.review(), f'## {name}')
 
     def table(self, name):
-        return LIB.markdown_table(self.part(name))
+        """The rows of the table NAME, with each `covered by` item cell as the text of its items."""
+        rows = LIB.markdown_table(self.part(name))
+        for row in rows:
+            items = LIB.cell_items(row.get('covered by', ''))
+            if items is not None:
+                row['covered by'] = '; '.join('::'.join(item[key] for key in ('file', 'test', 'task', 'command') if key in item)
+                                              for item in items)
+        return rows
 
     def ids(self):
         return [row[0] for row in self.rows()]
@@ -4525,7 +4784,8 @@ class UnprovedApprovalTests(VerifyBase):
         self.assertRegex(quotes[1], r'^(cd )+c?d? … [0-9a-f]{12}$')
 
     def test_two_long_verification_rows_have_a_row_each(self):
-        matrix = [dict(MATRIX[0], covered_by=f'1.1 ({"x" * 220} {end})') for end in ('first', 'second')] + [MATRIX[1]]
+        matrix = [dict(MATRIX[0], covered_by=[{'file': '1.1'}, {'file': f'{"x" * 220}-{end}'}]) for end in ('first', 'second')]
+        matrix.append(MATRIX[1])
         self.ok(self.round_at(self.a, matrix=matrix, runs=self.FAILED))
         quotes = {self.ledger()[ident]['location'][2] for ident in self.rows_of('verification-failed')}
         self.assertEqual(len(quotes), 2)
@@ -6518,7 +6778,8 @@ class NarrowTests(VerifyBase):
 
     def test_a_file_that_two_requirements_name(self):
         # the second item of the cell of A names the file that the evidence of B cites
-        matrix = [*self.matrix('a', a='tests/test_a.py: ATests.test_a; src/b.py: check_b'), *self.matrix('bcde')]
+        both = [{'file': 'tests/test_a.py', 'test': 'ATests.test_a'}, {'file': 'src/b.py', 'test': 'check_b'}]
+        matrix = [*self.matrix('a', a=both), *self.matrix('bcde')]
         self.approve(matrix=matrix, runs=(self.ALL, *self.runs(), '0 src/b.py: check_b'))
         self.assert_narrow(self.late('src/b.py'), 'ab', 'src/b.py')
 
@@ -6761,13 +7022,35 @@ class NarrowTests(VerifyBase):
         row = self.scenario('Does A')
         self.assertEqual((row['status'], row['covered by'], row['added']), ('missing', '', '2'))
 
+    def test_a_kept_text_row_of_an_older_review(self):
+        self.approve()
+        record = self.change / 'review.md'
+        old = 'tests/test_a.py: ATests.test_a'
+        text = record.read_text()
+        cell = MERGE_MODULE.items_cell([{'file': 'tests/test_a.py', 'test': 'ATests.test_a'}], {})
+        self.assertIn(cell, text)
+        record.write_text(text.replace(cell, old))
+        self.commit()
+        head = self.late('tests/test_b.py')
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(head, 'b')).stdout)
+        self.assertIn(f'| Does A | {old} | covered | pass | 1 |', record.read_text())
+
+    def test_a_changed_test_file_with_a_name_outside_ascii(self):
+        name = 'tests/test_\u00e9.py'
+        (self.repo / name).write_text('class ATests:\n    def test_a(self):\n        assert True\n')
+        self.a = self.commit()
+        matrix = [*self.matrix('a', a=[{'file': name, 'test': 'ATests.test_a'}]), *self.matrix('bcde')]
+        runs = (self.ALL, *self.runs(), f'0 run {name}::ATests::test_a')
+        self.approve(matrix=matrix, runs=runs)
+        self.assert_narrow(self.late(name), 'a', name)
+
     def test_a_matrix_row_outside_the_round(self):
         self.approve()
         extra = self.matrix('a', a='tests/test_b.py: BTests.test_b')
         result = self.ok(self.merge_at(self.late('src/b.py'), 'b', matrix=[*self.matrix('b'), *extra]))
         self.assertIn("ignored: the matrix row of 'Does A', because no requirement of this narrow round has that scenario", result.stdout)
         row = self.scenario('Does A')
-        self.assertEqual((row['covered by'], row['added']), ('tests/test_a.py: ATests.test_a', '1'))
+        self.assertEqual((row['covered by'], row['added']), ('tests/test_a.py::ATests.test_a', '1'))
 
     def test_a_grade_outside_the_round_is_refused(self):
         self.approve()

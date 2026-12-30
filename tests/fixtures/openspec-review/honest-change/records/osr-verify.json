@@ -125,13 +125,13 @@
  "matrix": [
   {
    "scenario": "Version flag",
-   "covered_by": "tests/check_tool.py: test_version_flag",
+   "covered_by": [{"file": "tests/check_tool.py", "test": "test_version_flag"}],
    "status": "partial",
    "verified": "pass"
   },
   {
    "scenario": "Unknown flag",
-   "covered_by": "tests/check_tool.py: test_unknown_flag",
+   "covered_by": [{"file": "tests/check_tool.py", "test": "test_unknown_flag"}],
    "status": "partial",
    "verified": "pass"
   }

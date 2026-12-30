@@ -184,7 +184,19 @@
       "additionalProperties": false,
       "properties": {
         "scenario": {"type": "string", "minLength": 1},
-        "covered_by": {"type": "string"},
+        "covered_by": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "file": {"type": "string", "minLength": 1},
+              "test": {"type": "string", "minLength": 1},
+              "run": {"type": "integer", "minimum": 1},
+              "task": {"type": "string", "minLength": 1}
+            }
+          }
+        },
         "status": {"enum": ["covered", "partial", "missing", "post-merge"]},
         "verified": {"$ref": "#/$defs/verified"},
         "reason": {"type": "string"}

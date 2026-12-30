@@ -182,14 +182,25 @@ A matrix row has exactly the keys `scenario`, `covered_by` and `status`, and a `
 
 | phase | `covered_by` | `status` is `covered` when | `status` is `partial` when | `status` is `missing` when |
 |---|---|---|---|---|
-| implementation | `<path>: <method or case>` | the assertion checks the THEN condition | the test runs the `WHEN` step and asserts something weaker than the `THEN` step | no test touches the behavior |
+| implementation | the items of the tests and runs that prove it | the assertion checks the THEN condition | the test runs the `WHEN` step and asserts something weaker than the `THEN` step | no test touches the behavior |
 
 A scenario is not covered because a test has its name. A scenario about
 model-driven behavior (what an agent reports, what the controller writes)
 has no unit test. If a recorded run on a fixture proves it, grade it
 `partial`. If no record exists, grade it `missing`.
 
-A scenario that only a proof task can prove has the status `post-merge`, and its `covered_by` is the number of that task.
+A scenario that only a proof task can prove has the status `post-merge`, and its `covered_by` is `[{"task": "<number of that task>"}]`.
+
+`covered_by` is a list, and each item names one test or one run. A `missing` row holds `[]`.
+
+| item | use it for |
+|---|---|
+| `{"file": "tests/test_cli.py", "test": "CliTests::test_flag"}` | one test. `file` is its path from the repository root, and `test` is its name alone, as the runner spells it |
+| `{"file": "tests/smoke.sh"}` | a suite that a run takes as a whole file, with no test name |
+| `{"run": 9}` | a recorded run that no test name stands for. The number is its line in `verification-runs.txt`, counted from 1 |
+| `{"task": "5.1"}` | the proof task of a `post-merge` row, as the one item of that row |
+
+Write one item for each test. Put no list of tests, no `and`, no note and no run number into `test`; a note goes into `reason`. For a case of a parametrized test, write `test_flag[missing]`, one item for each case. When you do not know the id of a case, write the bare function, `test_flag`, and never compose an id. A bare name is proved only by a run of the whole function.
 
 A complete example:
 

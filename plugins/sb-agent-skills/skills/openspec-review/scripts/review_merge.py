@@ -140,14 +140,12 @@ sys.path.insert(0, str(HERE))
 from openspec_review_lib import (  # noqa: E402
     CLOSED_DISPOSITIONS, DISPOSITIONS, OVERRIDE, TRIAGE_CLOSED, SUITE_REVIEW, artifact_text, cell, change_dir_rows, change_files, changed_text, current_base, default_branch, diff_names, delta_requirement_blocks, delta_requirements, delta_scenarios, dispositions_of, envelope_batch, verify_batches, VerifyBatch, findings_table,
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
-    NOT_GRADED, REQUIREMENT_COLUMNS, requirement_table, PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
+    NOT_GRADED, REQUIREMENT_COLUMNS, requirement_table, PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, TEST_FILE, TEST_NAME, SOURCE_SUFFIXES, cell_items, run_lines, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
     scope_words, shown, task_verify_commands, uncommitted, verify_run, strict_loads, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
 )
 
 LOW_CONFIDENCE = 0.7
 QUOTE_CHARS = 200  # the longest quote of a controller row, as of an envelope
-TEST_NAME = re.compile(r'\btest_\w+')
-TEST_FILE = re.compile(r'(\S+\.(?:py|go|ts|js|kt|java|rb|sh|bats))\b')
 ACTION_SEVERITIES = ('blocker', 'should-fix', 'suggestion')  # a row the author triages before the next round
 PLAIN_CONSEQUENCE = 'unmet-requirement'  # a controller row's, and a raised row's when no finding or ledger row gives one
 REASON_MIN = 10
@@ -523,10 +521,9 @@ def carried_runs(text: str | None) -> list[tuple[int, str, str]]:
 def live_runs(old: list[tuple[int, str]], matrix: list[dict], commands: set[str]) -> list[tuple[int, str]]:
     """The live runs of OLD: each passed run, and each failed run whose command is one of COMMANDS, the
     `Verify with` commands of tasks.md, or that names the test of a row of MATRIX as verify_rows() matches it."""
-    groups = [keys for row in matrix for keys in run_key_groups(row.get('covered_by', ''))]
     return [(code, command) for code, command in old
             if code == 0 or ' '.join(command.split()) in commands
-            or any(run_matches(command, key) for keys in groups for key in keys)]
+            or any(names_run(row.get('covered_by', ''), (code, command)) for row in matrix)]
 
 
 def refuse_lost_runs(leaving: list[tuple[int, str]], new: list[tuple[int, str]], matrix: list[dict],
@@ -644,7 +641,7 @@ def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowS
         if top != '.' and not path.startswith(f'{top}/'):
             return set()
         cited = path if top == '.' else path.removeprefix(f'{top}/')
-        tested = {row['scenario'] for row in matrix if names_path(row['covered_by'], cited)}
+        tested = {row['scenario'] for row in matrix if names_path(cell_text(row['covered_by']), cited)}
         return {block.name for block in blocks if not tested.isdisjoint(block.scenarios) or names_path(places.get(block.name, ''), cited)}
 
     moved = [path for path in moved if path not in changed and not path.startswith(folder)]
@@ -860,14 +857,17 @@ def read_runs(path: Path | None, secrets: bool = True) -> list[tuple[int, str]]:
         return []
     if not path.is_file():
         raise Refusal(f'--runs file missing: {path}')
+    return [(code, command) for _, code, command in numbered_runs(path, secrets)]
+
+
+def numbered_runs(path: Path, secrets: bool = True) -> list[tuple[int, int, str]]:
+    """(line number, exit code, command) of each run of PATH, with the filter of read_runs()."""
     runs = []
-    for number, line in enumerate(path.read_text().splitlines(), 1):
-        if not line.strip():
-            continue
-        code, _, command = line.strip().partition(' ')
+    for number, line in run_lines(path.read_text()):
+        code, _, command = line.partition(' ')
         if not (code.isascii() and code.isdigit()) or not command.strip():
-            raise Refusal(f'--runs line {number} is not "<exit code> <command>": {line.strip()[:80]!r}')
-        runs.append((int(code), filtered(command.strip()) if secrets else command.strip()))
+            raise Refusal(f'--runs line {number} is not "<exit code> <command>": {line[:80]!r}')
+        runs.append((number, int(code), filtered(command.strip()) if secrets else command.strip()))
     return runs
 
 
@@ -910,6 +910,85 @@ def run_key_groups(covered_by: str) -> list[list[str]]:
     return groups
 
 
+HIDDEN_LABEL = 'a hidden command'
+HIDDEN_REASON = 'the secret filter hides the command of a run item, so no run can prove it: name a test instead'
+
+
+def items_cell(items: list[dict], commands: dict[int, str]) -> str:
+    """The cell of the items of an envelope row: compact JSON, with the command of COMMANDS in place of a run number,
+    or '' for no item. A number with no line stays, and no run proves it."""
+    stored = [{'command': commands[item['run']]} if item.get('run') in commands else item for item in items]
+    return json.dumps(stored, sort_keys=True, separators=(',', ':')) if stored else ''
+
+
+def cell_text(cell: str) -> str:
+    """What a `covered by` cell names, to search for a path in: the decoded values of its items, or the text cell."""
+    items = cell_items(cell)
+    return cell if items is None else ' '.join(str(value) for item in items for value in item.values())
+
+
+def same_file(named: str, file: str) -> bool:
+    """Whether the path NAMED of a command and FILE of an item can be one file: one ends with the whole other."""
+    a, b = (f'/{path.removeprefix("./")}' for path in (named, file))
+    return a.endswith(b) or b.endswith(a)
+
+
+# A passed run proves a name only where the name ends: at the end of the command, a space, a quote or a `)`, each also after
+# the `$` of a pattern. Each runner has its own characters for a part of a test, so this lists what may follow.
+NAME_END = r'(?=(?:\\?\$)?(?:[\s\'")]|$))'
+# A failed run is read loosely: `Class.method` names the class, and `test_a.py` does not name `test_a`.
+NAMED_END = rf'(?![\w-])(?!\.(?:{SOURCE_SUFFIXES})\b)'
+
+
+def proves_test(command: str, spellings: set[str], param: str, file: str) -> bool:
+    """Whether COMMAND runs the whole test or case: the name, or the case itself, ends where NAME_END allows and stands
+    in no open `[`. A `<file>::` id that holds the name must be an id of FILE with the name as its whole part after the
+    file."""
+    keys = [re.escape(name) for name in spellings] + [re.escape(name + param) for name in spellings if param]
+    for key in keys:
+        for found in re.finditer(r'(?<![\w.-])' + key + NAME_END, command):
+            head = command[:found.start()]
+            if head.count('[') > head.count(']'):  # inside the case id of another test
+                continue
+            before = head.split()
+            token = '' if not before or command[found.start() - 1].isspace() else before[-1]
+            named = token.split('::', 1)[0].strip('\'"') if '::' in token else ''
+            if not TEST_FILE.fullmatch(named):
+                return True
+            if same_file(named, file) and token.split('::', 1)[1] == '':
+                return True
+    return False
+
+
+def item_runs(item: dict, runs: list[tuple[int, str]]) -> tuple[str, set[int], set[int]]:
+    """(label, the runs that name ITEM, the runs that run all of it). A failed run of the first set fails the row, and
+    the item is proved only by a run of the second."""
+    if 'command' in item:
+        same = {i for i, (_, command) in enumerate(runs) if command == item['command']}
+        if item['command'] == load_module('suite_review', SUITE_REVIEW).DROPPED:  # two hidden commands read the same, so a pass proves nothing
+            return HIDDEN_LABEL, {i for i in same if runs[i][0] != 0}, set()
+        return item['command'], same, same
+    if 'file' not in item:
+        return f'run {item.get("run")} (no line of the runs file)', set(), set()
+    file = item['file']
+    if 'test' not in item:
+        named = {i for i, (_, command) in enumerate(runs) if run_matches(command, file)}
+        return file, named, {i for i in named if re.search(r'(?<![\w.-])' + re.escape(file) + r'(?![\w.:\[-])', runs[i][1])}
+    bare, bracket, rest = item['test'].partition('[')
+    spellings = {bare} if '/' in bare else {bare, bare.replace('.', '::'), bare.replace('::', '.')}
+    named = {i for i, (_, command) in enumerate(runs)
+             if any(re.search(r'(?<![\w-])' + re.escape(name) + NAMED_END, command) for name in spellings)}
+    return item['test'], named, {i for i in named if proves_test(runs[i][1], spellings, bracket + rest, file)}
+
+
+def names_run(cell: str, run: tuple[int, str]) -> bool:
+    """Whether a test or a command of CELL names RUN, a failed run."""
+    items = cell_items(cell)
+    if items is None:
+        return any(run_matches(run[1], key) for keys in run_key_groups(cell) for key in keys)
+    return any(item_runs(item, [run])[1] for item in items)
+
+
 def run_matches(command: str, key: str) -> bool:
     # A key is a whole word: no letter, digit, dot or dash touches it. A path separator or a colon before it is
     # fine, so a suite file name matches inside a longer path and `Class.method` matches pytest's `Class::method`.
@@ -921,13 +1000,18 @@ def run_matches(command: str, key: str) -> bool:
 
 def missing_test(covered_by: str, repo_root: Path) -> str | None:
     """A `test_*` name in `covered_by` that the named file, when it exists under the repository, does not define.
-    Each `;` item is checked against its own file."""
-    for item in covered_by.split(';'):
-        file = TEST_FILE.search(item)
-        if not file or not (repo_root / file.group(1)).is_file():
+    Each item, or each `;` part of a text cell, is checked against its own file."""
+    items = cell_items(covered_by)
+    if items is None:
+        parts = [(found[1], part[found.end():]) for part in covered_by.split(';') if (found := TEST_FILE.search(part))]
+    else:  # the brackets of a case hold parameter values, and no function name
+        parts = [(item['file'], item['test'].partition('[')[0]) for item in items
+                 if 'test' in item and item['file'].endswith(('.py', '.rb'))]  # only there does `def` define a test
+    for file, named in parts:
+        if not (repo_root / file).is_file():
             continue
-        text = (repo_root / file.group(1)).read_text(errors='replace')
-        names = TEST_NAME.findall(item[file.end():])  # after the file: its own stem is not a test name
+        text = (repo_root / file).read_text(errors='replace')
+        names = TEST_NAME.findall(named)  # after the file: its own stem is not a test name
         absent = next((name for name in names if not re.search(r'\bdef\s+' + re.escape(name) + r'\b', text)), None)
         if absent:
             return absent
@@ -945,7 +1029,24 @@ def verify_rows(matrix: list[dict], runs: list[tuple[int, str]], phase: str, rep
         absent = missing_test(row.get('covered_by', ''), repo_root)
         if absent:  # a runner that collects no test exits 0, so the name is checked here
             row['verified'] = 'not-run'
-            row['reason'] = f'{absent} is not defined in the named file'
+            said = f'{absent} is not defined in the named file'
+            row['reason'] = '; '.join(filter(None, (said, row.get('reason') if cell_items(row['covered_by']) else None)))
+            continue
+        items = cell_items(row.get('covered_by', ''))
+        if items is not None:
+            found = [item_runs(item, runs) for item in items]
+            hits = {i for _, named, _ in found for i in named}
+            unrun = [label for label, _, proved in found if not any(runs[i][0] == 0 for i in proved)]
+            if any(runs[i][0] != 0 for i in hits):
+                row['verified'] = 'fail'
+                matched.update(hits)
+            elif unrun:
+                row['verified'] = 'not-run'  # the reason of the merge first: a note of the agent must not hide it
+                said = [HIDDEN_REASON if label == HIDDEN_LABEL else f'no verification run proves {label}' for label in unrun]
+                row['reason'] = '; '.join(filter(None, (*said, row.get('reason'))))
+            else:
+                row['verified'] = 'pass'
+                matched.update(hits)
             continue
         groups = run_key_groups(row.get('covered_by', ''))
         named = [[i for i, (_, command) in enumerate(runs) if any(run_matches(command, key) for key in keys)] for keys in groups]
@@ -990,7 +1091,10 @@ def unproven_rows(matrix: list[dict], change_root: Path) -> list[dict]:
     found = []
     for row in matrix:
         holders = {block.name for block in blocks if row['scenario'] in block.scenarios}
-        if row['status'] == 'post-merge' and not (holders and holders <= covered.get(row.get('covered_by', '').strip(), set())):
+        cell = row.get('covered_by', '').strip()
+        items = cell_items(cell)
+        task = cell if items is None else items[0].get('task', '') if len(items) == 1 else ''
+        if row['status'] == 'post-merge' and not (holders and holders <= covered.get(task, set())):
             found.append(row)
     return found
 
@@ -1662,6 +1766,8 @@ def merge(args) -> int:
         rows_of_round = []  # the plan phase keeps no coverage matrix: spec_check.py maps each scenario to a task
     else:
         verify = envelopes[VERIFY_LENS]
+        commands_by_line = {number: command for number, _, command in numbered_runs(Path(args.runs))}
+        verify['matrix'] = [dict(row, covered_by=items_cell(row['covered_by'], commands_by_line)) for row in verify['matrix']]
         if plan.kind == NARROW:
             refuse_missing_runs(change_root, read_runs(Path(args.runs), secrets=False))
             rows_of_round, _, _, outside = retry_matrix(text, verify, change_root, plan)
