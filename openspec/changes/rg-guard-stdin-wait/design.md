@@ -15,14 +15,22 @@ Code does not document this. The patterns that match each probe are
 
 ## Decisions
 
-- **D1: Deny only where the input stays open.** The other choice was to deny each search with no path that
-  nothing pipes or redirects into. On 4,200 commands with `rg` from local sessions it denied 193 more
-  commands, and 182 of them had `/dev/null` and showed no hang. This rule denied 12 more, with the same
-  9 commands that hung.
-- **D2: A new module, `rg_stdin.py`.** `rg_hooklib.py` also serves the archive gate, and its stage splitter
-  does not know comments, here-documents or compound commands. The new reader uses only `command_start`.
-- **D3: Report only a top-level simple command.** Whether something feeds a group or a loop depends on the
-  whole construct, so the reader leaves it.
+### D1: Deny only where the input stays open
+
+The other choice was to deny each search with no path that
+nothing pipes or redirects into. On 4,200 commands with `rg` from local sessions it denied 193 more
+commands, and 182 of them had `/dev/null` and showed no hang. This rule denied 12 more, with the same
+9 commands that hung.
+
+### D2: A new module, `rg_stdin.py`
+
+`rg_hooklib.py` also serves the archive gate, and its stage splitter
+does not know comments, here-documents or compound commands. The new reader uses only `command_start`.
+
+### D3: Report only a top-level simple command
+
+Whether something feeds a group or a loop depends on the
+whole construct, so the reader leaves it.
 
 ## Degraded behavior
 
