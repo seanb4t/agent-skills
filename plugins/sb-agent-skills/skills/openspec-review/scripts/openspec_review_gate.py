@@ -324,7 +324,7 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
     With MARKING, each shell expansion is marked first, so a word or a path that holds one is unreadable."""
     targets = []
     current = Path(cwd)
-    text, substitutions = strip_heredocs(command), []
+    text, substitutions, unread = strip_heredocs(command), [], None
     if marking:
         text, substitutions = mark_expansions(text)
     for stage in shell_stages(text):
@@ -332,6 +332,8 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
             if found in stage:
                 targets.extend(archive_targets(body, current, marking))
         tokens, stage_dir = command_tokens(stage, current)
+        if marking:  # the first unreadable directory of any stage, for the heredoc bodies below
+            unread = unread or next((d for d in (current, stage_dir) if hooklib().unreadable(str(d))), None)
         if not tokens:
             continue
         name = Path(tokens[0]).name
@@ -381,9 +383,8 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
                 targets.append({'form': 'mv', 'change': None, 'help': False, 'cwd': stage_dir,
                                 'source': resolve_dir(stage_dir, source), 'target': resolve_dir(stage_dir, destination)})
     for body in shell_heredoc_bodies(command):
-        # the body is not tied to its stage here: an unreadable directory anywhere before it counts
-        moved = marking and hooklib().unreadable(str(current))
-        targets.extend(archive_targets(body, current if moved else cwd, marking))
+        # the body is not tied to its stage here: an unreadable directory of any stage counts
+        targets.extend(archive_targets(body, unread or cwd, marking))
     return targets
 
 

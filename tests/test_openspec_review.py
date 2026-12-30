@@ -8882,7 +8882,9 @@ class GateTests(unittest.TestCase):
     def test_a_heredoc_script_runs_in_an_unreadable_directory(self):
         self.write_review()
         for command in ('cd "$W" && bash <<\'EOF\'\nopenspec archive alpha\nEOF\n',
-                        'cd "$W"\nbash <<EOF\nopenspec archive alpha\nEOF\n'):
+                        'cd "$W"\nbash <<EOF\nopenspec archive alpha\nEOF\n',
+                        f'cd "$W"\nbash <<EOF\nopenspec archive alpha\nEOF\ncd {self.repo}',
+                        'env -C "$W" bash <<EOF\nopenspec archive alpha\nEOF\n'):
             with self.subTest(command):
                 self.reads_as(command, '$W', 'directory')
 
