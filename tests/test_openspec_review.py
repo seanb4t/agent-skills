@@ -7225,6 +7225,23 @@ class NarrowTests(VerifyBase):
         self.assertEqual(self.plan(head), 'round 3: retry (a rerun of round 3)')
         self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
 
+    def test_a_fix_that_restores_the_approved_text_is_a_small_retry(self):
+        self.blocked()
+        self.assertIn('if the fix edits only unnamed documentation pages', self.ok(self.cli('decide', '--change-root', str(self.change))).stdout)
+        self.lines(self.PAGE)  # the text that the pass approved
+        head = self.commit()
+        self.ok(self.triage('R-1', 'fixed', '--evidence', head))
+        self.assertEqual(self.plan(head), 'round 3: retry (retry 1 of 2: osr-verify reads the changed documents)')
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+        self.ok(self.merge_at(head, ''))
+        self.assertEqual(self.plan(head), 'round 3: retry (a rerun of round 3)')
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+
+    def test_a_partial_verify_needs_a_round(self):
+        self.ok(self.merge_at(self.a, 'abcde', status='partial', gaps=['a task is not read']))
+        head = self.commit()
+        self.assert_pass(head, 'no reviewed file changed')
+
     def test_a_third_small_fix_is_refused(self):
         self.blocked()
         note = finding('ver-1', 'verify', 'blocker', path=self.PAGE, line=1, quote='line 0')

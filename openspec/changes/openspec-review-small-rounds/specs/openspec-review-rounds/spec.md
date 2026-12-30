@@ -64,7 +64,7 @@ IF a round whose prompts hold an `unnamed files:` line has `verify` report `part
 - **THEN** no `ctl-lens` row is open, and the verdict is `approve`
 
 ### Requirement: A rerun and a retry after a narrow round read its documents again
-WHEN a round is a rerun of a narrow round, or a retry of a run that a narrow round began, each verify prompt SHALL hold an `unnamed files:` line with each document of the change, outside the change directory, that differs between the head of the round before that narrow round and the head.
+WHEN a round is a rerun of a narrow round, or a retry of a run that a narrow round began, each verify prompt SHALL hold an `unnamed files:` line with each document of the change, outside the change directory, that differs between the head of the round before that narrow round and the head, or the head of a round of that run.
 
 #### Scenario: A retry after a partial narrow round
 - **WHEN** a narrow round with one graded requirement and one unnamed page got a `partial` envelope, a commit follows, and the retry reports `ok`

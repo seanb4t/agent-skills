@@ -1959,7 +1959,8 @@ def plan_skipped(rounds: list[dict]) -> bool:
 
 def read_again(plan, rounds: list[dict], args, change_root: Path, repo_root: Path, text: str | None):
     """PLAN with the documentation pages that a rerun or a retry after a narrow round reads again: each one that differs
-    between the head of the round before that narrow round and this head. A retry with nothing to grade stays a retry
+    between the head of the round before that narrow round and this head or the head of a round of that run, so that a
+    page whose text a later commit restores is read too. A retry with nothing to grade stays a retry
     when a narrow round began its run and only such pages changed, and else it is a pass."""
     nothing = plan.kind == RETRY and not failed_requirements(text, plan)
     earlier = [row for row in rounds if row['phase'] == 'implementation' and row['round'] < plan.number]
@@ -1972,8 +1973,12 @@ def read_again(plan, rounds: list[dict], args, change_root: Path, repo_root: Pat
         if commit is None:
             return dataclasses.replace(plan, kind=PASS, attempt=1,
                                        reason='the head of the round before the narrow round is no commit of this repository')
+        heads = [resolve_commit(repo_root, row['head']) for row in run]
+        if None in heads:
+            return dataclasses.replace(plan, kind=PASS, attempt=1, reason='the head of an earlier round is no commit of this repository')
         try:
-            found = documents(repo_root, change_root, args.head, diff_names(repo_root, commit, args.head))
+            changed = {path for head in [*heads, args.head] for path in diff_names(repo_root, commit, head)}
+            found = documents(repo_root, change_root, args.head, sorted(changed))
         except ValueError as error:
             return dataclasses.replace(plan, kind=PASS, attempt=1, reason=f'git cannot list the changed pages: {error}')
         pages = tuple(map(shown, found))
@@ -2292,6 +2297,7 @@ def decide(args) -> int:
         print(f"{row['id']} {row['severity']} {row.get('consequence') or '-'}: {action} ({rule})")
     fixes = [row['id'] for row in rows if row['severity'] == 'blocker']
     plan_phase = read_frontmatter(text).get('phase') == 'plan'
+    run = [] if plan_phase else verify_run([row for row in round_lines(text) if row['phase'] == 'implementation'])
     if plan_phase:
         what = 'spec_check.py alone, after the fix of '
     else:
@@ -2299,7 +2305,13 @@ def decide(args) -> int:
             unmet = any(row['grade'] != 'MET' for row in requirement_table(text))
         except ValueError as error:
             raise Refusal(f'review.md: the Requirements table does not parse: {error}') from None
-        what = ('a retry of osr-verify' if unmet else 'a verify pass, since no requirement is below MET') + ', after the fix of '
+        if unmet:
+            what = 'a retry of osr-verify'
+        elif run and run[0]['kind'] == NARROW:
+            what = 'a retry of osr-verify if the fix edits only unnamed documentation pages, else a verify pass'
+        else:
+            what = 'a verify pass, since no requirement is below MET'
+        what += ', after the fix of '
     print(f"new pass: {what + ', '.join(fixes) if fixes else 'no, no open blocker'}")
     return 0
 
