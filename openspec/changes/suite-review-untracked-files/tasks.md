@@ -11,4 +11,4 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Run every check, and make sure that it passes. Verify with `mise run check`. Covers: none
+- [x] 3.1 Run every check, and make sure that it passes. Verify with `mise run check`. Covers: none
