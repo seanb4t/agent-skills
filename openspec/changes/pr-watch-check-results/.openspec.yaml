@@ -1,0 +1,7 @@
+schema: spec-driven-reviewed
+created: 2026-12-29
+goal: |
+  make pr-watch report check results correctly (#88, #122, #124).
+  #88: pr_watch.py prints nothing when all checks of the head commit pass.
+  #122: it stops at merged while a check still runs, so nobody hears about a later failure.
+  #124: it reports a run that GitHub cancelled as check-failed.
