@@ -8843,6 +8843,8 @@ class GateTests(unittest.TestCase):
         self.write_review()
         for command, word in (('mv "$S" openspec/changes/archive/x', '$S'), ('mv "$S" openspec/changes/archive/', '$S'),
                               ('mv "$S" openspec/changes/archive', '$S'), ('mv -t openspec/changes/archive "$S"', '$S'),
+                              ('mv -vt openspec/changes/archive "$S"', '$S'), ('mv -topenspec/changes/archive "$S"', '$S'),
+                              ('mv -ftopenspec/changes/archive "$S"', '$S'),
                               ('mv openspec/changes/alpha "$D"', '$D'),
                               ('mv openspec/changes/alpha openspec/changes/archive/$(date +%F)-alpha', '$(date +%F)')):
             with self.subTest(command):
@@ -8884,7 +8886,8 @@ class GateTests(unittest.TestCase):
         for command in ('cd "$W" && bash <<\'EOF\'\nopenspec archive alpha\nEOF\n',
                         'cd "$W"\nbash <<EOF\nopenspec archive alpha\nEOF\n',
                         f'cd "$W"\nbash <<EOF\nopenspec archive alpha\nEOF\ncd {self.repo}',
-                        'env -C "$W" bash <<EOF\nopenspec archive alpha\nEOF\n'):
+                        'env -C "$W" bash <<EOF\nopenspec archive alpha\nEOF\n',
+                        'cd "$W"; bash<<EOF\nopenspec archive alpha\nEOF\n'):
             with self.subTest(command):
                 self.reads_as(command, '$W', 'directory')
 

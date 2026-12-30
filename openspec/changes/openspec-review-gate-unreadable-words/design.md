@@ -77,6 +77,7 @@ The gate calls no engram, codegraph or GitHub, so nothing changes when one is un
 - `\$` in a double-quoted `-c` script: the gate reads it as literal text, and the inner shell expands it.
 - A brace list that starts above `changes/`, such as `openspec/{changes/a,changes/archive/a}`: the word names no change directory.
 - A heredoc script after a literal `cd`: the gate reads it in the session directory, as before this change.
-- `mv -vt <dir>` and `mv -t<dir>`: the gate has never read `-t` inside a cluster or with its value attached, also with literal words.
+- `mv -vt <dir>` and `mv -t<dir>` with literal words only: the old decision has never read these forms. The second reading reads them.
+- A heredoc that the gate does not take as a script: inside `$(...)` on the line that opens it, or after a here-string on the same line. The gate passes both today with no variable at all.
 - `popd`: the gate does not follow the directory stack, today and after the change.
 - A variable that holds a whole command, such as `eval "$C"`: the gate does not read it.

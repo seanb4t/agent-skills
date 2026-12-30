@@ -285,6 +285,15 @@ def shell_script(tokens: list[str]) -> str | None:
     return rest[0] if seen_c and rest else None
 
 
+def feeds_shell(line: str) -> bool:
+    """True when LINE opens a heredoc, not a here-string, that feeds a shell interpreter."""
+    match = HEREDOC.search(line)
+    if not match or line[match.start() - 1:match.start()] == '<':
+        return False
+    head = line[:match.start()].split('|')[-1].split('&&')[-1].split(';')[-1]
+    return any(Path(word).name in SHELLS for word in tokens_of(head))
+
+
 def shell_heredoc_bodies(command: str) -> list[str]:
     """The bodies of heredocs that feed a shell interpreter: those bodies are commands, not data."""
     bodies, lines, i = [], command.split('\n'), 0
@@ -294,16 +303,14 @@ def shell_heredoc_bodies(command: str) -> list[str]:
         i += 1
         if not match or line[match.start() - 1:match.start()] == '<':
             continue
-        head = line[:match.start()].split('|')[-1].split('&&')[-1].split(';')[-1]
-        words = tokens_of(head)
-        feeds_shell = any(Path(w).name in SHELLS for w in words)
+        feeds = feeds_shell(line)
         term, dash = match.group(2), match.group(0).startswith('<<-')
         body = []
         while i < len(lines) and (lines[i].lstrip('\t') if dash else lines[i]) != term:
             body.append(lines[i])
             i += 1
         i += 1
-        if feeds_shell:
+        if feeds:
             bodies.append('\n'.join(body))
     return bodies
 
@@ -324,7 +331,8 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
     With MARKING, each shell expansion is marked first, so a word or a path that holds one is unreadable."""
     targets = []
     current = Path(cwd)
-    text, substitutions, fed = strip_heredocs(command), [], []  # fed: the directory of each stage a heredoc feeds
+    text, substitutions = strip_heredocs(command), []
+    fed, unread = [], None  # the directory of each stage that a heredoc feeds, and the first unreadable one of any stage
     if marking:
         text, substitutions = mark_expansions(text)
     for stage in shell_stages(text):
@@ -332,8 +340,10 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
             if found in stage:
                 targets.extend(archive_targets(body, current, marking))
         tokens, stage_dir = command_tokens(stage, current)
-        if marking and HEREDOC.search(stage) and any(Path(word).name in SHELLS for word in tokens_of(stage)):
-            fed.append(stage_dir if hooklib().unreadable(str(stage_dir)) else None)
+        if marking:
+            unread = unread or next((d for d in (current, stage_dir) if hooklib().unreadable(str(d))), None)
+            if feeds_shell(stage):
+                fed.append(stage_dir if hooklib().unreadable(str(stage_dir)) else None)
         if not tokens:
             continue
         name = Path(tokens[0]).name
@@ -365,7 +375,9 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
             rest = tokens[1:]
             while rest:
                 token = rest.pop(0)
-                if token in ('-t', '--target-directory') and rest:
+                if marking and (cluster := re.match(r'-[A-Za-z]*?t(.*)', token)):  # -vt <dir>, -t<dir>
+                    target_dir = cluster.group(1) or (rest.pop(0) if rest else None)
+                elif token in ('-t', '--target-directory') and rest:
                     target_dir = rest.pop(0)
                 elif token.startswith('--target-directory='):
                     target_dir = token.split('=', 1)[1]
@@ -383,8 +395,8 @@ def archive_targets(command: str, cwd: Path, marking: bool = False) -> list[dict
                 targets.append({'form': 'mv', 'change': None, 'help': False, 'cwd': stage_dir,
                                 'source': resolve_dir(stage_dir, source), 'target': resolve_dir(stage_dir, destination)})
     bodies = shell_heredoc_bodies(command)
-    if len(fed) != len(bodies):  # the two readers disagree on which body is whose: any unreadable one counts
-        fed = [next(filter(None, fed), None)] * len(bodies)
+    if len(fed) != len(bodies):  # the two readers disagree on which body is whose: any unreadable directory counts
+        fed = [unread] * len(bodies)
     for body, moved in zip(bodies, fed or [None] * len(bodies)):
         targets.extend(archive_targets(body, moved or cwd, marking))
     return targets
