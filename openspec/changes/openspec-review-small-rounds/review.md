@@ -1,10 +1,10 @@
 ---
 verdict: changes-requested
 phase: implementation
-reviewed_at: 2026-12-30T02:50:53+00:00
-head: aa3ccc041e96b002987b1d2442cbf73c8f6111a8
-round: 3
-next_id: 23
+reviewed_at: 2026-12-30T03:42:29+00:00
+head: 3c20a76aadd69fc3bce471616e626d1ca4ba7358
+round: 4
+next_id: 25
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,10 +19,8 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-19 | verify | blocker | in-change | A small fix that takes the late edit of an unnamed page back gets a full pass, not a retry. Say a pass approved, a commit edits docs/guide.md, the narrow round ends with a blocker in the page, and the fix commit restores the approved text. The only file that changed since the latest round is the unnamed page, so the round must stay a retry. But read_again() takes the pages from the diff between the head before the narrow round and this head. That diff no longer holds the page, so pages is empty, narrow_scope() is never asked, and the plan becomes a pass over each requirement. | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1980 — "if nothing and pages and plan.replaced is None:" | In read_again(), decide the small retry from narrow_scope() alone when a narrow round began the run, as D6 says, and put scope.unnamed together with the pages of the diff into plan.unnamed. Keep a rerun of that retry a retry too, although its own diff is empty. Add a test whose fix commit restores the approved text of the page. |  |  | unmet-requirement |
-| R-21 | verify | blocker | in-change | the requirement 'No round is needed when nothing changed' is PARTIAL: The code holds, but the scenario 'A partial verify' has no test. With the condition lenses.get(VERIFY_LENS) == 'ok' removed, each test still passes: the only partial round with no changed file, in test_no_changed_file, leaves E ungraded, so the grade condition gives the pass. Add a test that merges all five grades with status partial, commits only review.md, and expects a pass. | review > requirement — "No round is needed when nothing changed" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-22 | verify | blocker | in-change | the requirement 'A small fix after a narrow round is a retry' is PARTIAL: The three scenarios hold and have tests, but the code breaks the sentence 'the files that changed since the latest round are unnamed documents only, THEN the round SHALL stay a `retry` that grades no requirement, and not a pass'. Input: the fix commit restores the approved text of the unnamed page. The page is then absent from the diff since the head before the narrow round, so read_again() plans a pass. See ver-1. | review > requirement — "A small fix after a narrow round is a retry" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-20 | verify | should-fix | in-change | The `decide` command names the wrong kind of the next round after a small round. When a narrow round leaves each requirement MET and holds an open blocker in an unnamed page, `decide` prints that a verify pass follows. After a fix of that page alone, the prior step now plans a retry. The rule of D6 changed read_again(), and this second statement of the old rule stayed. | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2302 — "'a verify pass, since no requirement is below MET'" | In decide(), when a narrow round began the current verify run and no requirement is below MET, print that a retry follows when the fix edits only unnamed documentation pages, and else a verify pass. Add that case to test_decide_names_the_kind_of_the_next_round. |  |  | wrong-behaviour |
+| R-23 | verify | blocker | in-change | A rerun of an older retry that graded nothing stays a retry when a narrow round began its run and a documentation page changed in that run, whatever else the fix changed. read_again() tests that only unnamed documents changed solely when plan.replaced is None. In a rerun, any page in the diff since the head before the narrow round keeps the retry. Example: a pass approved, a narrow round read docs/guide.md with each requirement MET and one blocker, the fix commit edited src/util.py, and a plugin older than the rule merged a retry that graded nothing. The prior step at that head now plans a retry with `retry requirements: none` and names only the page, so src/util.py stays unread. Before this change the rule gave a pass for each such rerun. | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1985 — "if nothing and pages and plan.replaced is None:" | In read_again(), for a rerun with nothing to grade, keep the retry only when the files that differ between the head of the round before the replaced retry (run[-2]) and this head are unnamed documents, review.md left out. Else drop the pages, so that the round is a pass. Add a test with a narrow round that read a page, a code fix, and a merged retry whose grades all carry an earlier round, and expect a pass. |  |  | unmet-requirement |
+| R-24 | verify | blocker | in-change | the requirement 'A retry with nothing to grade is a pass' is PARTIAL: The scenarios have tests that hold, but the code breaks the sentence 'This SHALL hold for a rerun of a retry too.' Input: a rerun of an older retry that graded nothing, whose run a narrow round with a changed documentation page began, and whose fix commit edited code. The round stays a retry that names only the page, and not a pass. The exception does not apply, because more than unnamed documents changed. See ver-1. | review > requirement — "A retry with nothing to grade is a pass" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -39,168 +37,171 @@ None.
 | 1 | plan | pass | af435205c784d0c0f7bdf2c130dbae7fc2b3d9c4 | efa0ebec2f2ba0908b641a7bd3124740efa378f3e7bae915a5b9aab2733ffbf8 | 9c4a447e90cf | changes-requested | 18 | 0 | 0 | 0 |  |
 | 2 | plan | check | bc1eee4f778db11c16926225b8f6ab939c58054d | 72b29052660e1ed26fc3d3be877ef1ab81ee838a6c95d51295fe28929fb4ff61 | 61821fd45518 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | aa3ccc041e96b002987b1d2442cbf73c8f6111a8 | 728de34b6627be466b8829f57aa0727e22d0f7dc44dcbb734a59187b94952c75 | 61821fd45518 | changes-requested | 4 | 0 | 0 | 18 |  |
+| 4 | implementation | pass | 3c20a76aadd69fc3bce471616e626d1ca4ba7358 | c69e7840b93e657278c8704c953e625473534db4193af917ab8d07b19983e5af | 40898b63971f | changes-requested | 2 | 0 | 0 | 4 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 2 questions, 0.000 USD
 
 ## Requirements
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| The prior step and the gate keep a file current by one rule | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1347 — "return [row for row in changed if not current(row[0], row[1])]"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:660 — "changed = [path for path, _, _ in patch_changes(repo_root, change_root / 'review.md', str(front.get('head')),"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:376 — "changed = patch_changes(root, review, recorded, patches, current_sha, changed)"; tests/test_openspec_review.py:7054 — "self.assert_no_round(self.merge_main())"; tests/test_openspec_review.py:7092 — "self.assert_no_round(head, base=before_landing)"; tests/test_openspec_review.py:7066 — "self.assert_narrow(self.commit(), 'b', 'shared.py')"; tests/test_openspec_review.py:7100 — "self.assertEqual(scope.reason, 'git cannot compare the recorded patches: boom')" |  | 3 |
-| A narrow round reads an unnamed document | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:677 — "elif documents(repo_root, change_root, args.head, [path]):"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2207 — "lines.append(f"{UNNAMED_FILES}: {', '.join(plan.unnamed)}")"; agents/bodies/osr-verify.md:127 — "Read the whole of each file at `head`, not only its hunks"; tests/test_openspec_review.py:7115 — "self.assertEqual(self.unnamed(), [[f"unnamed files: {', '.join(pages)}"]])"; tests/test_openspec_review.py:7122 — "self.assertEqual(self.graded_in(), dict.fromkeys(self.LETTERS, '1'))"; tests/test_openspec_review.py:7147 — "self.assert_pass(self.commit(), f'no requirement names the changed file {self.PAGE}')" |  | 3 |
-| An unread document is a blocker | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1185 — "add('ctl-lens', lens, 'blocker' if unread and lens == VERIFY_LENS else 'should-fix', 'lens-status'"; tests/test_openspec_review.py:7186 — "self.assertEqual(self.lens_row()['severity'], 'blocker')"; tests/test_openspec_review.py:7188 — "self.assertFalse([row for row in self.ledger().values() if 'lens verify' in row['claim']])" |  | 3 |
-| A rerun and a retry after a narrow round read its documents again | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1976 — "found = documents(repo_root, change_root, args.head, diff_names(repo_root, commit, args.head))"; tests/test_openspec_review.py:7168 — "self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])"; tests/test_openspec_review.py:7197 — "self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])"; tests/test_openspec_review.py:7199 — "self.assertIn('verdict: changes-requested\\n', result.stdout)" |  | 3 |
-| No round is needed when nothing changed | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:667 — "all(row['grade'] in GRADES for row in grades.values()) and lenses.get(VERIFY_LENS) == 'ok'"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1696 — "raise RoundRefused(f'no round is needed: {before}, and no reviewed file changed since."; tests/test_openspec_review.py:7259 — "self.assert_no_round(self.commit())"; tests/test_openspec_review.py:7003 — "self.ok(self.merge_at(self.a, 'abcd', status='partial', gaps=['E is not read']))" | The code holds, but the scenario 'A partial verify' has no test. With the condition lenses.get(VERIFY_LENS) == 'ok' removed, each test still passes: the only partial round with no changed file, in test_no_changed_file, leaves E ungraded, so the grade condition gives the pass. Add a test that merges all five grades with status partial, commits only review.md, and expects a pass. | 3 |
-| A small fix after a narrow round is a retry | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1980 — "if nothing and pages and plan.replaced is None:"; tests/test_openspec_review.py:7220 — "self.assertEqual(self.plan(head), 'round 3: retry (retry 1 of 2: osr-verify reads the changed documents)')"; tests/test_openspec_review.py:7237 — "'escalated after 2 retries'" | The three scenarios hold and have tests, but the code breaks the sentence 'the files that changed since the latest round are unnamed documents only, THEN the round SHALL stay a `retry` that grades no requirement, and not a pass'. Input: the fix commit restores the approved text of the unnamed page. The page is then absent from the diff since the head before the narrow round, so read_again() plans a pass. See ver-1. | 3 |
-| A round after an approval grades what changed | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:681 — "asked \|= {block.name for block in blocks if grades.get(block.name, {}).get('grade') != 'MET'}"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:670 — "changed += [path for path in moved if path not in recorded and touched(path)]"; tests/test_openspec_review.py:6771 — "self.assert_narrow(head, 'b', 'tests/test_b.py')"; tests/test_openspec_review.py:6908 — "self.assert_narrow(self.late('src/a.py'), 'ab', 'src/a.py', 'lib.py')"; tests/test_openspec_review.py:7050 — "self.assert_narrow(self.late('src/a.py'), 'a', 'src/a.py')"; tests/test_openspec_review.py:7060 — "self.assert_narrow(self.commit(), 'b', 'shared.py')" |  | 3 |
-| A round that cannot be narrow is a pass | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:680 — "return NarrowScope(reason=f'no requirement names the changed file {shown(path)}')"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:636 — "return NarrowScope(reason=f'{shown(new[0])} is new')"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1701 — "return make(PASS, f'{before}, and {scope.reason}')"; tests/test_openspec_review.py:6943 — "self.assert_pass(self.late('src/a.py', 'src/util.py'), 'no requirement names the changed file src/util.py')"; tests/test_openspec_review.py:7151 — "self.assert_pass(self.page(), f'{self.PAGE} is new')"; tests/test_openspec_review.py:7005 — "self.assert_pass(self.commit(), 'no reviewed file changed')" |  | 3 |
-| A rerun of a narrow round grades the same requirements | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:575 — "if row['grade'] != 'MET' or (plan.replaced and row['round'] == str(plan.number))]"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1974 — "reason='the head of the round before the narrow round is no commit of this repository')"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1976 — "found = documents(repo_root, change_root, args.head, diff_names(repo_root, commit, args.head))"; tests/test_openspec_review.py:7464 — "self.assertEqual(self.graded_in(), {'a': '2', 'b': '1', 'c': '1', 'd': '1', 'e': '1'})"; tests/test_openspec_review.py:7168 — "self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])"; tests/test_openspec_review.py:7178 — "self.assertTrue(line.startswith('round 2: pass (') and 'is no commit' in line, line)" |  | 3 |
-| Two narrow rounds lead to a pass | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1695 — "if scope.current:"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1699 — "narrow rounds since the latest pass are the limit')"; tests/test_openspec_review.py:1612 — "('pass', 'round 3 asked for no change, and 2 narrow rounds since the latest pass are the limit'))"; tests/test_openspec_review.py:1617 — "self.assertEqual(self.after(rounds).kind, 'pass')"; tests/test_openspec_review.py:7265 — "self.assert_no_round(self.commit())" |  | 3 |
-| A retry with nothing to grade is a pass | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1986 — "if nothing and not pages:"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1821 — "if not args.full and after_failed_round(rounds, round_no, change_root):"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1833 — "runs = joined_runs(failed, runs)"; tests/test_openspec_review.py:4812 — "self.assertIn('nothing to grade', line)"; tests/test_openspec_review.py:4831 — "self.assertIn('round 2: pass', self.round_line(head))"; tests/test_openspec_review.py:5783 — "self.assertIn('- exit 1: `check 1.1` (round 1)', self.run_lines())"; tests/test_openspec_review.py:7253 — "self.assertIn(': pass (', self.plan(self.commit()))" |  | 3 |
+| The prior step and the gate keep a file current by one rule | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:660 — "changed = [path for path, _, _ in patch_changes(repo_root, change_root / 'review.md', str(front.get('head')),"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py:376 — "changed = patch_changes(root, review, recorded, patches, current_sha, changed)"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1347 — "return [row for row in changed if not current(row[0], row[1])]"; tests/test_openspec_review.py:7054 — "self.assert_no_round(self.merge_main())"; tests/test_openspec_review.py:7066 — "self.assert_narrow(self.commit(), 'b', 'shared.py')"; tests/test_openspec_review.py:7081 — "'no requirement names the changed file openspec/review.json')"; tests/test_openspec_review.py:7092 — "self.assert_no_round(head, base=before_landing)"; tests/test_openspec_review.py:7100 — "self.assertEqual(scope.reason, 'git cannot compare the recorded patches: boom')"; tests/test_openspec_review.py:8182 — "self.assertIsNone(self.decision('openspec archive alpha'))" |  | 4 |
+| A narrow round reads an unnamed document | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:677 — "elif documents(repo_root, change_root, args.head, [path]):"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:2212 — "lines.append(f"{UNNAMED_FILES}: {', '.join(plan.unnamed)}")"; agents/bodies/osr-verify.md:127 — "Read the whole of each file at `head`, not only its hunks"; tests/test_openspec_review.py:7115 — "self.assertEqual(self.unnamed(), [[f"unnamed files: {', '.join(pages)}"]])"; tests/test_openspec_review.py:7122 — "self.assertEqual(self.graded_in(), dict.fromkeys(self.LETTERS, '1'))"; tests/test_openspec_review.py:7147 — "self.assert_pass(self.commit(), f'no requirement names the changed file {self.PAGE}')"; tests/test_openspec_review.py:7161 — "self.assertTrue(line.startswith('round 4: pass (') and '2 narrow rounds' in line, line)" |  | 4 |
+| An unread document is a blocker | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1185 — "add('ctl-lens', lens, 'blocker' if unread and lens == VERIFY_LENS else 'should-fix', 'lens-status'"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1842 — "incomplete, args.phase, ungraded, needed, plan.kind, bool(plan.unnamed))"; tests/test_openspec_review.py:7185 — "self.assertIn('verdict: changes-requested\\n', result.stdout)"; tests/test_openspec_review.py:7186 — "self.assertEqual(self.lens_row()['severity'], 'blocker')"; tests/test_openspec_review.py:7188 — "self.assertFalse([row for row in self.ledger().values() if 'lens verify' in row['claim']])" |  | 4 |
+| A rerun and a retry after a narrow round read its documents again | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1980 — "changed = {path for head in [*heads, args.head] for path in diff_names(repo_root, commit, head)}"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1994 — "return dataclasses.replace(plan, unnamed=pages) if pages else plan"; tests/test_openspec_review.py:7168 — "self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])"; tests/test_openspec_review.py:7197 — "self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])"; tests/test_openspec_review.py:7199 — "self.assertIn('verdict: changes-requested\\n', result.stdout)"; tests/test_openspec_review.py:7238 — "self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])" |  | 4 |
+| No round is needed when nothing changed | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:667 — "all(row['grade'] in GRADES for row in grades.values()) and lenses.get(VERIFY_LENS) == 'ok'"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1696 — "raise RoundRefused(f'no round is needed: {before}, and no reviewed file changed since. The archive gate reads '"; tests/test_openspec_review.py:7039 — "runs=(self.ALL,)), 'no round is needed', '--full --reason')"; tests/test_openspec_review.py:7243 — "self.assert_pass(head, 'no reviewed file changed')"; tests/test_openspec_review.py:7282 — "self.assert_no_round(self.commit())"; tests/test_openspec_review.py:7286 — "self.assert_pass(self.commit(), 'a second look', '--full', '--reason', 'a second look')"; tests/test_openspec_review.py:7298 — "self.assertIn('round 2: pass (', output)" |  | 4 |
+| A small fix after a narrow round is a retry | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1987 — "if scope.reason or scope.requirements or not scope.unnamed:"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1980 — "changed = {path for head in [*heads, args.head] for path in diff_names(repo_root, commit, head)}"; tests/test_openspec_review.py:7220 — "'round 3: retry (retry 1 of 2: osr-verify reads the changed documents)')"; tests/test_openspec_review.py:7234 — "'round 3: retry (retry 1 of 2: osr-verify reads the changed documents)')"; tests/test_openspec_review.py:7254 — "'escalated after 2 retries')"; tests/test_openspec_review.py:7264 — "self.assertIn(': pass (', line)"; tests/test_openspec_review.py:7270 — "self.assertIn(': pass (', self.plan(self.commit()))" |  | 4 |
+| A round after an approval grades what changed | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:652 — "if not tested.isdisjoint(block.scenarios) or names_path(places.get(block.name, ''), cited)}"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:681 — "asked \|= {block.name for block in blocks if grades.get(block.name, {}).get('grade') != 'MET'}"; tests/test_openspec_review.py:6771 — "self.assert_narrow(head, 'b', 'tests/test_b.py')"; tests/test_openspec_review.py:6775 — "self.assertEqual(self.graded_in(), {'a': '1', 'b': '2', 'c': '1', 'd': '1', 'e': '1'})"; tests/test_openspec_review.py:6908 — "self.assert_narrow(self.late('src/a.py'), 'ab', 'src/a.py', 'lib.py')"; tests/test_openspec_review.py:7050 — "self.assert_narrow(self.late('src/a.py'), 'a', 'src/a.py')"; tests/test_openspec_review.py:7060 — "self.assert_narrow(self.commit(), 'b', 'shared.py')" |  | 4 |
+| A round that cannot be narrow is a pass | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:680 — "return NarrowScope(reason=f'no requirement names the changed file {shown(path)}')"; plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1701 — "return make(PASS, f'{before}, and {scope.reason}')"; tests/test_openspec_review.py:6943 — "self.assert_pass(self.late('src/a.py', 'src/util.py'), 'no requirement names the changed file src/util.py')"; tests/test_openspec_review.py:7151 — "self.assert_pass(self.page(), f'{self.PAGE} is new')" |  | 4 |
+| A rerun of a narrow round grades the same requirements | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:575 — "if row['grade'] != 'MET' or (plan.replaced and row['round'] == str(plan.number))]"; plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1975 — "reason='the head of the round before the narrow round is no commit of this repository')"; tests/test_openspec_review.py:7477 — "'round 2: narrow (a rerun of round 2)')"; tests/test_openspec_review.py:7178 — "self.assertTrue(line.startswith('round 2: pass (') and 'is no commit' in line, line)" |  | 4 |
+| Two narrow rounds lead to a pass | MET | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py:1698 — "if len(narrow_rounds(earlier)) >= NARROW_CAP:"; tests/test_openspec_review.py:1612 — "('pass', 'round 3 asked for no change, and 2 narrow rounds since the latest pass are the limit'))"; tests/test_openspec_review.py:7282 — "self.assert_no_round(self.commit())" |  | 4 |
+| A retry with nothing to grade is a pass | PARTIAL | plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py:1991 — "if nothing and not pages:"; tests/test_openspec_review.py:4812 — "self.assertIn('nothing to grade', line)"; tests/test_openspec_review.py:4831 — "self.assertIn('round 2: pass', self.round_line(head))" | The scenarios have tests that hold, but the code breaks the sentence 'This SHALL hold for a rerun of a retry too.' Input: a rerun of an older retry that graded nothing, whose run a narrow round with a changed documentation page began, and whose fix commit edited code. The round stays a retry that names only the page, and not a pass. The exception does not apply, because more than unnamed documents changed. See ver-1. | 4 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| A base edit and no edit of the branch | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_base_edit_alone_needs_no_round"},{"file":"tests/test_openspec_review.py","test":"GateTests::test_a_base_edit_in_a_file_of_the_change"}] | covered | pass | 3 |
-| After the change landed | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_base_edit_after_the_change_landed"}] | covered | pass | 3 |
-| Git cannot compare the patches | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_comparison_of_patches_that_fails"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_file_that_no_requirement_names"}] | covered | pass | 3 |
-| A file with no recorded patch | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_base_edit_of_a_file_with_no_patch"}] | covered | pass | 3 |
-| The branch takes back its edit of a file that the base edited | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_branch_that_takes_back_a_line"}] | covered | pass | 3 |
-| One late documentation fix | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_one_late_documentation_fix"}] | covered | pass | 3 |
-| A documentation fix and a test fix | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_documentation_fix_and_a_test_fix"}] | covered | pass | 3 |
-| The suffix in capitals | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_suffix_in_capitals"}] | covered | pass | 3 |
-| A deleted page | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_deleted_page"}] | covered | pass | 3 |
-| A document of the change directory | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_text_edit_of_the_proposal"}] | covered | pass | 3 |
-| A third late documentation fix | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_third_late_documentation_fix"}] | covered | pass | 3 |
-| A partial small round | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_partial_small_round_blocks"}] | covered | pass | 3 |
-| A rerun that reads it | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_partial_small_round_blocks"}] | covered | pass | 3 |
-| A retry after a partial narrow round | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_retry_after_a_partial_narrow_round_reads_the_page"}] | covered | pass | 3 |
-| A retry that is partial again | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_retry_after_a_partial_narrow_round_reads_the_page"}] | covered | pass | 3 |
-| Only the record was committed | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_only_the_record_was_committed"}] | covered | pass | 3 |
-| A partial verify |  | missing | not-run | 3 |
-| A failed run | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_failed_run_needs_a_round"}] | covered | pass | 3 |
-| A rerun at the same head | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_rerun_of_a_round_that_reads_a_page"}] | covered | pass | 3 |
-| After two narrow rounds | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_no_round_after_two_narrow_rounds"}] | covered | pass | 3 |
-| The operator asks for a pass anyway | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_pass_when_the_operator_asks_and_nothing_changed"}] | covered | pass | 3 |
-| A finding in an unnamed page | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_small_fix_is_a_retry"}] | covered | pass | 3 |
-| The fix edits code | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_fix_that_edits_code"}] | covered | pass | 3 |
-| The finding was refuted | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_refuted_finding_of_a_small_round"}] | covered | pass | 3 |
-| One late test case | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_one_late_test_case"}] | covered | pass | 3 |
-| A file that two requirements name | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_file_that_two_requirements_name"}] | covered | pass | 3 |
-| A deleted file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_deleted_file"}] | covered | pass | 3 |
-| A requirement with no grade | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_requirement_with_no_grade"}] | covered | pass | 3 |
-| A shared scenario name | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_shared_scenario_name"}] | covered | pass | 3 |
-| A chain of shared names | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_chain_of_shared_names"}] | covered | pass | 3 |
-| The approval came from a retry | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_the_approval_came_from_a_retry"}] | covered | pass | 3 |
-| A new file mode | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_new_file_mode"}] | covered | pass | 3 |
-| A cited file that the change never edited | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_cited_file_that_the_change_never_edited"}] | covered | pass | 3 |
-| The base edited a reviewed file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_base_edit_adds_nothing_to_a_narrow_round"}] | covered | pass | 3 |
-| The branch edited a file that the base edited too | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_branch_edit_on_top_of_a_base_edit"}] | covered | pass | 3 |
-| A file that no requirement names | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_file_that_no_requirement_names"}] | covered | pass | 3 |
-| One named file and one other file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_one_named_file_and_one_other_file"}] | covered | pass | 3 |
-| A path that ends like another path | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_path_that_ends_like_another_path"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_names_path"}] | covered | pass | 3 |
-| A quote that mentions a file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_quote_that_mentions_a_file"}] | covered | pass | 3 |
-| A file name with a line break | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_line_break_in_a_file_name"}] | covered | pass | 3 |
-| The head of the round before is gone | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_head_that_is_gone"}] | covered | pass | 3 |
-| The operator asks for a pass | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_the_operator_asks_for_a_pass"}] | covered | pass | 3 |
-| A new file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_new_file"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_new_page"}] | covered | pass | 3 |
-| A text edit of the proposal | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_text_edit_of_the_proposal"}] | covered | pass | 3 |
-| A checkbox mark | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_checkbox_mark"}] | covered | pass | 3 |
-| The delta specs changed | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_the_delta_specs_changed"}] | covered | pass | 3 |
-| A wrong base | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_wrong_base"}] | covered | pass | 3 |
-| A record with no reviewed files | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_record_with_no_reviewed_files"}] | covered | pass | 3 |
-| A change that is not committed | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_change_that_is_not_committed"}] | covered | pass | 3 |
-| No changed file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_no_changed_file"}] | covered | pass | 3 |
-| A second merge at the same head | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_second_merge_at_the_same_head"}] | covered | pass | 3 |
-| A rerun after a partial envelope | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_rerun_after_a_partial_envelope"}] | covered | pass | 3 |
-| The head before the narrow round is gone | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_rerun_with_the_head_before_gone"}] | covered | pass | 3 |
-| A rerun of a round that reads a document | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_rerun_of_a_round_that_reads_a_page"}] | covered | pass | 3 |
-| A second late commit | [{"file":"tests/test_openspec_review.py","test":"RoundKindTests::test_narrow_a_second_late_commit"}] | covered | pass | 3 |
-| A third late commit | [{"file":"tests/test_openspec_review.py","test":"RoundKindTests::test_narrow_a_third_late_commit"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_third_late_documentation_fix"}] | covered | pass | 3 |
-| A retry between two narrow rounds | [{"file":"tests/test_openspec_review.py","test":"RoundKindTests::test_narrow_the_limit_counts_across_a_retry"}] | covered | pass | 3 |
-| After the new pass | [{"file":"tests/test_openspec_review.py","test":"RoundKindTests::test_narrow_after_the_new_pass"}] | covered | pass | 3 |
-| The only blocker was refuted | [{"file":"tests/test_openspec_review.py","test":"UnprovedApprovalTests::test_a_refuted_blocker_leads_to_a_pass"}] | covered | pass | 3 |
-| A plan check before the retry | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_plan_check_before_a_retry"}] | covered | pass | 3 |
-| A rerun of a retry that graded nothing | [{"file":"tests/test_openspec_review.py","test":"UnprovedApprovalTests::test_a_rerun_of_a_retry_that_graded_nothing_is_a_pass"}] | covered | pass | 3 |
-| A failed command that the pass does not run | [{"file":"tests/test_openspec_review.py","test":"VerifyTests::test_the_pass_that_replaces_a_retry_needs_each_verify_command"}] | covered | pass | 3 |
-| A failed test that the new matrix no longer names | [{"file":"tests/test_openspec_review.py","test":"VerifyTests::test_the_pass_that_replaces_a_retry_keeps_a_failed_matrix_run"}] | covered | pass | 3 |
-| A requirement below MET | [{"file":"tests/test_openspec_review.py","test":"VerifyTests::test_retry_reads_failed"}] | covered | pass | 3 |
-| A file of the change is not committed | [{"file":"tests/test_openspec_review.py","test":"UnprovedApprovalTests::test_a_retry_with_nothing_to_grade_still_needs_a_commit"}] | covered | pass | 3 |
+| A base edit and no edit of the branch | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_base_edit_alone_needs_no_round"},{"file":"tests/test_openspec_review.py","test":"GateTests::test_a_base_edit_in_a_file_of_the_change"}] | covered | pass | 4 |
+| After the change landed | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_base_edit_after_the_change_landed"}] | covered | pass | 4 |
+| Git cannot compare the patches | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_comparison_of_patches_that_fails"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_wrong_base"}] | covered | pass | 4 |
+| A file with no recorded patch | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_base_edit_of_a_file_with_no_patch"}] | covered | pass | 4 |
+| The branch takes back its edit of a file that the base edited | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_branch_that_takes_back_a_line"}] | covered | pass | 4 |
+| One late documentation fix | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_one_late_documentation_fix"}] | covered | pass | 4 |
+| A documentation fix and a test fix | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_documentation_fix_and_a_test_fix"}] | covered | pass | 4 |
+| The suffix in capitals | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_suffix_in_capitals"}] | covered | pass | 4 |
+| A deleted page | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_deleted_page"}] | covered | pass | 4 |
+| A document of the change directory | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_text_edit_of_the_proposal"}] | covered | pass | 4 |
+| A third late documentation fix | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_third_late_documentation_fix"}] | covered | pass | 4 |
+| A partial small round | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_partial_small_round_blocks"}] | covered | pass | 4 |
+| A rerun that reads it | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_partial_small_round_blocks"}] | covered | pass | 4 |
+| A retry after a partial narrow round | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_retry_after_a_partial_narrow_round_reads_the_page"}] | covered | pass | 4 |
+| A retry that is partial again | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_retry_after_a_partial_narrow_round_reads_the_page"}] | covered | pass | 4 |
+| Only the record was committed | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_only_the_record_was_committed"}] | covered | pass | 4 |
+| A partial verify | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_partial_verify_needs_a_round"}] | covered | pass | 4 |
+| A failed run | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_failed_run_needs_a_round"}] | covered | pass | 4 |
+| A rerun at the same head | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_rerun_of_a_round_that_reads_a_page"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_second_merge_at_the_same_head"}] | covered | pass | 4 |
+| After two narrow rounds | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_no_round_after_two_narrow_rounds"}] | covered | pass | 4 |
+| The operator asks for a pass anyway | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_pass_when_the_operator_asks_and_nothing_changed"}] | covered | pass | 4 |
+| A finding in an unnamed page | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_small_fix_is_a_retry"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_fix_that_restores_the_approved_text_is_a_small_retry"}] | covered | pass | 4 |
+| The fix edits code | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_fix_that_edits_code"}] | covered | pass | 4 |
+| The finding was refuted | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_refuted_finding_of_a_small_round"}] | covered | pass | 4 |
+| One late test case | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_one_late_test_case"}] | covered | pass | 4 |
+| A file that two requirements name | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_file_that_two_requirements_name"}] | covered | pass | 4 |
+| A deleted file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_deleted_file"}] | covered | pass | 4 |
+| A requirement with no grade | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_requirement_with_no_grade"}] | covered | pass | 4 |
+| A shared scenario name | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_shared_scenario_name"}] | covered | pass | 4 |
+| A chain of shared names | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_chain_of_shared_names"}] | covered | pass | 4 |
+| The approval came from a retry | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_the_approval_came_from_a_retry"}] | covered | pass | 4 |
+| A new file mode | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_new_file_mode"}] | covered | pass | 4 |
+| A cited file that the change never edited | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_cited_file_that_the_change_never_edited"}] | covered | pass | 4 |
+| The base edited a reviewed file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_base_edit_adds_nothing_to_a_narrow_round"}] | covered | pass | 4 |
+| The branch edited a file that the base edited too | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_branch_edit_on_top_of_a_base_edit"}] | covered | pass | 4 |
+| A file that no requirement names | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_file_that_no_requirement_names"}] | covered | pass | 4 |
+| One named file and one other file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_one_named_file_and_one_other_file"}] | covered | pass | 4 |
+| A path that ends like another path | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_path_that_ends_like_another_path"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_names_path"}] | covered | pass | 4 |
+| A quote that mentions a file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_quote_that_mentions_a_file"}] | covered | pass | 4 |
+| A file name with a line break | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_line_break_in_a_file_name"}] | covered | pass | 4 |
+| The head of the round before is gone | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_head_that_is_gone"}] | covered | pass | 4 |
+| The operator asks for a pass | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_the_operator_asks_for_a_pass"}] | covered | pass | 4 |
+| A new file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_new_file"},{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_new_page"}] | covered | pass | 4 |
+| A text edit of the proposal | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_text_edit_of_the_proposal"}] | covered | pass | 4 |
+| A checkbox mark | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_checkbox_mark"}] | covered | pass | 4 |
+| The delta specs changed | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_the_delta_specs_changed"}] | covered | pass | 4 |
+| A wrong base | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_wrong_base"}] | covered | pass | 4 |
+| A record with no reviewed files | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_record_with_no_reviewed_files"}] | covered | pass | 4 |
+| A change that is not committed | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_change_that_is_not_committed"}] | covered | pass | 4 |
+| No changed file | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_no_changed_file"}] | covered | pass | 4 |
+| A second merge at the same head | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_second_merge_at_the_same_head"}] | covered | pass | 4 |
+| A rerun after a partial envelope | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_rerun_after_a_partial_envelope"}] | covered | pass | 4 |
+| The head before the narrow round is gone | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_rerun_with_the_head_before_gone"}] | covered | pass | 4 |
+| A rerun of a round that reads a document | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_rerun_of_a_round_that_reads_a_page"}] | covered | pass | 4 |
+| A second late commit | [{"file":"tests/test_openspec_review.py","test":"RoundKindTests::test_narrow_a_second_late_commit"}] | covered | pass | 4 |
+| A third late commit | [{"file":"tests/test_openspec_review.py","test":"RoundKindTests::test_narrow_a_third_late_commit"}] | covered | pass | 4 |
+| A retry between two narrow rounds | [{"file":"tests/test_openspec_review.py","test":"RoundKindTests::test_narrow_the_limit_counts_across_a_retry"}] | covered | pass | 4 |
+| After the new pass | [{"file":"tests/test_openspec_review.py","test":"RoundKindTests::test_narrow_after_the_new_pass"}] | covered | pass | 4 |
+| The only blocker was refuted | [{"file":"tests/test_openspec_review.py","test":"UnprovedApprovalTests::test_a_refuted_blocker_leads_to_a_pass"}] | covered | pass | 4 |
+| A plan check before the retry | [{"file":"tests/test_openspec_review.py","test":"NarrowTests::test_a_plan_check_before_a_retry"}] | covered | pass | 4 |
+| A rerun of a retry that graded nothing | [{"file":"tests/test_openspec_review.py","test":"UnprovedApprovalTests::test_a_rerun_of_a_retry_that_graded_nothing_is_a_pass"}] | covered | pass | 4 |
+| A failed command that the pass does not run | [{"file":"tests/test_openspec_review.py","test":"VerifyTests::test_the_pass_that_replaces_a_retry_needs_each_verify_command"}] | covered | pass | 4 |
+| A failed test that the new matrix no longer names | [{"file":"tests/test_openspec_review.py","test":"VerifyTests::test_the_pass_that_replaces_a_retry_keeps_a_failed_matrix_run"}] | covered | pass | 4 |
+| A requirement below MET | [{"file":"tests/test_openspec_review.py","test":"VerifyTests::test_retry_reads_failed"}] | covered | pass | 4 |
+| A file of the change is not committed | [{"file":"tests/test_openspec_review.py","test":"UnprovedApprovalTests::test_a_retry_with_nothing_to_grade_still_needs_a_commit"}] | covered | pass | 4 |
 
 ### Not run
 
-- A partial verify: No test gives a round with each requirement graded, verify partial and no changed file. test_no_changed_file leaves E ungraded, so the grade condition alone gives its pass.
+None.
 
 ## Verification runs
 
-- exit 0: `mise run test tests/test_openspec_review.py` (round 3)
-- exit 0: `mise run check` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_base_edit_alone_needs_no_round` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_base_edit_in_a_file_of_the_change` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_base_edit_after_the_change_landed` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_comparison_of_patches_that_fails` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_file_that_no_requirement_names` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_base_edit_of_a_file_with_no_patch` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_branch_that_takes_back_a_line` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_late_documentation_fix` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_documentation_fix_and_a_test_fix` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_suffix_in_capitals` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_deleted_page` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_text_edit_of_the_proposal` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_third_late_documentation_fix` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_partial_small_round_blocks` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_retry_after_a_partial_narrow_round_reads_the_page` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_only_the_record_was_committed` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_failed_run_needs_a_round` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_rerun_of_a_round_that_reads_a_page` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_no_round_after_two_narrow_rounds` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_pass_when_the_operator_asks_and_nothing_changed` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_small_fix_is_a_retry` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_fix_that_edits_code` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_refuted_finding_of_a_small_round` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_late_test_case` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_file_that_two_requirements_name` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_deleted_file` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_requirement_with_no_grade` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_shared_scenario_name` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_chain_of_shared_names` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_approval_came_from_a_retry` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_file_mode` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_cited_file_that_the_change_never_edited` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_base_edit_adds_nothing_to_a_narrow_round` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_branch_edit_on_top_of_a_base_edit` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_named_file_and_one_other_file` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_path_that_ends_like_another_path` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_names_path` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_quote_that_mentions_a_file` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_line_break_in_a_file_name` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_head_that_is_gone` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_operator_asks_for_a_pass` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_file` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_page` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_checkbox_mark` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_delta_specs_changed` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_wrong_base` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_record_with_no_reviewed_files` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_change_that_is_not_committed` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_no_changed_file` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_second_merge_at_the_same_head` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_rerun_after_a_partial_envelope` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_rerun_with_the_head_before_gone` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_a_second_late_commit` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_a_third_late_commit` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_the_limit_counts_across_a_retry` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_after_the_new_pass` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::UnprovedApprovalTests::test_a_refuted_blocker_leads_to_a_pass` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_plan_check_before_a_retry` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::UnprovedApprovalTests::test_a_rerun_of_a_retry_that_graded_nothing_is_a_pass` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_the_pass_that_replaces_a_retry_needs_each_verify_command` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_the_pass_that_replaces_a_retry_keeps_a_failed_matrix_run` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_retry_reads_failed` (round 3)
-- exit 0: `mise run test tests/test_openspec_review.py::UnprovedApprovalTests::test_a_retry_with_nothing_to_grade_still_needs_a_commit` (round 3)
+- exit 0: `mise run test tests/test_openspec_review.py` (round 4)
+- exit 0: `mise run check` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::GateTests::test_a_base_edit_in_a_file_of_the_change` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_base_edit_adds_nothing_to_a_narrow_round` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_base_edit_after_the_change_landed` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_base_edit_alone_needs_no_round` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_base_edit_of_a_file_with_no_patch` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_branch_edit_on_top_of_a_base_edit` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_branch_that_takes_back_a_line` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_chain_of_shared_names` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_change_that_is_not_committed` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_checkbox_mark` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_cited_file_that_the_change_never_edited` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_comparison_of_patches_that_fails` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_deleted_file` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_deleted_page` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_documentation_fix_and_a_test_fix` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_failed_run_needs_a_round` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_file_that_no_requirement_names` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_file_that_two_requirements_name` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_fix_that_edits_code` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_fix_that_restores_the_approved_text_is_a_small_retry` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_head_that_is_gone` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_line_break_in_a_file_name` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_file` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_file_mode` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_new_page` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_partial_small_round_blocks` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_partial_verify_needs_a_round` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_pass_when_the_operator_asks_and_nothing_changed` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_path_that_ends_like_another_path` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_plan_check_before_a_retry` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_quote_that_mentions_a_file` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_record_with_no_reviewed_files` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_refuted_finding_of_a_small_round` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_requirement_with_no_grade` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_rerun_after_a_partial_envelope` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_rerun_of_a_round_that_reads_a_page` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_rerun_with_the_head_before_gone` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_retry_after_a_partial_narrow_round_reads_the_page` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_second_merge_at_the_same_head` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_shared_scenario_name` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_small_fix_is_a_retry` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_suffix_in_capitals` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_text_edit_of_the_proposal` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_third_late_documentation_fix` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_a_wrong_base` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_names_path` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_no_changed_file` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_no_round_after_two_narrow_rounds` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_late_documentation_fix` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_late_test_case` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_one_named_file_and_one_other_file` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_only_the_record_was_committed` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_approval_came_from_a_retry` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_delta_specs_changed` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::NarrowTests::test_the_operator_asks_for_a_pass` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_a_second_late_commit` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_a_third_late_commit` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_after_the_new_pass` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::RoundKindTests::test_narrow_the_limit_counts_across_a_retry` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::UnprovedApprovalTests::test_a_refuted_blocker_leads_to_a_pass` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::UnprovedApprovalTests::test_a_rerun_of_a_retry_that_graded_nothing_is_a_pass` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::UnprovedApprovalTests::test_a_retry_with_nothing_to_grade_still_needs_a_commit` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_retry_reads_failed` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_the_pass_that_replaces_a_retry_keeps_a_failed_matrix_run` (round 4)
+- exit 0: `mise run test tests/test_openspec_review.py::VerifyTests::test_the_pass_that_replaces_a_retry_needs_each_verify_command` (round 4)
 
 ## Dropped
 
@@ -208,14 +209,14 @@ None.
 
 ## Lens notes
 
-- verify: The prompt template in step 3 of SKILL.md says that each prompt holds exactly the lines it lists, and it does not list `unnamed files:`. The list of prior-step lines in step 2 does.
-- verify: D2 and task 2.1 name a constant DOCUMENT_SUFFIXES. The code has the function is_document() with the same set and the same case rule, so the behavior agrees.
-- verify: The read checks of tasks 3.1 and 3.2 hold at head.
-- verify: unlisted-edge: a page that a requirement names and that a late commit deletes is not in the `unnamed files:` line of a rerun or a retry, because the head does not hold it.
-- verify: For the batch that grades 'No round is needed when nothing changed': I found no test of its scenario 'A partial verify', with each requirement graded, verify partial and only review.md committed. test_no_changed_file leaves E ungraded, so it still passes when the lens condition of review_merge.py:667 is removed. R-10 of prior.json names the same guard.
-- verify: The scenario 'One named file and one other file' names a .yaml file, and its test edits a .py file. is_document() of the lib holds a fixed set of suffixes, so both take one branch, and I graded the row covered.
-- verify: A retry with a requirement below MET, in a run that a narrow round began, becomes a pass when the head before that narrow round is no commit. D3 of design.md states this. The requirement 'A rerun and a retry after a narrow round read its documents again' does not say it.
-- verify: The new and changed tests start each command and wait for its exit, so they rely on no wait for another component.
+- verify: unlisted-edge: after a narrow round with a blocker in an unnamed page, a fix that returns the page to the text of the base takes it out of the change. The file list then misses a recorded file, so the round is a pass and not the small retry. The page is then no changed file of the change, so no stated requirement breaks.
+- verify: D2 and task 2.1 name a constant `DOCUMENT_SUFFIXES`. The code holds the same rule in is_document() of openspec_review_lib.py, as DOC_EXT less .txt, and no such constant exists. The behavior is the one of D2.
+- verify: That osr-verify reads each unnamed file is model-driven. The agent body and the prompt line state it, no scenario asks for a recorded run, and none exists.
+- verify: The defects of R-19, R-20, R-21 and R-22 are gone at this head: read_again() takes the pages from the diff to each head of the run, decide names the small retry, and both tests exist.
+- verify: The read checks of tasks 3.1 and 3.2 hold: SKILL.md lines 229 to 271, and agents/bodies/osr-verify.md lines 98 and 127.
+- verify: D2 names a constant DOCUMENT_SUFFIXES of the library. The code computes the same set in is_document() of openspec_review_lib.py and has no such constant. The behavior is the one that D2 states.
+- verify: test_no_changed_file leaves a requirement ungraded and verify partial at once, so it passes with either condition of NarrowScope.current alone. An ok envelope that leaves a requirement out is refused, so a merge cannot write the one without the other, and the THEN of the scenario still holds.
+- verify: The four fixed rows R-19 to R-22 were seen in the code: read_again() also diffs the head of each round of the run, decide() names the small retry, and test_a_partial_verify_needs_a_round exists. None is raised again.
 
 ## Ledger
 
@@ -239,10 +240,12 @@ None.
 | R-16 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D3: The unnamed files are a prompt line"],"so no line since the approval is left out"] | resolved | resolved in round 3 from fixed 74660dcdc9878cfbba214013920e41936d2b5c57 | 1 |  | severity? should-fix 0.60 | A late commit that only takes text out of an unnamed page, or deletes a page that the base holds, is not described. diff-hunks.txt is a diff against the base, so added lines that are gone again leave no hunk, and a deleted page is `0 0`. The batch gets the file name and no line that shows the late edit, although D3 says that no line is left out. |
 | R-17 | 1 | 3 | suggestion | in-change |  | ["artifact",["specs/openspec-review-rounds/spec.md","Requirement: No round is needed when nothing changed"],"no file of the change changed after it"] | resolved | resolved in round 3 from fixed 74660dcdc9878cfbba214013920e41936d2b5c57 | 1 |  | severity? should-fix 0.69 | The prior step run again at the head of an approved round is not described. The new requirement asks for exit 2, because no file changed, while the rerun rule of round_plan() returns first and plans a rerun, as the scenario `A second merge at the same head` expects. |
 | R-18 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D5: No round when nothing changed"],"`NarrowScope.current` is true when no file changed"] | resolved | resolved in round 3 from fixed 74660dcdc9878cfbba214013920e41936d2b5c57 | 1 |  |  | A base merge that edits no reviewed file but breaks a test is not described. `--runs` then holds a failed run, and the prior step still says that no round is needed. Until now this head got a pass, whose merge made the failed run a blocker. |
-| R-19 | 3 | 3 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py",1980] | fixed | 9269e20e20295d09b79005f6e841c3e53f90580e | 3 |  |  | A small fix that takes the late edit of an unnamed page back gets a full pass, not a retry. Say a pass approved, a commit edits docs/guide.md, the narrow round ends with a blocker in the page, and the fix commit restores the approved text. The only file that changed since the latest round is the unnamed page, so the round must stay a retry. But read_again() takes the pages from the diff between the head before the narrow round and this head. That diff no longer holds the page, so pages is empty, narrow_scope() is never asked, and the plan becomes a pass over each requirement. |
-| R-20 | 3 | 3 | should-fix | in-change | wrong-behaviour | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py",2302] | fixed | 9269e20e20295d09b79005f6e841c3e53f90580e | 3 |  |  | The `decide` command names the wrong kind of the next round after a small round. When a narrow round leaves each requirement MET and holds an open blocker in an unnamed page, `decide` prints that a verify pass follows. After a fix of that page alone, the prior step now plans a retry. The rule of D6 changed read_again(), and this second statement of the old rule stayed. |
-| R-21 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"No round is needed when nothing changed"] | fixed | 9269e20e20295d09b79005f6e841c3e53f90580e | 3 |  |  | the requirement 'No round is needed when nothing changed' is PARTIAL: The code holds, but the scenario 'A partial verify' has no test. With the condition lenses.get(VERIFY_LENS) == 'ok' removed, each test still passes: the only partial round with no changed file, in test_no_changed_file, leaves E ungraded, so the grade condition gives the pass. Add a test that merges all five grades with status partial, commits only review.md, and expects a pass. |
-| R-22 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A small fix after a narrow round is a retry"] | fixed | 9269e20e20295d09b79005f6e841c3e53f90580e | 3 |  |  | the requirement 'A small fix after a narrow round is a retry' is PARTIAL: The three scenarios hold and have tests, but the code breaks the sentence 'the files that changed since the latest round are unnamed documents only, THEN the round SHALL stay a `retry` that grades no requirement, and not a pass'. Input: the fix commit restores the approved text of the unnamed page. The page is then absent from the diff since the head before the narrow round, so read_again() plans a pass. See ver-1. |
+| R-19 | 3 | 4 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py",1980] | resolved | resolved in round 4 from fixed 9269e20e20295d09b79005f6e841c3e53f90580e | 3 |  |  | A small fix that takes the late edit of an unnamed page back gets a full pass, not a retry. Say a pass approved, a commit edits docs/guide.md, the narrow round ends with a blocker in the page, and the fix commit restores the approved text. The only file that changed since the latest round is the unnamed page, so the round must stay a retry. But read_again() takes the pages from the diff between the head before the narrow round and this head. That diff no longer holds the page, so pages is empty, narrow_scope() is never asked, and the plan becomes a pass over each requirement. |
+| R-20 | 3 | 4 | should-fix | in-change | wrong-behaviour | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py",2302] | resolved | resolved in round 4 from fixed 9269e20e20295d09b79005f6e841c3e53f90580e | 3 |  |  | The `decide` command names the wrong kind of the next round after a small round. When a narrow round leaves each requirement MET and holds an open blocker in an unnamed page, `decide` prints that a verify pass follows. After a fix of that page alone, the prior step now plans a retry. The rule of D6 changed read_again(), and this second statement of the old rule stayed. |
+| R-21 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"No round is needed when nothing changed"] | resolved | resolved in round 4 from fixed 9269e20e20295d09b79005f6e841c3e53f90580e | 3 |  |  | the requirement 'No round is needed when nothing changed' is PARTIAL: The code holds, but the scenario 'A partial verify' has no test. With the condition lenses.get(VERIFY_LENS) == 'ok' removed, each test still passes: the only partial round with no changed file, in test_no_changed_file, leaves E ungraded, so the grade condition gives the pass. Add a test that merges all five grades with status partial, commits only review.md, and expects a pass. |
+| R-22 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A small fix after a narrow round is a retry"] | resolved | resolved in round 4 from fixed 9269e20e20295d09b79005f6e841c3e53f90580e | 3 |  |  | the requirement 'A small fix after a narrow round is a retry' is PARTIAL: The three scenarios hold and have tests, but the code breaks the sentence 'the files that changed since the latest round are unnamed documents only, THEN the round SHALL stay a `retry` that grades no requirement, and not a pass'. Input: the fix commit restores the approved text of the unnamed page. The page is then absent from the diff since the head before the narrow round, so read_again() plans a pass. See ver-1. |
+| R-23 | 4 | 4 | blocker | in-change | unmet-requirement | ["path","plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py",1985] |  |  |  |  |  | A rerun of an older retry that graded nothing stays a retry when a narrow round began its run and a documentation page changed in that run, whatever else the fix changed. read_again() tests that only unnamed documents changed solely when plan.replaced is None. In a rerun, any page in the diff since the head before the narrow round keeps the retry. Example: a pass approved, a narrow round read docs/guide.md with each requirement MET and one blocker, the fix commit edited src/util.py, and a plugin older than the rule merged a retry that graded nothing. The prior step at that head now plans a retry with `retry requirements: none` and names only the page, so src/util.py stays unread. Before this change the rule gave a pass for each such rerun. |
+| R-24 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A retry with nothing to grade is a pass"] |  |  |  |  |  | the requirement 'A retry with nothing to grade is a pass' is PARTIAL: The scenarios have tests that hold, but the code breaks the sentence 'This SHALL hold for a rerun of a retry too.' Input: a rerun of an older retry that graded nothing, whose run a narrow round with a changed documentation page began, and whose fix commit edited code. The round stays a retry that names only the page, and not a pass. The exception does not apply, because more than unnamed documents changed. See ver-1. |
 
 ## Reviewed files
 
@@ -251,10 +254,10 @@ None.
 | agents/bodies/osr-verify.md | 95c19ec93559bab855721b541bf5ea8a3d21170e | sha256:1a45969dc313f0e42a0d4a232e4e19404eef22d4897bd115fab817c0bfe13a45 |
 | openspec/changes/openspec-review-small-rounds/.openspec.yaml | 85fcd507bca3965178dc5dda1371da0e87ca51da |  |
 | openspec/changes/openspec-review-small-rounds/clarify.md | c3828e2cc57e7e029acc58512bbbd7dafec03399 |  |
-| openspec/changes/openspec-review-small-rounds/design.md | 82373d40b28f16e04956c8cbdcb0f331060f2a4f |  |
+| openspec/changes/openspec-review-small-rounds/design.md | 3ed2af3b4f9432daf3836e04ecd046cb775c10cb |  |
 | openspec/changes/openspec-review-small-rounds/explore.md | 4cce6500096ef50adc7fe00d13476bb65ca6ac39 |  |
 | openspec/changes/openspec-review-small-rounds/proposal.md | 4cc4b40dfb923219e5375907152a43eeaa26050a |  |
-| openspec/changes/openspec-review-small-rounds/specs/openspec-review-rounds/spec.md | a6b01a1fdccc9453ecdc3b4b0be4ec7ea9715d82 |  |
+| openspec/changes/openspec-review-small-rounds/specs/openspec-review-rounds/spec.md | 09739b7db35693098e8eaee47abbda9e2594e07b |  |
 | openspec/changes/openspec-review-small-rounds/tasks.md | sha256:1d7bf2238f701ee6d302bdca2e907cb67d666fc34b495cc035f17f4287582c36 |  |
 | openspec/review.json | absent |  |
 | plugins/sb-agent-skills/agents/osr-verify.md | 97d96761dca38a6aa6baf7355959be9c45a39770 | sha256:1a45969dc313f0e42a0d4a232e4e19404eef22d4897bd115fab817c0bfe13a45 |
@@ -262,8 +265,8 @@ None.
 | plugins/sb-agent-skills/skills/openspec-review/SKILL.md | 8eabb33e2024ae38ca048031bd8ace26c5c83f37 | sha256:4c18d9006ad245ef4205a2d4c56870eb9d762a652fea8d8cd383987ee79eb915 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_gate.py | 35d6e5e5b4a623c85e6c646a3786c24b34338466 | sha256:7ac64fb2f44d8fe020fe8174bd5898de6a28dcc889f36d9954a802e9cd90f274 |
 | plugins/sb-agent-skills/skills/openspec-review/scripts/openspec_review_lib.py | 423560bab8fbbe33a9a0f300b00da7d9d9c7184e | sha256:72cdcf382a69096cf09ea8adbf7d837c9144c5e80185b8fbb6696814409605bc |
-| plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py | dd3c17b5301ddbbfc1bc667e38ba8c978ea03dd5 | sha256:c3dbdf297b70289a902f06e1676a403a36a20d66c287e17f2c8a8f9cd068caf2 |
-| tests/test_openspec_review.py | 162bf3ebe32c9e1fe1e565c60199e7d8c394cebf | sha256:24fdcc930fcd81befac8afa6b03f090a6ddb40d2698685f58157b1c77a4ce965 |
+| plugins/sb-agent-skills/skills/openspec-review/scripts/review_merge.py | 8ca2e09d4f2501133a2e7982269b28d90ef9f2b6 | sha256:f7c7bb092e95ff961d5f636df4beab56ea87c37a0616011985ffdbf55bbb535d |
+| tests/test_openspec_review.py | b5ab79d3c76f7a0a2b09f3ad901de2674907ef1d | sha256:01b6d0a8a557f5158410860f02c61cb18c6ae7ec7685296bfe05d05c39cea456 |
 
 ## Plan review (2026-12-30)
 
