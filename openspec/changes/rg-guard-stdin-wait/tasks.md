@@ -6,7 +6,7 @@
 
 ## 2. The skill text
 
-- [x] 2.1 State the rule in `SKILL.md`, and the assumption and its probe in `references/ripgrep.md`. Make sure that the reference names the version and both probe commands. Verify with `rg -c 'os.fstat\(0\)|2\.1\.358' plugins/sb-agent-skills/skills/grepping/references/ripgrep.md`. Covers: The grepping skill states how to keep rg from waiting
+- [x] 2.1 State the rule in `SKILL.md`, and the assumption and its probe in `references/ripgrep.md`. Make sure that the skill holds the rule, and the reference the version and both probe commands. Verify with `python3 -c 'import pathlib as p;d=p.Path("plugins/sb-agent-skills/skills/grepping");r=(d/"references/ripgrep.md").read_text();assert "Always give" in (d/"SKILL.md").read_text() and "2.1.358" in r and "# <<x" in r and r.count("os.fstat(0).st_mode)")==2'`. Covers: The grepping skill states how to keep rg from waiting
 
 ## 3. Whole check
 

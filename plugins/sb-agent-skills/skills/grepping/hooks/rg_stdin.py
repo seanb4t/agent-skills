@@ -182,7 +182,7 @@ def _double_quoted(command: str, start: int) -> tuple[int, str, bool]:
             end = _closing(command, i + 2, "{", "}")
         else:
             end = i + 1
-        if command.startswith("$@", i) or "[@]" in command[i:end]:
+        if command.startswith(("$@", "${@", "${!"), i) or "[@]" in command[i:end]:
             splits = True
         value.append(command[i:end])
         i = end

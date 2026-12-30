@@ -6,7 +6,7 @@ or a file, and searches the directory for `/dev/null`, a terminal or closed inpu
 Observed assumption, Claude Code 2.1.358: a command of the Bash tool gets `/dev/null` as standard input,
 unless its text holds an input redirect or a here-document mark. A background call does the same. Claude
 Code does not document this. The patterns that match each probe are
-`(?:^|[\s;&|])<(?![<(])\s*\S` and `<<` before a word or a quote, without an arithmetic shift.
+`(?:^|[\s;&|])<(?![<(])\s*\S` and `<<` before a word or a quoted word, without an arithmetic shift.
 
 ## Goals / Non-Goals
 
