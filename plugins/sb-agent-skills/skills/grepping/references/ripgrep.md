@@ -25,6 +25,30 @@ no pager (don't pass `--no-pager` — that's a git/jj flag).
 | Escalate both (+ binaries) | `-u` (= `--no-ignore`) · `-uu` (+`--hidden`) · `-uuu` (+binary) |
 | Multiline | `-U` / `--multiline`; `--multiline-dotall` lets `.` span newlines |
 
+## Standard input
+
+`rg PATTERN` with no path searches the current directory only when standard input is `/dev/null`, a
+terminal or closed. When it is a pipe, a socket or a file, `rg` searches that in place of the
+directory. `rg PATTERN -` and `rg -f -` read standard input in each case. So give `rg` a path, `.`
+for the current directory, unless a pipe or a redirect feeds it.
+
+`rg-guard` denies a search that would wait. It rests on one behavior that Claude Code does not
+document, observed in version 2.1.358: a command gets `/dev/null` as standard input, unless its text
+holds an input redirect (`< file`) or a here-document mark, also in quotes or in a comment. Only then
+is the input an open socket, so only then does the guard deny a search with no path. It denies `-`
+and `-f -` in each case. The guard reads a simple command at the top level only, so a search inside a
+group, a loop, a function or `$( )` passes.
+
+To see whether the behavior still holds, run these two as two commands of the shell tool:
+
+```bash
+python3 -c 'import os, stat; print("open" if stat.S_ISSOCK(os.fstat(0).st_mode) else "closed")'
+python3 -c 'import os, stat; print("open" if stat.S_ISSOCK(os.fstat(0).st_mode) else "closed")' # <<x
+```
+
+Claude Code 2.1.358 prints `closed` for the first and `open` for the second. Another answer means
+that the guard is out of date: report it.
+
 ## Flag reference
 
 | Purpose | rg |

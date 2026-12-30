@@ -27,7 +27,8 @@ Two hooks guard this skill. In Codex, a hook of a plugin runs only while the ope
 an update of the plugin ends that trust. Codex runs no hook for text that it sends to an open shell:
 
 - **PreToolUse** (`rg-guard`), in Claude Code and in Codex: denies deterministic, always-wrong rg
-  invocations and includes a corrected command. It still gives an advisory-only routing nudge when a
+  invocations and includes a corrected command. It also denies an `rg` search that would wait on
+  standard input. It still gives an advisory-only routing nudge when a
   grep-family tool leads a command.
 - **PostToolUse** (`nudge-rg-failure`), in Claude Code only: after an `rg` command completes, detects
   failure patterns across command segments, including string-shaped error responses and
@@ -47,22 +48,26 @@ Use `RG_GUARD_OK=1 rg ...` only as an explicit escape hatch for an intentional i
 
 ## rg quick reference
 
+**Always give `rg` a path**, `.` for the current directory, unless a pipe or a redirect feeds it.
+With no path, `rg` reads standard input when that is a pipe or a socket, and in a shell tool the call
+can then wait until the timeout. [references/ripgrep.md](references/ripgrep.md) says when.
+
 ```bash
-rg 'pat'                       # recursive from cwd, respects .gitignore, skips binaries
-rg -i 'pat'                    # case-insensitive    (-S = smart-case: case-insens unless pat has uppercase)
-rg -n 'pat'                    # show line numbers
-rg -F 'literal.string'         # fixed string — no regex (use for code with { } ( ) . * etc.)
-rg -w 'word'                   # whole-word match
-rg -l 'pat'                    # only file names that match  (--files-without-match = files that DON'T)
-rg -A3 -B1 'pat'               # 3 lines after, 1 before  (-C2 = 2 lines both sides)
-rg -t go 'pat'                 # only Go files            (rg --type-list shows built-ins)
-rg -g '*.proto' 'pat'          # glob filter             (-g '!*_test.go' to EXCLUDE)
-rg -o 'ver=\d+'                # print only the match
-rg -o -r '$1' 'ver=(\d+)'      # print only capture group 1 (replacement uses $1, not \1)
-rg -P 'foo(?=bar)'             # PCRE2: lookaround / backrefs / \K — REQUIRES -P
-rg -U 'foo[\s\S]*bar'          # multiline (OFF by default); --multiline-dotall lets . span lines
-rg --hidden --no-ignore 'pat'  # also search hidden and .gitignored files
-rg -0 -l 'pat' | xargs -0 ...  # NUL-separated file list for safe piping
+rg 'pat' .                     # recursive from cwd, respects .gitignore, skips binaries
+rg -i 'pat' .                  # case-insensitive    (-S = smart-case: case-insens unless pat has uppercase)
+rg -n 'pat' .                  # show line numbers
+rg -F 'literal.string' .       # fixed string — no regex (use for code with { } ( ) . * etc.)
+rg -w 'word' .                 # whole-word match
+rg -l 'pat' .                  # only file names that match  (--files-without-match = files that DON'T)
+rg -A3 -B1 'pat' .             # 3 lines after, 1 before  (-C2 = 2 lines both sides)
+rg -t go 'pat' .               # only Go files            (rg --type-list shows built-ins)
+rg -g '*.proto' 'pat' .        # glob filter             (-g '!*_test.go' to EXCLUDE)
+rg -o 'ver=\d+' .              # print only the match
+rg -o -r '$1' 'ver=(\d+)' .    # print only capture group 1 (replacement uses $1, not \1)
+rg -P 'foo(?=bar)' .           # PCRE2: lookaround / backrefs / \K — REQUIRES -P
+rg -U 'foo[\s\S]*bar' .        # multiline (OFF by default); --multiline-dotall lets . span lines
+rg --hidden --no-ignore 'pat' .  # also search hidden and .gitignored files
+rg -0 -l 'pat' . | xargs -0 ...  # NUL-separated file list for safe piping
 ```
 
 Defaults to remember: **recursive, `.gitignore`-aware, skips hidden files and binaries, multiline
@@ -87,6 +92,7 @@ wrong or empty output, so you wrongly conclude "the code isn't there."
 | `rg 'first\nsecond'` without `-U` | No cross-line match because multiline mode is off | Add `-U`, or rewrite as a single-line pattern |
 | `rg -t proto 'pat'` | `unrecognized file type: proto` | `rg --type-add 'proto:*.proto' -t proto` or `-g '*.proto'` |
 | `rg --no-pager 'pat'` | `unrecognized flag --no-pager` | Omit it — rg has no pager |
+| `rg 'pat'` with no path, after a heredoc or `<` in the same command | **Hang.** `rg` waits on standard input | `rg 'pat' .` |
 | `rg 'pat' && nothing found` | maybe a `-g`/`-t` filter excluded everything | re-run with `--debug`, or check `--no-ignore --hidden` |
 
 **Rule of thumb:** if rg "finds nothing" for something you're sure exists, suspect `\|`, a stray
@@ -98,8 +104,8 @@ wrong or empty output, so you wrongly conclude "the code isn't there."
 
 | grep / egrep / fgrep | rg |
 |----------------------|-----|
-| `grep -r 'pat' .` | `rg 'pat'` (recursion + dir are default) |
-| `grep -rn --include='*.go' 'pat' .` | `rg -n -t go 'pat'` |
+| `grep -r 'pat' .` | `rg 'pat' .` (recursion is default) |
+| `grep -rn --include='*.go' 'pat' .` | `rg -n -t go 'pat' .` |
 | `egrep 'A\|B'` (or `grep -E 'A|B'`) | `rg 'A|B'` |
 | `fgrep 'x'` (or `grep -F 'x'`) | `rg -F 'x'` |
 | `grep -P 'foo(?=bar)'` | `rg -P 'foo(?=bar)'` |
