@@ -1,4 +1,5 @@
 """The OpenSpec review step: the spec-driven-reviewed schema tracks the installed package."""
+import argparse
 import hashlib
 import json
 import os
@@ -6177,7 +6178,7 @@ class VerifyTests(VerifyBase):
         self.assertEqual(self.front()['verdict'], 'changes-requested')
         # a pass raises the row with its own severity, not with the one of the retry
         self.replace(c, 3, grades=[grade(requirement=self.HELP)], matrix=[self.HELP_ROW])
-        self.ok(self.round_at(self.code(40), grades=[grade()], status='partial', gaps=['ran out']))
+        self.ok(self.round_at(self.code(40), grades=[grade()], status='partial', gaps=['ran out'], extra=FULL))
         self.assertEqual(self.last_round()['kind'], 'pass')
         self.reopened(ungraded, 'should-fix')
 
@@ -6185,7 +6186,7 @@ class VerifyTests(VerifyBase):
         b, ident = self.failed_pass()
         self.ok(self.round_at(b))
         self.assertEqual((self.ledger()[ident]['disposition'], self.front()['verdict']), ('resolved', 'approve'))
-        self.ok(self.round_at(self.code(30), grades=[self.not_met()]))
+        self.ok(self.round_at(self.code(30), grades=[self.not_met()], extra=FULL))
         self.reopened(ident, 'blocker')
         self.assertEqual(self.front()['verdict'], 'changes-requested')
 
@@ -6200,7 +6201,7 @@ class VerifyTests(VerifyBase):
                 self.ok(self.triage(ident, 'fixed', '--evidence', b))
                 self.ok(self.round_at(b, grades=[grade()]))  # every requirement was MET, so this is a pass
                 self.assertEqual(self.ledger()[ident]['disposition'], 'resolved')
-                self.ok(self.round_at(self.code(line + 10), dict(bug, prior=ident, severity=severity)))
+                self.ok(self.round_at(self.code(line + 10), dict(bug, prior=ident, severity=severity), extra=FULL))
                 self.reopened(ident, 'blocker')
                 self.assertEqual(self.front()['verdict'], 'changes-requested')
 
@@ -6228,7 +6229,7 @@ class VerifyTests(VerifyBase):
         self.ok(self.triage(lens, 'fixed', '--evidence', b))
         self.ok(self.round_at(b))
         self.assertEqual(self.ledger()[lens]['disposition'], 'resolved')
-        self.ok(self.round_at(self.code(30), status='partial', gaps=['ran out again']))
+        self.ok(self.round_at(self.code(30), status='partial', gaps=['ran out again'], extra=FULL))
         row, = [row for row in self.rows() if 'lens verify reported' in row[4]]
         self.assertNotEqual(row[0], lens)
         self.assertEqual(self.ledger()[lens]['disposition'], 'resolved')
@@ -6903,7 +6904,7 @@ class NarrowTests(VerifyBase):
         self.commit()
         git_run(self.repo, 'checkout', '-q', 'work')
         git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
-        self.assert_pass(git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip(), 'no reviewed file changed')
+        self.assert_no_round(git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip())
         self.assert_narrow(self.late('src/a.py'), 'ab', 'src/a.py', 'lib.py')
 
     def test_a_new_file_mode(self):
@@ -6999,8 +7000,316 @@ class NarrowTests(VerifyBase):
         self.assert_pass(head, 'design.md and 1 more)')
 
     def test_no_changed_file(self):
-        self.approve()
+        self.ok(self.merge_at(self.a, 'abcd', status='partial', gaps=['E is not read']))
+        self.commit()
         self.assert_pass(self.commit(), 'no reviewed file changed')
+
+    # ---- a base edit of a reviewed file
+
+    PAGE = 'docs/guide.md'
+
+    def lines(self, name, **edits):
+        """Write NAME with twenty lines, each line of EDITS ({'l3': text}) replaced."""
+        path = self.repo / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(''.join(f"{edits.get(f'l{number}', f'line {number}')}\n" for number in range(20)))
+
+    def shared(self, name='shared.py', **edits):
+        """A file that main holds and the branch edits, merged into the branch. Returns the head."""
+        git_run(self.repo, 'checkout', '-q', 'main')
+        self.lines(name)
+        self.commit()
+        git_run(self.repo, 'checkout', '-q', 'work')
+        git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
+        self.lines(name, l1='branch', **edits)
+        return self.commit()
+
+    def merge_main(self, name='shared.py'):
+        """One commit of main that edits another line of NAME, merged into the branch. Returns the head."""
+        git_run(self.repo, 'checkout', '-q', 'main')
+        self.lines(name, l18='base')
+        self.commit()
+        git_run(self.repo, 'checkout', '-q', 'work')
+        git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
+        return git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip()
+
+    def assert_no_round(self, head, *extra, base='main'):
+        self.prompts('osr-verify')
+        before = self.review()
+        self.refused(self.verify_prior(head, '--base', base, *extra, runs=(self.ALL,)), 'no round is needed', '--full --reason')
+        self.assertEqual(self.review(), before)
+
+    def cites(self, letter, path):
+        """The grades of a pass in which the evidence of LETTER names PATH."""
+        return [self.grade(each, path=path if each == letter else None) for each in self.LETTERS]
+
+    def test_a_base_edit_adds_nothing_to_a_narrow_round(self):
+        head = self.shared()
+        self.approve(head, grades=self.cites('b', 'shared.py'))
+        self.merge_main()
+        self.assert_narrow(self.late('src/a.py'), 'a', 'src/a.py')
+
+    def test_a_base_edit_alone_needs_no_round(self):
+        self.approve(self.shared())
+        self.assert_no_round(self.merge_main())
+
+    def test_a_branch_edit_on_top_of_a_base_edit(self):
+        self.approve(self.shared(), grades=self.cites('b', 'shared.py'))
+        self.merge_main()
+        self.lines('shared.py', l1='branch', l5='late', l18='base')
+        self.assert_narrow(self.commit(), 'b', 'shared.py')
+
+    def test_a_branch_that_takes_back_a_line(self):
+        self.approve(self.shared(l5='second'), grades=self.cites('b', 'shared.py'))
+        self.merge_main()
+        self.lines('shared.py', l1='branch', l18='base')
+        self.assert_narrow(self.commit(), 'b', 'shared.py')
+
+    def test_a_base_edit_of_a_file_with_no_patch(self):
+        git_run(self.repo, 'checkout', '-q', 'main')
+        (self.repo / 'openspec/review.json').write_text('{"exempt": []}\n')
+        self.commit()
+        git_run(self.repo, 'checkout', '-q', 'work')
+        git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
+        self.approve(git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip())
+        git_run(self.repo, 'checkout', '-q', 'main')
+        (self.repo / 'openspec/review.json').write_text('{"exempt": ["x/**"]}\n')
+        self.commit()
+        git_run(self.repo, 'checkout', '-q', 'work')
+        git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
+        self.assert_pass(git_run(self.repo, 'rev-parse', 'HEAD').stdout.strip(),
+                         'no requirement names the changed file openspec/review.json')
+
+    def test_a_base_edit_after_the_change_landed(self):
+        before = self.shared()
+        self.approve(before)
+        before_landing = git_run(self.repo, 'rev-parse', 'main').stdout.strip()
+        git_run(self.repo, 'checkout', '-q', 'main')
+        git_run(self.repo, 'merge', '-q', '--no-ff', '--no-edit', 'work')
+        self.lines('shared.py', l1='branch', l18='base')
+        head = self.commit()
+        git_run(self.repo, 'checkout', '-q', '-b', 'after')
+        self.assert_no_round(head, base=before_landing)
+
+    def test_a_comparison_of_patches_that_fails(self):
+        self.approve(self.shared())
+        head = self.late('src/a.py')
+        args = argparse.Namespace(head=head, base='main', runs=None)
+        with mock.patch.object(MERGE_MODULE, 'patch_changes', side_effect=ValueError('boom')):
+            scope = MERGE_MODULE.narrow_scope(args, self.change, self.repo, self.review())
+        self.assertEqual(scope.reason, 'git cannot compare the recorded patches: boom')
+
+    # ---- a documentation page that no requirement names
+
+    def page(self, name=PAGE):
+        """A commit with NAME, a page of the change that no requirement names."""
+        self.lines(name)
+        return self.commit()
+
+    def unnamed(self):
+        return self.prompt_lines('unnamed files')
+
+    def assert_small(self, head, number=2, pages=(PAGE,)):
+        self.assertEqual(self.plan(head), f"round {number}: narrow (grades 0 of 5 requirements, changed: {', '.join(pages)})")
+        self.assertEqual(self.prompt_lines('retry requirements'), [['retry requirements: none']])
+        self.assertEqual(self.unnamed(), [[f"unnamed files: {', '.join(pages)}"]])
+
+    def test_one_late_documentation_fix(self):
+        self.approve(self.page())
+        head = self.late(self.PAGE)
+        self.assert_small(head)
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(head, '')).stdout)
+        self.assertEqual(self.graded_in(), dict.fromkeys(self.LETTERS, '1'))
+
+    def test_a_documentation_fix_and_a_test_fix(self):
+        self.approve(self.page())
+        head = self.late(self.PAGE, 'tests/test_b.py')
+        self.assert_narrow(head, 'b', self.PAGE, 'tests/test_b.py')
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+
+    def test_a_suffix_in_capitals(self):
+        self.approve(self.page('docs/GUIDE.MD'))
+        self.assert_small(self.late('docs/GUIDE.MD'), pages=('docs/GUIDE.MD',))
+
+    def test_a_text_file_is_no_documentation_page(self):
+        self.approve(self.page('requirements.txt'))
+        self.assert_pass(self.late('requirements.txt'), 'no requirement names the changed file requirements.txt')
+
+    def test_a_deleted_page(self):
+        git_run(self.repo, 'checkout', '-q', 'main')
+        self.lines(self.PAGE)
+        self.commit()
+        git_run(self.repo, 'checkout', '-q', 'work')
+        git_run(self.repo, 'merge', '-q', '--no-edit', 'main')
+        self.lines(self.PAGE, l1='branch')
+        self.approve(self.commit())
+        (self.repo / self.PAGE).unlink()
+        self.assert_pass(self.commit(), f'no requirement names the changed file {self.PAGE}')
+
+    def test_a_new_page(self):
+        self.approve()
+        self.assert_pass(self.page(), f'{self.PAGE} is new')
+
+    def test_a_third_late_documentation_fix(self):
+        self.approve(self.page())
+        for number in (2, 3):
+            head = self.late(self.PAGE)
+            self.assert_small(head, number)
+            self.approve(head, '')
+        self.prompts('osr-verify')
+        line = self.ok(self.verify_prior(self.late(self.PAGE), '--base', 'main', runs=(self.ALL,))).stdout.splitlines()[0]
+        self.assertTrue(line.startswith('round 4: pass (') and '2 narrow rounds' in line, line)
+
+    def test_a_rerun_of_a_round_that_reads_a_page(self):
+        self.approve(self.page())
+        head = self.late(self.PAGE)
+        self.ok(self.merge_at(head, ''))
+        self.assertEqual(self.plan(head), 'round 2: narrow (a rerun of round 2)')
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+
+    def test_a_rerun_with_the_head_before_gone(self):
+        first = self.page()
+        self.approve(first)
+        head = self.late(self.PAGE)
+        self.ok(self.merge_at(head, ''))
+        review = self.change / 'review.md'
+        review.write_text(review.read_text().replace(first, '0' * 40))
+        line = self.plan(head)
+        self.assertTrue(line.startswith('round 2: pass (') and 'is no commit' in line, line)
+        self.assertEqual(self.unnamed(), [[]])
+
+    def test_a_partial_small_round_blocks(self):
+        self.approve(self.page())
+        head = self.late(self.PAGE)
+        result = self.ok(self.merge_at(head, '', status='partial', gaps=['the page is not read']))
+        self.assertIn('verdict: changes-requested\n', result.stdout)
+        self.assertEqual(self.lens_row()['severity'], 'blocker')
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(head, '')).stdout)  # a rerun that reads the page
+        self.assertFalse([row for row in self.ledger().values() if 'lens verify' in row['claim']])
+
+    def test_a_retry_after_a_partial_narrow_round_reads_the_page(self):
+        self.approve(self.page())
+        head = self.late(self.PAGE, 'src/a.py')
+        self.ok(self.merge_at(head, '', status='partial', gaps=['nothing is read'], matrix=[]))
+        self.commit()
+        fixed = self.late('src/a.py')
+        self.assertTrue(self.plan(fixed).startswith('round 3: retry ('))
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+        result = self.ok(self.merge_at(fixed, 'a', status='partial', gaps=['the page is not read']))
+        self.assertIn('verdict: changes-requested\n', result.stdout)
+
+    # ---- the fix after a small round
+
+    def blocked(self):
+        """An approval, then a small round with one blocker in the page, triaged fixed. Returns the head of the fix."""
+        self.approve(self.page())
+        head = self.late(self.PAGE)
+        note = finding('ver-1', 'verify', 'blocker', path=self.PAGE, line=1, quote='line 0')
+        self.assertIn('verdict: changes-requested\n', self.ok(self.merge_at(head, '', note)).stdout)
+        self.commit()
+        return head
+
+    def fix(self, *paths):
+        head = self.late(*paths)
+        self.ok(self.triage('R-1', 'fixed', '--evidence', head))
+        return head
+
+    def test_a_small_fix_is_a_retry(self):
+        self.blocked()
+        head = self.fix(self.PAGE)
+        self.assertEqual(self.plan(head), 'round 3: retry (retry 1 of 2: osr-verify reads the changed documents)')
+        self.assertEqual(self.prompt_lines('retry requirements'), [['retry requirements: none']])
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+        self.assertIn('verdict: approve\n', self.ok(self.merge_at(head, '')).stdout)
+        self.assertEqual(self.table('Rounds')[-1]['kind'], 'retry')
+        self.assertEqual(self.plan(head), 'round 3: retry (a rerun of round 3)')
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+
+    def test_a_fix_that_restores_the_approved_text_is_a_small_retry(self):
+        self.blocked()
+        self.assertIn('if the fix edits only unnamed documentation pages', self.ok(self.cli('decide', '--change-root', str(self.change))).stdout)
+        self.lines(self.PAGE)  # the text that the pass approved
+        head = self.commit()
+        self.ok(self.triage('R-1', 'fixed', '--evidence', head))
+        self.assertEqual(self.plan(head), 'round 3: retry (retry 1 of 2: osr-verify reads the changed documents)')
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+        self.ok(self.merge_at(head, ''))
+        self.assertEqual(self.plan(head), 'round 3: retry (a rerun of round 3)')
+        self.assertEqual(self.unnamed(), [[f'unnamed files: {self.PAGE}']])
+
+    def test_a_rerun_of_an_older_ungraded_retry_reads_fixed_code(self):
+        self.approve(self.page())
+        head = self.late(self.PAGE, 'src/a.py')
+        self.ok(self.merge_at(head, 'a', grades=[self.grade('a', 'NOT MET')], matrix=[]))
+        self.commit()
+        fixed = self.late('src/a.py')
+        self.ok(self.triage(*[row[0] for row in self.rows() if 'is NOT MET' in row[4]], 'fixed', '--evidence', fixed))
+        self.ok(self.merge_at(fixed, 'a'))
+        rows = [dict(row, round='1') for row in self.table('Requirements')]  # as an older plugin wrote a retry of nothing
+        table = LIB.table_lines(tuple(rows[0]), rows)
+        (self.change / 'review.md').write_text(LIB.replace_section(self.review(), '## Requirements', ['', *table, '']))
+        self.assertIn(': pass (', self.plan(fixed))
+        self.assertEqual(self.unnamed(), [[]])
+
+    def test_a_partial_verify_needs_a_round(self):
+        self.ok(self.merge_at(self.a, 'abcde', status='partial', gaps=['a task is not read']))
+        head = self.commit()
+        self.assert_pass(head, 'no reviewed file changed')
+
+    def test_a_third_small_fix_is_refused(self):
+        self.blocked()
+        note = finding('ver-1', 'verify', 'blocker', path=self.PAGE, line=1, quote='line 0')
+        for _ in (1, 2):
+            head = self.fix(self.PAGE)
+            self.ok(self.merge_at(head, '', dict(note, prior='R-1')))
+            self.commit()
+        head = self.fix(self.PAGE)
+        self.prompts('osr-verify')
+        self.refused(self.verify_prior(head, '--base', 'main', runs=(self.ALL,)), 'escalated after 2 retries')
+
+    def test_a_fix_that_edits_code(self):
+        self.unnamed_file()
+        self.approve(self.page())
+        head = self.late(self.PAGE)
+        note = finding('ver-1', 'verify', 'blocker', path=self.PAGE, line=1, quote='line 0')
+        self.ok(self.merge_at(head, '', note))
+        self.commit()
+        line = self.plan(self.fix('src/util.py'))
+        self.assertIn(': pass (', line)
+        self.assertEqual(self.unnamed(), [[]])
+
+    def test_a_refuted_finding_of_a_small_round(self):
+        self.blocked()
+        self.ok(self.triage('R-1', 'refuted', '--reason', 'the page is right as it stands'))
+        self.assertIn(': pass (', self.plan(self.commit()))
+
+    # ---- no round
+
+    def test_only_the_record_was_committed(self):
+        self.approve()
+        self.assert_no_round(self.commit())
+
+    def test_no_round_after_two_narrow_rounds(self):
+        self.approve(self.page())
+        for _ in (2, 3):
+            self.approve(self.late(self.PAGE), '')
+        self.assert_no_round(self.commit())
+
+    def test_a_pass_when_the_operator_asks_and_nothing_changed(self):
+        self.approve()
+        self.assert_pass(self.commit(), 'a second look', '--full', '--reason', 'a second look')
+
+    def test_the_files_step_does_not_refuse_what_prior_planned(self):
+        self.approve()
+        head = self.commit()
+        self.ok(self.cli('files', '--change-root', str(self.change), '--phase', 'implementation', '--head', head,
+                         '--repo-root', str(self.repo), '--base', 'main'))
+
+    def test_a_failed_run_needs_a_round(self):
+        self.approve()
+        self.prompts('osr-verify')
+        output = self.ok(self.verify_prior(self.commit(), '--base', 'main', runs=('1 check all',))).stdout
+        self.assertIn('round 2: pass (', output)
 
     # ---- no old result of what the round grades
 

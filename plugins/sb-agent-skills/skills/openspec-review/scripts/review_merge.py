@@ -142,6 +142,7 @@ from openspec_review_lib import (  # noqa: E402
     handoff_schema, has_not_run, id_number, ledger_rows, ledger_table, load_module, location, location_text, markdown_table, merge_base,
     NOT_GRADED, REQUIREMENT_COLUMNS, requirement_table, PLAN_BASIS, PriorUnreadable, prior_ids_of, quote_present, read_frontmatter, RoundRefused, CHECK, ESCALATED, NARROW, NarrowScope, PASS, RETRY, RETRY_CAP, change_size, content_id, covered_files, git_top, reviewed_file_rows, tasks_of, TEST_FILE, TEST_NAME, SOURCE_SUFFIXES, cell_items, run_lines, EXEMPT_FILE, replace_section, resolve_commit, review_verdict, round_lines, round_plan, rounds_table, same_location,
     scope_words, shown, task_verify_commands, uncommitted, verify_run, strict_loads, PROOF_COLUMNS, covers_of, proof_tasks_of, verify_commands_of, change_paths, change_landing, descends, git, proof_rows, squash, secret_quote, section, set_frontmatter, severity_rank, table_lines, verdict_of, reviewed_files, reviewed_files_table,
+    GRADES, UnsafeRepository, documents, isolated_git, patch_changes,
 )
 
 LOW_CONFIDENCE = 0.7
@@ -598,13 +599,19 @@ def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowS
     """What a round after an approval grades: the requirements whose evidence, or a test of whose matrix rows, names a
     changed file, those below MET, and those that share a scenario name with one of them. A file changed when its content
     is not the one of `## Reviewed files` of TEXT, or when it differs between the head of the latest round and this one.
-    The second rule finds a new file mode, and a file that a requirement names and the change never edited. The reason
+    The second rule finds a new file mode, and a file that a requirement names and the change never edited. A recorded
+    file that patch_changes() of the lib keeps current, as for the archive gate, did not change. A documentation page
+    that no requirement names goes to `unnamed`. With no changed file, CURRENT says whether a round is needed. The reason
     is set, so the round is a pass, when the table or the files of the change cannot be read, when the base misses a
     recorded file, when a file is new, when a file of the change directory changed, when the head of the latest round is
-    gone, when no file of the table changed, and when no requirement names a changed file of the table."""
+    gone, when no file of the table changed, when git cannot compare the recorded patches, and when no requirement names a changed
+    file of the table that is no such page."""
     blocks = delta_requirement_blocks(change_root)
     try:
-        recorded = {row['path']: row['content'] for row in reviewed_file_rows(text) or []}
+        rows = reviewed_file_rows(text) or []
+        recorded = {row['path']: row['content'] for row in rows}
+        patches = {row['path']: row['patch'] for row in rows if row.get('patch')}
+        front = read_frontmatter(text)
         grades = {row['requirement']: row for row in requirement_table(text)}
         matrix = carried_matrix(text)
         before = resolve_commit(repo_root, round_lines(text)[-1]['head'])
@@ -646,15 +653,31 @@ def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowS
 
     moved = [path for path in moved if path not in changed and not path.startswith(folder)]
     changed += [path for path in moved if path in recorded]
+    try:
+        with isolated_git():
+            triples = [(path, recorded[path], '') for path in changed]
+            current_sha = resolve_commit(repo_root, args.head) or args.head
+            changed = [path for path, _, _ in patch_changes(repo_root, change_root / 'review.md', str(front.get('head')),
+                                                             patches, current_sha, triples)]
+    except (ValueError, UnsafeRepository) as error:
+        return NarrowScope(reason=f'git cannot compare the recorded patches: {error}')
     if not changed:
-        return NarrowScope(reason='no reviewed file changed')
+        lenses = front.get('lenses') if isinstance(front.get('lenses'), dict) else {}
+        path = getattr(args, 'runs', None)  # the files step takes no runs, and it must not refuse what prior planned
+        current = (path is not None and all(row['grade'] in GRADES for row in grades.values()) and lenses.get(VERIFY_LENS) == 'ok'
+                   and not any(code for code, _ in read_runs(Path(path), secrets=False)))
+        return NarrowScope(reason='no reviewed file changed', current=current)
     changed += [path for path in moved if path not in recorded and touched(path)]
     asked: set[str] = set()
+    unnamed = []
     for path in changed:
         names = touched(path)
-        if not names:
+        if names:
+            asked |= names
+        elif documents(repo_root, change_root, args.head, [path]):
+            unnamed.append(path)
+        else:
             return NarrowScope(reason=f'no requirement names the changed file {shown(path)}')
-        asked |= names
     asked |= {block.name for block in blocks if grades.get(block.name, {}).get('grade') != 'MET'}
     while True:
         shared = {name for block in blocks if block.name in asked for name in block.scenarios}
@@ -663,7 +686,8 @@ def narrow_scope(args, change_root: Path, repo_root: Path, text: str) -> NarrowS
             break
         asked |= more
     names = list(dict.fromkeys(block.name for block in blocks))
-    return NarrowScope(tuple(name for name in names if name in asked), tuple(map(shown, changed)), len(names))
+    return NarrowScope(tuple(name for name in names if name in asked), tuple(map(shown, changed)), len(names),
+                       unnamed=tuple(map(shown, unnamed)))
 
 
 def graded_requirements(envelope: dict, change_root: Path, text: str | None, plan) -> list[dict]:
@@ -1118,11 +1142,13 @@ def cut_quote(text: str) -> str:
 
 def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[int], scenarios: list[str],
                     incomplete: list[tuple[str, str, int]], phase: str, ungraded: list[str] = (),
-                    needed: dict[str, int] | None = None, kind: str = PASS) -> list[dict]:
+                    needed: dict[str, int] | None = None, kind: str = PASS, unread: bool = False) -> list[dict]:
     """The rows the controller adds. Each evidence quote names its subject (the scenario and its test, the command,
     the lens and its status), so location() keys a controller row as it keys a lens row. NEEDED holds
     the count of matrix rows that a scenario name needs, 1 for a name that it does not hold. KIND is the kind of the round:
-    a ctl-ungraded row is a should-fix in a pass and a blocker in any other round."""
+    a ctl-ungraded row is a should-fix in a pass and a blocker in any other round. UNREAD says that the round reads pages
+    that no requirement names, so a verify lens that is not ok leaves lines that no grade shows: its ctl-lens row is a
+    blocker."""
     ctl: list[dict] = []
 
     def add(ident, lens, severity, category, claim, action, quote, consequence=PLAIN_CONSEQUENCE):
@@ -1156,7 +1182,7 @@ def controller_rows(rows: list[dict], runs: list[tuple[int, str]], matched: set[
             add('ctl-absent', VERIFY_LENS, 'should-fix', 'absent-row',
                 f"delta scenario '{scenario}' has {count}", 'add the row with its covering task or test', scenario)
     for lens, status, gaps in incomplete:
-        add('ctl-lens', lens, 'should-fix', 'lens-status', f'lens {lens} reported {status}, gaps: {gaps}',
+        add('ctl-lens', lens, 'blocker' if unread and lens == VERIFY_LENS else 'should-fix', 'lens-status', f'lens {lens} reported {status}, gaps: {gaps}',
             'rerun the lens or accept the gap in the review', f'{lens} {status}')
     return ctl
 
@@ -1813,7 +1839,7 @@ def merge(args) -> int:
     else:
         scenarios = delta_scenarios(change_root) if args.phase == 'implementation' else []
         ungraded, needed = ungraded_scope(requirements, change_root) if args.phase == 'implementation' else ([], {})
-        ctl = controller_rows(matrix, runs, matched, scenarios, incomplete, args.phase, ungraded, needed, plan.kind)
+        ctl = controller_rows(matrix, runs, matched, scenarios, incomplete, args.phase, ungraded, needed, plan.kind, bool(plan.unnamed))
         ctl += requirement_rows(requirements)
         ctl += proof_row_findings(unproven_rows(matrix, change_root)) if args.phase == 'implementation' else []
         ctl += unasked_rows(envelopes.get(INTENT_LENS), change_root)
@@ -1931,6 +1957,52 @@ def plan_skipped(rounds: list[dict]) -> bool:
     return bool(plan) and not any(row['kind'] in (PASS, 'full') for row in plan)
 
 
+def read_again(plan, rounds: list[dict], args, change_root: Path, repo_root: Path, text: str | None):
+    """PLAN with the documentation pages that a rerun or a retry after a narrow round reads again: each one that differs
+    between the head of the round before that narrow round and this head or the head of a round of that run, so that a
+    page whose text a later commit restores is read too. A retry with nothing to grade stays a retry
+    when a narrow round began its run and only such pages changed, and else it is a pass."""
+    nothing = plan.kind == RETRY and not failed_requirements(text, plan)
+    earlier = [row for row in rounds if row['phase'] == 'implementation' and row['round'] < plan.number]
+    run = verify_run(earlier + ([plan.replaced] if plan.replaced else []))
+    pages: tuple[str, ...] = ()
+    if args.phase == 'implementation' and plan.kind in (NARROW, RETRY) and plan.scope is None and run \
+            and run[0]['kind'] == NARROW:
+        before = [row for row in earlier if row['round'] < run[0]['round']]
+        commit = resolve_commit(repo_root, before[-1]['head']) if before else None
+        if commit is None:
+            return dataclasses.replace(plan, kind=PASS, attempt=1,
+                                       reason='the head of the round before the narrow round is no commit of this repository')
+        heads = [resolve_commit(repo_root, row['head']) for row in run]
+        if None in heads:
+            return dataclasses.replace(plan, kind=PASS, attempt=1, reason='the head of an earlier round is no commit of this repository')
+        try:
+            changed = {path for head in [*heads, args.head] for path in diff_names(repo_root, commit, head)}
+            found = documents(repo_root, change_root, args.head, sorted(changed))
+        except ValueError as error:
+            return dataclasses.replace(plan, kind=PASS, attempt=1, reason=f'git cannot list the changed pages: {error}')
+        pages = tuple(map(shown, found))
+    if nothing and pages and plan.replaced is None:
+        scope = narrow_scope(args, change_root, repo_root, text)
+        if scope.reason or scope.requirements or not scope.unnamed:
+            pages = ()
+        else:
+            plan = dataclasses.replace(plan, reason=f'retry {plan.attempt - 1} of {RETRY_CAP}: osr-verify reads the changed documents')
+    if nothing and pages and plan.replaced is not None:
+        # A rerun cannot ask narrow_scope(), since review.md holds the content of this head. So it stays a retry only
+        # when every file that the fix changed is a page: an older version also merged a retry of nothing after code.
+        try:
+            fixed = [path for path in diff_names(repo_root, heads[-2], args.head) if path != change_paths(repo_root, change_root)[0]]
+            if documents(repo_root, change_root, args.head, fixed) != fixed:
+                pages = ()
+        except ValueError:
+            pages = ()
+    if nothing and not pages:
+        return dataclasses.replace(plan, kind=PASS, attempt=1,
+                                   reason='review.md holds no requirement below MET, so a retry has nothing to grade')
+    return dataclasses.replace(plan, unnamed=pages) if pages else plan
+
+
 def plan_of(args, change_root: Path, repo_root: Path, text: str | None, ledger: list[dict] | None):
     """The round plan that the merge will give for ARGS: phase, head, --full with its --reason, --plan-pass and
     --base. The size of the change counts only in the plan phase before any plan pass, so only then does it run
@@ -1953,9 +2025,7 @@ def plan_of(args, change_root: Path, repo_root: Path, text: str | None, ledger: 
                           narrow=lambda: narrow_scope(args, change_root, repo_root, text))
     except RoundRefused as error:
         raise Refusal(str(error)) from None
-    if plan.kind == RETRY and not failed_requirements(text, plan):
-        plan = dataclasses.replace(plan, kind=PASS, attempt=1,
-                                   reason='review.md holds no requirement below MET, so a retry has nothing to grade')
+    plan = read_again(plan, rounds, args, change_root, repo_root, text)
     if size is not None and size.gap:
         print(f'change size: {size.gap} failed, so the change counts as not small', file=sys.stderr)
     return dataclasses.replace(plan, reason=reason) if reason else plan
@@ -1991,8 +2061,10 @@ UNCOMMITTED_LINE = 'The change artifacts are uncommitted: read them with the Rea
 RUNS_KEY = 'verification-runs.txt'  # the prompt line that names the runs of the tests, which run before osr-verify
 RETRY_REQUIREMENTS, RETRY_ROWS = 'retry requirements', 'retry rows'  # the prompt lines that name what a retry or a narrow round grades
 CHANGED_FILES = 'changed files'  # the prompt line of a narrow round that is no rerun
+UNNAMED_FILES = 'unnamed files'  # the pages that a round reads for no requirement
 VERIFY_REQUIREMENTS, VERIFY_BATCH = 'verify requirements', 'verify batch'  # the prompt lines of one verify batch
 PROMPT_KEYS = ('prior', 'kind', 'diff-hunks.txt', RUNS_KEY, INSTRUCTIONS_DIR, RETRY_REQUIREMENTS, RETRY_ROWS, CHANGED_FILES,
+               UNNAMED_FILES,
                VERIFY_REQUIREMENTS, VERIFY_BATCH)
 VERIFY_PROMPT, VERIFY_BASE = 'osr-verify.txt', 'osr-verify.base'  # the single verify prompt, and its copy under batches
 BATCH_PROMPT = re.compile(r'^osr-verify-([1-9][0-9]*)\.txt$')
@@ -2145,6 +2217,8 @@ def prior(args) -> int:
         lines.append(f"{RETRY_ROWS}: {', '.join(retry_rows(ledger or [])) or 'none'}")
     if plan.scope is not None:
         lines.append(f"{CHANGED_FILES}: {', '.join(plan.scope.changed)}")
+    if plan.unnamed:
+        lines.append(f"{UNNAMED_FILES}: {', '.join(plan.unnamed)}")
     print(plan.line())
     if 'verify' in agents:
         for number, batch in enumerate(batches, 1):
@@ -2232,6 +2306,7 @@ def decide(args) -> int:
         print(f"{row['id']} {row['severity']} {row.get('consequence') or '-'}: {action} ({rule})")
     fixes = [row['id'] for row in rows if row['severity'] == 'blocker']
     plan_phase = read_frontmatter(text).get('phase') == 'plan'
+    run = [] if plan_phase else verify_run([row for row in round_lines(text) if row['phase'] == 'implementation'])
     if plan_phase:
         what = 'spec_check.py alone, after the fix of '
     else:
@@ -2239,7 +2314,13 @@ def decide(args) -> int:
             unmet = any(row['grade'] != 'MET' for row in requirement_table(text))
         except ValueError as error:
             raise Refusal(f'review.md: the Requirements table does not parse: {error}') from None
-        what = ('a retry of osr-verify' if unmet else 'a verify pass, since no requirement is below MET') + ', after the fix of '
+        if unmet:
+            what = 'a retry of osr-verify'
+        elif run and run[0]['kind'] == NARROW:
+            what = 'a retry of osr-verify if the fix edits only unnamed documentation pages, else a verify pass'
+        else:
+            what = 'a verify pass, since no requirement is below MET'
+        what += ', after the fix of '
     print(f"new pass: {what + ', '.join(fixes) if fixes else 'no, no open blocker'}")
     return 0
 

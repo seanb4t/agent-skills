@@ -53,12 +53,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 try:
     from openspec_review_lib import (  # noqa: E402
-        HEREDOC, SCHEMA_NAME, UnsafeRepository, active_changes, by_content_only, change_dir_files, change_files, change_paths,
+        HEREDOC, SCHEMA_NAME, UnsafeRepository, active_changes, change_dir_files, change_paths,
         change_schema, committed_text, content_id, covered_files, default_branch, exempt_paths, find_root, findings_table, git, git_top,
         handoff_schema, isolated_git, load_module,
-        change_landing, descends, landing_commit, post_merge_problems, proof_rows, proof_tasks_of, squash, verify_commands_of,
-        merge_base, patch_id, read_frontmatter, repository_of, resolve_commit, reviewed_file_rows, review_verdict, scope_words, shallow_advice, time_limit,
-        strip_heredocs, GRADES, requirement_table,
+        change_landing, descends, post_merge_problems, proof_rows, proof_tasks_of, squash, verify_commands_of,
+        read_frontmatter, repository_of, resolve_commit, reviewed_file_rows, review_verdict, scope_words, shallow_advice, time_limit,
+        strip_heredocs, GRADES, patch_changes, requirement_table,
     )
     IMPORT_ERROR = None
 except Exception as error:  # a broken lib or schema beside this file denies instead of crashing the hook
@@ -486,41 +486,6 @@ def content_changes(root: Path, review: Path, recorded: dict, reviewed_sha: str 
         if before != now:
             changed.append((path, before, now))
     return changed
-
-
-def patch_changes(root: Path, review: Path, head: str, patches: dict, current_sha: str, changed: list[tuple]) -> list[tuple]:
-    """The rows of CHANGED, as content_changes() gives them, that no recorded patch of PATCHES keeps current.
-
-    A change lands with the commit that brings the `head:` line of its record to the default branch. Before that, the
-    patch of the current commit from its merge base must have the recorded hash. After it, the current commit must
-    descend from the landing commit and add no patch to the file, and the landing commit must hold the reviewed
-    content or the recorded patch. A file that by_content_only() names has no patch. When the default branch gives no
-    merge base, the content rule alone decides."""
-    review_path, _ = change_paths(root, review.parent)
-    folder = review_path.rsplit('/', 1)[0]
-    if not any(path in patches and not by_content_only(path, folder) for path, _, _ in changed):
-        return changed
-    branch = default_branch(root)
-    try:
-        base = merge_base(root, current_sha, branch)
-        landing = landing_commit(root, branch, review_path, head)
-    except ValueError:
-        return changed
-    if landing:
-        if git(root, 'merge-base', '--is-ancestor', landing, current_sha).returncode:
-            return changed
-        own = set(change_files(root, current_sha, branch))
-
-    def current(path: str, before: str) -> bool:
-        patch = patches.get(path)
-        if not patch or by_content_only(path, folder):
-            return False
-        if not landing:
-            return patch_id(root, base, current_sha, path) == patch
-        return path not in own and (content_id(root, landing, path) == before
-                                    or patch_id(root, f'{landing}^', landing, path) == patch)
-
-    return [row for row in changed if not current(row[0], row[1])]
 
 
 def proof_reason(root: Path, review: Path) -> str | None:
