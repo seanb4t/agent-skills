@@ -132,3 +132,98 @@ class UvIsolationTest(HookTestCase):
                 head = (HOOKS / name).read_text().splitlines()[:5]
                 self.assertEqual(head[1:4], ["# /// script", '# requires-python = ">=3.11"', "# dependencies = []"])
                 self.assertEqual(head[4], "# ///")
+
+
+# A here-document makes Claude Code leave standard input open, so a search with no path then waits (#49).
+HEREDOC = "cat > notes <<'EOF'\nx\nEOF\n"
+WAITS = [
+    (HEREDOC + "rg foo", "rg foo ."),
+    (HEREDOC + "cd src && rg -n foo | head -5", "rg -n foo ."),
+    (HEREDOC + 'rg "$x" 2>/dev/null', 'rg "$x" .'),
+    (HEREDOC + "rg -e foo -t py", "rg -e foo -t py ."),
+    (HEREDOC + "rg -f patterns", "rg -f patterns ."),
+    (HEREDOC + "rg foo # why", "rg foo ."),
+    (HEREDOC + "rg foo --", "rg foo -- ."),
+    ('git commit -m "$(cat <<\'EOF\'\nwords (a\nEOF\n)"; rg foo', "rg foo ."),
+    ("wc -l < notes; rg foo", "rg foo ."),
+    ('echo "a <<b"; rg foo', "rg foo ."),
+    ("rg foo # <<x", "rg foo ."),
+    ('echo "x < y"; rg foo', "rg foo ."),
+    # `-` reads standard input, also when the shell tool gives /dev/null.
+    ("rg foo -", "rg foo ."),
+]
+ALLOWED_STDIN = [
+    "rg foo",
+    "rg -l foo --glob '!a/**'",
+    'echo "<p>"; rg foo',
+    "diff <(a) <(b); rg foo",
+    "echo $((1<<2)); rg foo",
+    'cat <<< "$x"; rg foo',
+    "producer | rg foo -",
+    "rg foo < file",
+    "rg foo - < file",
+    "rg foo <<< text",
+    "rg foo <<EOF\nrg bar\nEOF",
+    "rg foo < <(cmd)",
+    "<file rg foo",
+]
+# Each of these stays allowed also after a here-document.
+ALLOWED_AFTER_HEREDOC = [
+    "rg foo .",
+    "rg --files",
+    "rg --type-list",
+    "rg --version",
+    "rg --help",
+    "rg -f patterns path",
+    "rg -e foo path",
+    'rg foo "$dir"',
+    "rg foo src/*.py",
+    "rg $args",
+    "rg fo*",
+    "xargs rg foo",
+    "command -v rg jq",
+    "producer | rg foo",
+    "producer |& rg foo",
+    "producer |\n rg foo",
+    "x=$(rg foo)",
+    'echo "$(rg foo)"',
+    "echo `rg foo`",
+    'rg "${@}"',
+    'rg foo "${!prefix@}"',
+    'cmd | while read -r x; do rg "$x"; done',
+    "cmd | { rg foo; }",
+    "cmd | (cd x && rg foo)",
+    "f() { rg foo; }",
+    "for x in a b; do rg foo; done < list",
+    "if true; then rg foo; fi",
+    "case $x in a) rg foo;; esac",
+    "bash -c 'rg foo'",
+    "echo 'rg foo'",
+    "echo hi # ; rg foo",
+    "rg foo &",
+    "true && rg foo &",
+    "exec < file; rg foo",
+    "rg --no-such-flag foo",
+    'rg "unterminated',
+]
+
+
+class RgGuardStdinTest(HookTestCase):
+    def test_denies_a_search_that_waits_on_standard_input(self) -> None:
+        for command, correction in WAITS:
+            with self.subTest(command=command):
+                reason = deny_reason(run_hook("rg-guard", command, env=self.env))
+                self.assertIsNotNone(reason)
+                self.assertIn(f"`{correction}`", reason)
+
+    def test_names_no_path_for_patterns_from_standard_input(self) -> None:
+        reason = deny_reason(run_hook("rg-guard", "rg -f - src", env=self.env))
+        self.assertIn("patterns from standard input", reason or "")
+
+    def test_allows_a_search_that_ends(self) -> None:
+        for command in ALLOWED_STDIN + [HEREDOC + command for command in ALLOWED_AFTER_HEREDOC]:
+            with self.subTest(command=command):
+                self.assertIsNone(deny_reason(run_hook("rg-guard", command, env=self.env)))
+
+    def test_the_bypass_allows_a_search_that_waits(self) -> None:
+        self.assertEqual(payload(run_hook("rg-guard", "RG_GUARD_OK=1 rg foo -", env=self.env)), {})
