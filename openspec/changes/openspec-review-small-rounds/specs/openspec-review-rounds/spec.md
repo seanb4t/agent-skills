@@ -9,6 +9,14 @@ WHEN the prior step looks for the changed files after an approval, it SHALL drop
 - **WHEN** a round approved, a merge of the default branch edits another line of a reviewed file that the change edits, and no commit of the branch edits a reviewed file
 - **THEN** the prior step names no changed file, and the archive gate accepts the record
 
+#### Scenario: After the change landed
+- **WHEN** the change landed on the default branch, a later commit of that branch edits a reviewed file, and the prior step runs with `--base` of the commit before the landing
+- **THEN** that file does not count as changed
+
+#### Scenario: Git cannot compare the patches
+- **WHEN** the comparison of the recorded patches fails
+- **THEN** the next round is a pass, and its line gives the reason
+
 #### Scenario: A file with no recorded patch
 - **WHEN** a commit edits `openspec/review.json` or a binary file that the change edits
 - **THEN** the file counts as changed, whatever the base holds
@@ -18,7 +26,7 @@ WHEN the prior step looks for the changed files after an approval, it SHALL drop
 - **THEN** the file counts as changed
 
 ### Requirement: A narrow round reads an unnamed document
-WHEN a changed file of the change ends in `.md`, `.mdx`, `.rst` or `.adoc`, and no requirement names it, the round SHALL stay narrow. The file SHALL add no requirement. Each verify prompt SHALL hold an `unnamed files:` line with each such file, and `verify` SHALL run when the round grades no requirement. These rounds SHALL count toward the two narrow rounds.
+WHEN a changed file of the change ends in `.md`, `.mdx`, `.rst` or `.adoc`, the head holds it, and no requirement names it, the round SHALL stay narrow. The file SHALL add no requirement. Each verify prompt SHALL hold an `unnamed files:` line with each such file, and `verify` SHALL read each such file, also when the round grades no requirement. These rounds SHALL count toward the two narrow rounds.
 
 #### Scenario: One late documentation fix
 - **WHEN** a pass approved five requirements, and one commit changes a documentation page of the change that no requirement names
@@ -32,6 +40,10 @@ WHEN a changed file of the change ends in `.md`, `.mdx`, `.rst` or `.adoc`, and 
 - **WHEN** the unnamed page ends in `.MD`
 - **THEN** the round is narrow
 
+#### Scenario: A deleted page
+- **WHEN** one commit deletes a page of the change that no requirement names
+- **THEN** the next round is a pass, and its line names the page
+
 #### Scenario: A document of the change directory
 - **WHEN** one commit changes the text of `design.md` of the change
 - **THEN** the next round is a pass
@@ -41,7 +53,7 @@ WHEN a changed file of the change ends in `.md`, `.mdx`, `.rst` or `.adoc`, and 
 - **THEN** the next round is a pass, and its line names the limit
 
 ### Requirement: An unread document is a blocker
-IF a narrow round has an `unnamed files:` line and `verify` reports `partial` or `blocked`, THEN the merge SHALL make the `ctl-lens` row of `verify` a `blocker`.
+IF a round whose prompts hold an `unnamed files:` line has `verify` report `partial` or `blocked`, THEN the merge SHALL make the `ctl-lens` row of `verify` a `blocker`.
 
 #### Scenario: A partial small round
 - **WHEN** a narrow round reads one unnamed page, grades no requirement, and the envelope is `partial`
@@ -51,12 +63,35 @@ IF a narrow round has an `unnamed files:` line and `verify` reports `partial` or
 - **WHEN** that round runs again at the same head and `verify` reports `ok`
 - **THEN** no `ctl-lens` row is open, and the verdict is `approve`
 
+### Requirement: A rerun and a retry after a narrow round read its documents again
+WHEN a round is a rerun of a narrow round, or a retry of a run that a narrow round began, each verify prompt SHALL hold an `unnamed files:` line with each document of the change, outside the change directory, that differs between the head of the round before that narrow round and the head.
+
+#### Scenario: A retry after a partial narrow round
+- **WHEN** a narrow round with one graded requirement and one unnamed page got a `partial` envelope, a commit follows, and the retry reports `ok`
+- **THEN** the retry prompt names the page
+
+#### Scenario: A retry that is partial again
+- **WHEN** that retry gets a `partial` envelope
+- **THEN** the verdict is `changes-requested`
+
 ### Requirement: No round is needed when nothing changed
-IF the latest implementation round asked for no change, no file of the change changed after it, each requirement has a grade, and `verify` reported `ok`, THEN the prior step SHALL exit 2 without `--full`, say that no round is needed, and name `--full --reason`.
+IF the latest implementation round asked for no change, the head moved, no file of the change changed, each requirement has a grade, `verify` reported `ok` and no run of `--runs` failed, THEN the prior step SHALL exit 2 without `--full`, say that no round is needed, and name `--full --reason`.
 
 #### Scenario: Only the record was committed
 - **WHEN** a pass approved, and the only commit after it adds `review.md`
 - **THEN** the prior step exits 2, says that no round is needed, and leaves `review.md` unchanged
+
+#### Scenario: A partial verify
+- **WHEN** each requirement has a grade, `verify` was `partial`, and only `review.md` was committed after the round
+- **THEN** the round is a pass
+
+#### Scenario: A failed run
+- **WHEN** no reviewed file changed, and `--runs` holds a failed run
+- **THEN** the round is a pass
+
+#### Scenario: A rerun at the same head
+- **WHEN** the prior step runs again at the head of an approved round
+- **THEN** it plans a rerun of that round
 
 #### Scenario: After two narrow rounds
 - **WHEN** two narrow rounds followed the latest pass, the second approved, and no reviewed file changed
@@ -66,51 +101,20 @@ IF the latest implementation round asked for no change, no file of the change ch
 - **WHEN** no reviewed file changed, and the prior step runs with `--full --reason`
 - **THEN** the round is a pass
 
-### Requirement: A fix of a narrow round gets a narrow round
-WHEN a narrow round asked for a change and left no requirement below `MET`, the next round SHALL follow the rules of a round after an approval: narrow while the changed files allow it and fewer than two narrow rounds followed the latest pass, else a pass.
+### Requirement: A small fix after a narrow round is a retry
+IF a retry has nothing to grade, a narrow round began its run, and the files that changed since the latest round are unnamed documents only, THEN the round SHALL stay a `retry` that grades no requirement, and not a pass. The limit of two retries SHALL apply to it.
 
 #### Scenario: A finding in an unnamed page
 - **WHEN** a narrow round with no requirement ends with a `blocker`, the row is recorded `fixed`, and a commit changes the page
-- **THEN** the prior step prints `narrow`, and `unnamed files:` names the page
+- **THEN** the prior step prints `retry`, and `unnamed files:` names the page
 
 #### Scenario: The fix edits code
 - **WHEN** the fix commit changes a code file that no requirement names
-- **THEN** the next round is a pass, and its line names that file
+- **THEN** the next round is a pass
 
 #### Scenario: The finding was refuted
 - **WHEN** the operator refuted the finding, and no reviewed file changed
 - **THEN** the next round is a pass
-
-### Requirement: A retry with nothing to grade is no retry
-IF the round would be a verify retry and no row of `## Requirements` in `review.md` is below `MET`, THEN the round SHALL be a pass, or the narrow round of "A fix of a narrow round gets a narrow round". The refusals of a retry SHALL apply first. This SHALL hold for a rerun of a retry too. That pass SHALL carry the live failed runs of the earlier rounds, a rerun those of the replaced run too, and no passed one, and its merge SHALL need a run of each `Verify with` command.
-
-#### Scenario: The only blocker was refuted
-- **WHEN** a verify pass graded each requirement `MET` with one `blocker` finding, the operator refuted it, and a commit follows
-- **THEN** the prior step plans a pass, and says that a retry has nothing to grade
-
-#### Scenario: A plan check before the retry
-- **WHEN** a verify pass asked for a change, a plan check then wrote `review.md` with no `## Requirements` table, and a commit follows
-- **THEN** the next implementation round is a pass
-
-#### Scenario: A rerun of a retry that graded nothing
-- **WHEN** an older retry kept every requirement `MET` from an earlier round, and the prior step runs at its head again
-- **THEN** the round is a pass
-
-#### Scenario: A failed command that the pass does not run
-- **WHEN** a verify pass with each requirement `MET` recorded a failed run of a `Verify with` command, its row was recorded `fixed`, and `--runs` of the next pass holds no run of that command
-- **THEN** the merge exits 2 and names the command
-
-#### Scenario: A failed test that the new matrix no longer names
-- **WHEN** a verify pass recorded a failed run of the test of a matrix row, and the next pass names another test for that row and holds no run of the failed one
-- **THEN** `## Verification runs` still holds the failed run, and the verdict is `changes-requested`
-
-#### Scenario: A requirement below MET
-- **WHEN** one row of `## Requirements` is `NOT MET`
-- **THEN** the round is a retry
-
-#### Scenario: A file of the change is not committed
-- **WHEN** a pass with each requirement `MET` asked for a change, and the prior step runs while a file of the change is not committed
-- **THEN** the prior step exits 2, as for any retry
 
 ## MODIFIED Requirements
 
@@ -225,7 +229,7 @@ IF a changed file that is no unnamed document does not show which requirements t
 - **THEN** the next round is a pass
 
 ### Requirement: A rerun of a narrow round grades the same requirements
-WHEN a merge replaces a narrow round, the round SHALL stay of the kind `narrow`. It SHALL grade each requirement that the replaced round graded and each requirement whose grade is not `MET`.
+WHEN a merge replaces a narrow round, the round SHALL stay of the kind `narrow`, or be a pass if the head of the round before it is no commit. It SHALL grade each requirement that the replaced round graded and each requirement whose grade is not `MET`.
 
 #### Scenario: A second merge at the same head
 - **WHEN** a narrow round graded one of five requirements, and the prior step runs again at the same head
@@ -235,23 +239,60 @@ WHEN a merge replaces a narrow round, the round SHALL stay of the kind `narrow`.
 - **WHEN** a narrow round left a requirement `not graded`, and the rerun grades it `MET` with its matrix rows
 - **THEN** the ledger holds no open `ctl-ungraded` row for that requirement, and the verdict is `approve`
 
+#### Scenario: The head before the narrow round is gone
+- **WHEN** a narrow round runs again, and the repository holds no commit for the head of the round before it
+- **THEN** the round is a pass, and its line says so
+
 #### Scenario: A rerun of a round that reads a document
 - **WHEN** a narrow round read an unnamed document, and the prior step runs again at the same head
 - **THEN** each verify prompt holds an `unnamed files:` line that names the document
 
-### Requirement: A narrow round starts a count of retries
-WHEN a narrow round asks for a change, the next round SHALL be a retry, or the round of "A retry with nothing to grade is no retry", and two retries SHALL be allowed after the narrow round. A retry before the narrow round SHALL not count. IF the author recorded a fix and the head did not move, THEN the next round SHALL be refused.
+### Requirement: Two narrow rounds lead to a pass
+WHEN the implementation phase holds two narrow rounds since its latest pass, the next round after an approval SHALL be a pass, unless no round is needed, and its line SHALL say that the limit is the reason.
 
-#### Scenario: A failure after two earlier retries
-- **WHEN** round 1 is a pass, rounds 2 and 3 are its two retries, round 3 approved, round 4 is a narrow round that leaves a requirement below `MET`, and the author commits a fix
-- **THEN** round 5 is retry 1 of 2
+#### Scenario: A second late commit
+- **WHEN** round 1 is a pass, round 2 is narrow and approved, and one commit changes a file that one requirement names
+- **THEN** round 3 is a narrow round
 
-#### Scenario: A fix that is not committed
-- **WHEN** a narrow round asked for a change, a row was triaged `fixed` after it, and the head is still the head of that round
-- **THEN** the round is refused, and the message says to commit the fixes first
+#### Scenario: A third late commit
+- **WHEN** round 1 is a pass, rounds 2 and 3 are narrow, each one approved, and one commit changes a file that one requirement names
+- **THEN** round 4 is a pass, and its line names the limit of two narrow rounds
 
-## REMOVED Requirements
+#### Scenario: A retry between two narrow rounds
+- **WHEN** round 1 is a pass, round 2 is narrow, round 3 is a retry and round 4 is narrow
+- **THEN** the next round after the approval of round 4 is a pass
+
+#### Scenario: After the new pass
+- **WHEN** round 4 is a pass that approved, and one commit changes a file that one requirement names
+- **THEN** round 5 is a narrow round
 
 ### Requirement: A retry with nothing to grade is a pass
-**Reason**: After a narrow round, such a round can now be narrow.
-**Migration**: See "A retry with nothing to grade is no retry".
+IF the round would be a verify retry and no row of `## Requirements` in `review.md` is below `MET`, THEN the round SHALL be a pass, except the retry of "A small fix after a narrow round is a retry". The refusals of a retry SHALL apply first. This SHALL hold for a rerun of a retry too. That pass SHALL carry the live failed runs of the earlier rounds, a rerun those of the replaced run too, and no passed one, and its merge SHALL need a run of each `Verify with` command.
+
+#### Scenario: The only blocker was refuted
+- **WHEN** a verify pass graded each requirement `MET` with one `blocker` finding, the operator refuted it, and a commit follows
+- **THEN** the prior step plans a pass, and says that a retry has nothing to grade
+
+#### Scenario: A plan check before the retry
+- **WHEN** a verify pass asked for a change, a plan check then wrote `review.md` with no `## Requirements` table, and a commit follows
+- **THEN** the next implementation round is a pass
+
+#### Scenario: A rerun of a retry that graded nothing
+- **WHEN** an older retry kept every requirement `MET` from an earlier round, and the prior step runs at its head again
+- **THEN** the round is a pass
+
+#### Scenario: A failed command that the pass does not run
+- **WHEN** a verify pass with each requirement `MET` recorded a failed run of a `Verify with` command, its row was recorded `fixed`, and `--runs` of the next pass holds no run of that command
+- **THEN** the merge exits 2 and names the command
+
+#### Scenario: A failed test that the new matrix no longer names
+- **WHEN** a verify pass recorded a failed run of the test of a matrix row, and the next pass names another test for that row and holds no run of the failed one
+- **THEN** `## Verification runs` still holds the failed run, and the verdict is `changes-requested`
+
+#### Scenario: A requirement below MET
+- **WHEN** one row of `## Requirements` is `NOT MET`
+- **THEN** the round is a retry
+
+#### Scenario: A file of the change is not committed
+- **WHEN** a pass with each requirement `MET` asked for a change, and the prior step runs while a file of the change is not committed
+- **THEN** the prior step exits 2, as for any retry

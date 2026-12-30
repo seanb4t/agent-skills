@@ -7,10 +7,11 @@ After an approved implementation review, a small edit can ask for a full pass. A
 ## What Changes
 
 - The prior step and the archive gate use one function to decide whether a recorded patch keeps a file current.
-- A changed documentation page (`.md`, `.mdx`, `.rst`, `.adoc`) that no requirement names no longer forces a pass. It adds no requirement to the narrow round, and `osr-verify` reads its changed lines.
-- **BREAKING** When no reviewed file changed, each requirement has a grade and `verify` reported `ok`, the prior step refuses and says that no round is needed. It used to plan a pass.
-- A narrow round that must read such a page, with `verify` `partial` or `blocked`, gets a `ctl-lens` `blocker`.
-- A fix after a narrow round that left no requirement below `MET` gets a narrow round by the same rules, not an automatic pass.
+- A changed documentation page (`.md`, `.mdx`, `.rst`, `.adoc`) that the head holds and no requirement names no longer forces a pass. It adds no requirement to the narrow round, and `osr-verify` reads its changed lines.
+- **BREAKING** When the head moved, no reviewed file changed, each requirement has a grade, `verify` reported `ok` and no run failed, the prior step refuses and says that no round is needed. It used to plan a pass.
+- A round that must read such a page, with `verify` `partial` or `blocked`, gets a `ctl-lens` `blocker`.
+- A rerun or a retry after a narrow round reads its documents again.
+- A retry with nothing to grade, after a narrow round, stays a retry when only unnamed documents changed. It was a pass.
 
 Out of scope: a new file and any other file that no requirement names still force a pass. The cap of two narrow rounds, the retry limit, the gate rules and the exempt paths do not change.
 

@@ -34,7 +34,7 @@ If nothing is done: late fixes cost millions of tokens, or they land after the a
 | C4 | How the prior step decides that a reviewed file changed | It drops each file that a recorded patch keeps current, by one function that the gate uses too | agent | no | yes | yes |
 | C5 | No reviewed file changed, every requirement has a grade and verify reported ok | The prior step refuses and says that no round is needed. --full --reason still starts a pass | agent | no | yes | yes |
 | C6 | The verify batch of a round with unnamed documents is partial or blocked | The merge writes changes-requested | agent | no | yes | yes |
-| C7 | A fix after a narrow round that left no requirement below MET | The same narrow rule and cap apply, and not an automatic pass | agent | no | yes | yes |
+| C7 | A fix after a narrow round that left no requirement below MET | A retry that reads the documents, when only unnamed documents changed, with the limit of two retries. Else a pass. The plan review replaced a new narrow round with this | agent | no | yes | yes |
 
 ## Triggers
 
