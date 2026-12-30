@@ -34,4 +34,4 @@ None.
 - `plugins/sb-agent-skills/skills/suite-review/scripts/suite_review.py` and `SKILL.md`.
 - `agents/bodies/review-scope.md`, `agents/bodies/review-impact.md` and the generated agent files.
 - `tests/test_suite_review.py`.
-- The merged JSON report gets the key `not_reviewed`. Its present keys stay.
+- A merged JSON report that left files out gets the key `not_reviewed`. Its present keys stay.
