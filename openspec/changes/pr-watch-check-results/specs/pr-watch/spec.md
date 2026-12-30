@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: One line per event until a deadline
-The pr-watch script SHALL poll one pull request at a fixed interval until a `--deadline` passes or the pull request is closed or merged, and SHALL print one line per event: `merged`, `closed`, `deadline`, `check-failed <id>`, `check-cancelled <id>`, `checks-passed <head>`, `checks-unfinished <id>...`, `review-requested-changes`, `review-approved <id>`, `comment <id>`, `thread-resolved <id>`, and the `existing-` lines of the first poll.
+The pr-watch script SHALL poll one pull request at a fixed interval until a `--deadline` passes, the pull request is closed, or it is merged with no check left to follow, and SHALL print one line per event: `merged`, `closed`, `deadline`, `check-failed <id>`, `check-cancelled <id>`, `checks-passed <head>`, `checks-unfinished <id>...`, `review-requested-changes`, `review-approved <id>`, `comment <id>`, `thread-resolved <id>`, and the `existing-` lines of the first poll.
 
 #### Scenario: Merge
 - **WHEN** the pull request merges while the script runs and no check is pending
@@ -23,7 +23,7 @@ The id of a `check-failed`, `check-cancelled` or `checks-unfinished` line SHALL 
 ## ADDED Requirements
 
 ### Requirement: A passed head commit is reported once
-WHEN two polls in a row read the same checks of a head commit, at least one check exists, and every check passed or is a replaced cancelled run, the pr-watch script SHALL print `checks-passed <head>` once for that head. WHILE any check failed, is pending or is in an unknown state, or the script cannot read the head commit or its checks, it SHALL NOT print the line.
+WHEN two polls in a row read the same checks of a head commit, none is pending, at least one exists, and every check passed or is a replaced cancelled run, the pr-watch script SHALL print `checks-passed <head>` once for that head. WHILE any check failed, is pending or is in an unknown state, or the script cannot read the head commit or its checks, it SHALL NOT print the line.
 
 #### Scenario: All checks pass
 - **WHEN** two polls in a row show every check of the head commit concluded `SUCCESS`, `NEUTRAL` or `SKIPPED`
@@ -61,8 +61,12 @@ WHEN two polls in a row read the same checks of a head commit, at least one chec
 - **WHEN** every poll fails with a `gh` error
 - **THEN** the script prints no `checks-passed`
 
+#### Scenario: Head or checks that cannot be read
+- **WHEN** two polls show passed checks but no head commit SHA, or show no list of checks
+- **THEN** the script prints no `checks-passed` and goes on to its deadline
+
 ### Requirement: A cancelled run is not a failure
-The pr-watch script SHALL NOT print `check-failed` for a cancelled check run. WHEN no check is pending on two polls in a row, it SHALL print `check-cancelled <id>` once for each cancelled run that no run of the same workflow and check name replaced. Only a run that started no earlier and concluded `SUCCESS` or `NEUTRAL` replaces it.
+The pr-watch script SHALL NOT print `check-failed` for a cancelled check run. WHEN two polls in a row read the same checks and none is pending, it SHALL print `check-cancelled <id>` once for each cancelled run that no run of the same workflow and check name replaced. Only a run that started no earlier and concluded `SUCCESS` or `NEUTRAL` replaces it.
 
 #### Scenario: Replaced by a later pass
 - **WHEN** a run was cancelled and a later run of the same check concluded `SUCCESS`
@@ -80,8 +84,20 @@ The pr-watch script SHALL NOT print `check-failed` for a cancelled check run. WH
 - **WHEN** a run was cancelled and a later run of the same check is in progress
 - **THEN** the script prints no `check-cancelled` line
 
+#### Scenario: A later run that does not count
+- **WHEN** a run was cancelled and the only other run of that name was skipped, belongs to another workflow or has no start time
+- **THEN** the script prints `check-cancelled <id>` and no `checks-passed`
+
+#### Scenario: Cancelled at a merge
+- **WHEN** the pull request merges with no check pending and a cancelled run that no later run replaced
+- **THEN** the script prints `merged`, then `check-cancelled <id>`, and exits 0
+
+#### Scenario: A check name in a cancel line
+- **WHEN** a cancelled run without an Actions URL has a name that reads like an instruction
+- **THEN** the line is `check-cancelled check-<hash>`
+
 ### Requirement: A merge does not end the watch of pending checks
-WHEN the pull request is merged and a check of its head commit is pending, the pr-watch script SHALL print `merged` at once and go on polling the checks until none is pending on two polls in a row or the deadline passes. It SHALL print each check line as before the merge, and no other line. IF a check is still pending when the watch ends, THEN it SHALL print `checks-unfinished` with the id of each. The exit status SHALL be 0, or 2 after repeated `gh` errors.
+WHEN the pull request is merged and a check of its head commit is pending, the pr-watch script SHALL print `merged` at once and go on polling the checks until two polls in a row read the same checks with none pending, or the deadline passes. It SHALL print each check line, `checks-passed` once more for a head that already printed it, and no other line.
 
 #### Scenario: A late failure
 - **WHEN** the pull request merges with a check pending, and that check later fails
@@ -91,6 +107,21 @@ WHEN the pull request is merged and a check of its head commit is pending, the p
 - **WHEN** the pull request merges with a check pending, and every check then passes
 - **THEN** the script prints `merged`, then `checks-passed <head>`, and exits 0
 
+#### Scenario: A failure that the merge poll shows first
+- **WHEN** the first poll after the merge shows a failed check and nothing pending
+- **THEN** the script prints `merged`, then `check-failed <id>`, and exits 0
+
+#### Scenario: A pass that printed before the merge
+- **WHEN** `checks-passed <head>` printed, a later check of that head is pending at the merge, and it passes
+- **THEN** the script prints `merged`, then `checks-passed <head>` again
+
+#### Scenario: Comments after the merge
+- **WHEN** a comment lands while the script follows the checks of a merged pull request
+- **THEN** the script prints no `comment` line
+
+### Requirement: A followed watch names the checks still pending
+IF a check is still pending when the watch of a merged pull request ends, THEN the pr-watch script SHALL print `checks-unfinished` with the id of each pending check of the last good poll. The exit status after a merge SHALL be 0, or 2 when the watch ends on a `gh` error.
+
 #### Scenario: Pending at the deadline
 - **WHEN** the pull request merged and a check is still pending at the deadline
 - **THEN** the script prints `merged`, then `checks-unfinished <id>`, no `deadline` line, and exits 0
@@ -99,9 +130,13 @@ WHEN the pull request is merged and a check of its head commit is pending, the p
 - **WHEN** the pull request merged with a check pending and the next three polls fail
 - **THEN** the script prints `checks-unfinished <id>` and exits 2
 
-#### Scenario: Comments after the merge
-- **WHEN** a comment lands while the script follows the checks of a merged pull request
-- **THEN** the script prints no `comment` line
+#### Scenario: One failed poll ends the follow
+- **WHEN** a check is pending after the merge and the next poll is an authentication error, or fails at the deadline
+- **THEN** the script prints `checks-unfinished <id>` once and exits 2
+
+#### Scenario: A check name after a merge
+- **WHEN** a pending status without an Actions URL has a name that reads like an instruction, at the deadline after a merge
+- **THEN** the line is `checks-unfinished check-<hash>`
 
 ### Requirement: The session reports a check result
 In Claude Code (CLI and desktop) and in Codex (CLI and desktop), the pr-watch skill SHALL report `checks-passed` with the merge state, `check-cancelled` as a run that did not finish, a `check-failed` after a merge as a failure on the merged commit, and `checks-unfinished` as checks that nobody watches now. It SHALL NOT run the work after a merge a second time for a second `merged` line.

@@ -18,7 +18,7 @@
 
 ### D2: A pass and a cancel need two polls that agree
 
-When no entry is pending, and the head SHA and the set of entries with their states equal those of the poll before, the poll is settled. `checks-passed` and `check-cancelled` print only on a settled poll. A check that registers late, or a new run that a concurrency group has not listed yet, then changes the set. `check-failed` prints at once, as today. The head SHA is the new field `headRefOid` of the view. A value that is no plain id gives no pass line. `checks-passed` is kept per head SHA in memory, so it prints once in one watch. Alternative: print on the first poll. The operator chose two polls.
+When no entry is pending, and the head SHA and the set of entries with their states equal those of the poll before, the poll is settled. `checks-passed` and `check-cancelled` print only on a settled poll. A check that registers late, or a new run that a concurrency group has not listed yet, then changes the set. `check-failed` prints at once, as today. The head SHA is the new field `headRefOid` of the view. A value that is no plain id gives no pass line. `checks-passed` is kept per head SHA in memory, so it prints once in one watch. A merge with a pending check forgets the mark of that head, so the follow phase can print the pass again (operator, after the plan review). Alternative: print on the first poll. The operator chose two polls.
 
 ### D3: A cancel is replaced only by a later pass
 
@@ -26,7 +26,7 @@ Same workflow name and check name, concluded `SUCCESS` or `NEUTRAL`, with a `sta
 
 ### D4: A merge starts a follow phase inside the same loop
 
-The merge poll prints its comment and review lines, then `merged`, then its check lines, so `merged` comes before every check result of that poll. With no entry pending the watch ends, as today. Else later polls print check lines only, and the watch ends on the first settled poll, or at the deadline. At the deadline, or on repeated `gh` errors, it prints `checks-unfinished` with the pending ids of the last good poll. The deadline is the one of the watch; the follow phase adds no time. Alternative: a second script or a longer deadline. Both lost, because each gives the session one more thing to manage.
+The merge poll prints its comment and review lines, then `merged`, then its check lines, so `merged` comes before every check result of that poll. With no entry pending the watch ends, as today. The merge poll then prints each unreplaced cancel at once, because no second poll comes. Else later polls print check lines only, and the watch ends on the first settled poll, or at the deadline. At the deadline, or when a `gh` error ends the watch, it prints `checks-unfinished` with the pending ids of the last good poll. The deadline is the one of the watch; the follow phase adds no time. Alternative: a second script or a longer deadline. Both lost, because each gives the session one more thing to manage.
 
 ### D5: The skill text carries the session behaviour
 
@@ -40,7 +40,7 @@ The line table and the line handling of `SKILL.md` gain the three lines. After `
 
 ## Degraded behavior
 
-engram and codegraph: the script uses neither. GitHub unreachable: a failed poll prints no line and changes no state. Three failed polls in a row end the watch with exit 2. After a merge, `checks-unfinished` prints first.
+engram and codegraph: the script uses neither. GitHub unreachable: a failed poll prints no line and changes no state. Three failed polls in a row, one authentication error, or a failed poll at the deadline end the watch with exit 2, as today. After a merge, `checks-unfinished` prints first.
 
 ## Requirement map
 
@@ -51,6 +51,7 @@ engram and codegraph: the script uses neither. GitHub unreachable: a failed poll
 | A passed head commit is reported once | D1, D2 |
 | A cancelled run is not a failure | D1, D2, D3 |
 | A merge does not end the watch of pending checks | D4 |
+| A followed watch names the checks still pending | D4 |
 | The session reports a check result | D5 |
 
 ## Reuse
@@ -70,6 +71,7 @@ engram and codegraph: the script uses neither. GitHub unreachable: a failed poll
 - A required check that never reports: it is not in the list, so `checks-passed` can print while the merge state is `BLOCKED`. The skill reports the merge state with the pass.
 - A check that registers after a merge whose poll showed nothing pending: the watch ended.
 - A pass that only the last poll before the deadline saw: it is not settled, so no line prints.
+- A pass that the merge poll shows first with nothing pending: the watch ends, and no `checks-passed` prints.
 - A check run of the same workflow and name from another event: D3 treats the two as one check.
 - A head commit whose SHA and check list GitHub serves out of step for two polls.
 - Whether a re-run of a failed job keeps the old run in the list: if it does, `checks-passed` stays held back, which is the safe side.
